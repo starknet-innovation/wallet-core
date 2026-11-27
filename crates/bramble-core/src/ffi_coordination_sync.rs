@@ -174,6 +174,7 @@ fn is_final(refusal: &ImportRefusal) -> bool {
     match refusal {
         ImportRefusal::Import(
             ImportError::AuthorityUnavailable
+            | ImportError::UnsupportedClass
             | ImportError::ReadForAnotherAccount
             | ImportError::Review(
                 CallReviewError::MissingCurrentConfig
