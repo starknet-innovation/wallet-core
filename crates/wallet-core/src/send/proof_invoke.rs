@@ -197,7 +197,7 @@ impl ProvingWait {
                 None => WaitStep::Failed,
             },
             WaitRead::BlockNumber => {
-                let Some(latest) = block_number(answer) else {
+                let Some(latest) = judge::block_number(answer) else {
                     return WaitStep::Failed;
                 };
                 let prior = self.prior_accepted_block();
@@ -213,14 +213,6 @@ impl ProvingWait {
     /// The pause asked for has elapsed: read again.
     pub fn after_pause(&mut self) -> WaitStep {
         self.read(self.reading)
-    }
-}
-
-/// `starknet_blockNumber`'s answer: a JSON integer.
-fn block_number(answer: Option<Answer>) -> Option<u64> {
-    match answer? {
-        Answer::Result(value) => value.as_u64(),
-        Answer::Error { .. } => None,
     }
 }
 

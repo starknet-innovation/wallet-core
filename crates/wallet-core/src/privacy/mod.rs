@@ -92,6 +92,11 @@ pub use judge::MAX_RESPONSE_BYTES;
 /// A discovery block, as the walks take the proving block and echo the service's.
 pub use bodies::BlockRef;
 
+/// The pool's fee read (`readStrk20PoolFee`): its body and judge, for a caller that needs the fee
+/// outside the balance read (the approval ahead of a proof-bearing invoke).
+pub use bodies::pool_fee as pool_fee_request;
+pub use judge::{pool_fee as judge_pool_fee, FeeAnswer};
+
 /// What a wallet on this core can submit today: nothing (Bramble's `mobile/docs/privacy.md` §9).
 pub const CAPABILITIES: PrivacyCapabilities = PrivacyCapabilities {
     can_register: false,
