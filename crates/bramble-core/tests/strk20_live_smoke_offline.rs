@@ -9,11 +9,14 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use starknet_wallet_core::accounts::Ladder;
-use starknet_wallet_core::{account_key, felt};
+use starknet_wallet_core::send::fees::{Bound, Bounds};
+use starknet_wallet_core::send::sign;
+use starknet_wallet_core::{account_key, felt, Felt, NetworkId};
 
 use crate::common::{live, PHRASE};
+use crate::plan_support::OZ_CLASS;
 use crate::strk20_job_parity::stream;
 use crate::strk20_live_smoke::*;
 use crate::strk20_support::proof_jobs;
@@ -63,6 +66,8 @@ struct Stub {
     /// `(url, body length)` of every request, in order.
     calls: Vec<(String, usize)>,
     slept: Vec<u64>,
+    /// The methods Stage B's node answered, in order.
+    stage_b: Vec<String>,
 }
 
 impl Stub {
@@ -77,6 +82,7 @@ impl Stub {
             recorded,
             calls: Vec::new(),
             slept: Vec::new(),
+            stage_b: Vec::new(),
         }
     }
 
@@ -86,6 +92,7 @@ impl Stub {
             recorded: BTreeMap::new(),
             calls: Vec::new(),
             slept: Vec::new(),
+            stage_b: Vec::new(),
         }
     }
 
@@ -110,7 +117,12 @@ impl Transport for Stub {
             });
             return Some((200, reply.to_string().into_bytes()));
         }
-        let recorded = self.recorded.get_mut(url)?.pop_front()?;
+        let Some(recorded) = self.recorded.get_mut(url).and_then(VecDeque::pop_front) else {
+            // Past the job's recorded requests: Stage B's node.
+            let reply = stage_b_node(&rpc?)?;
+            self.stage_b.push(reply.0.clone());
+            return Some((200, reply.1.into_bytes()));
+        };
         let route = recorded["route"].as_str().unwrap();
         if matches!(route, "outgoing" | "incoming") {
             // Not `assert_eq!`: a failure must not print a body, which holds the viewing key.
@@ -131,6 +143,159 @@ impl Transport for Stub {
 
     fn sleep(&mut self, delay_ms: u64) {
         self.slept.push(delay_ms);
+    }
+}
+
+/// What Stage B's node is asked before anything is signed: the pool fee, then the plan's review.
+const REVIEW_READS: [&str; 5] = [
+    "starknet_call",
+    "starknet_chainId",
+    "starknet_getClassHashAt",
+    "starknet_getNonce",
+    "starknet_estimateFee",
+];
+
+/// The pool's fee in the stub: 0.01 STRK.
+const POOL_FEE: &str = "0x2386f26fc10000";
+
+fn felts(value: &Value) -> Vec<Felt> {
+    let items = value.as_array().unwrap().iter();
+    items
+        .map(|v| felt::parse(v.as_str().unwrap()).unwrap())
+        .collect()
+}
+
+/// The hash the node would compute for a written invoke: the core's own hash over the fields the
+/// body carries, so the plan's check that the node echoes its hash is exercised.
+fn written_hash(tx: &Value) -> Felt {
+    let one = |v: &Value| felt::parse(v.as_str().unwrap()).unwrap();
+    let hex = |v: &Value| u128::from_str_radix(v.as_str().unwrap().trim_start_matches("0x"), 16);
+    let bound = |name: &str| Bound {
+        max_amount: hex(&tx["resource_bounds"][name]["max_amount"]).unwrap(),
+        max_price_per_unit: hex(&tx["resource_bounds"][name]["max_price_per_unit"]).unwrap(),
+    };
+    let bounds = Bounds {
+        l1_gas: bound("l1_gas"),
+        l2_gas: bound("l2_gas"),
+        l1_data_gas: bound("l1_data_gas"),
+    };
+    let (sender, nonce) = (one(&tx["sender_address"]), one(&tx["nonce"]));
+    let (calldata, facts) = (felts(&tx["calldata"]), felts(&tx["proof_facts"]));
+    sign::invoke_hash_with_proof(
+        NetworkId::Mainnet,
+        &sender,
+        &calldata,
+        &nonce,
+        &bounds,
+        &facts,
+    )
+    .unwrap()
+}
+
+/// Stage B's node: a deployed OpenZeppelin account at nonce 7 on mainnet, the invoke fixture's
+/// fee estimate, an accepted write and status. `(method, reply)`.
+fn stage_b_node(rpc: &Value) -> Option<(String, String)> {
+    let method = rpc["method"].as_str()?;
+    let result = match method {
+        "starknet_call" => json!([POOL_FEE]),
+        "starknet_chainId" => json!("0x534e5f4d41494e"),
+        "starknet_getClassHashAt" => json!(OZ_CLASS),
+        "starknet_getNonce" => json!("0x7"),
+        "starknet_estimateFee" => json!([{
+            "l1_data_gas_consumed": "0x2c0", "l1_data_gas_price": "0x5a0",
+            "l1_gas_consumed": "0x0", "l1_gas_price": "0x2d5c6b1e1ef",
+            "l2_gas_consumed": "0x5f5e100", "l2_gas_price": "0xb2d05e00",
+            "overall_fee": "0x4563918244f40000", "unit": "FRI",
+        }]),
+        "starknet_addInvokeTransaction" => {
+            let hash = written_hash(&rpc["params"]["invoke_transaction"]);
+            json!({ "transaction_hash": felt::canonical(&hash) })
+        }
+        "starknet_getTransactionStatus" => {
+            json!({ "finality_status": "ACCEPTED_ON_L2", "execution_status": "SUCCEEDED" })
+        }
+        _ => return None,
+    };
+    let reply = json!({ "jsonrpc": "2.0", "id": rpc["id"], "result": result });
+    Some((method.to_owned(), reply.to_string()))
+}
+
+/// The reviewed network fee the stub's estimate yields under Bramble's margin, in FRI.
+const REVIEWED_FEE: u128 = 675_000_000_002_280_960;
+
+#[test]
+fn stage_b_submits_through_the_plan_within_the_fee_cap() {
+    let job = job("activate-shield");
+    let mut env = env_for(&job);
+    env.insert(SUBMIT, SUBMIT_TEXT.to_owned());
+    // One unit under the reviewed fee refuses before anything is signed.
+    for (max, submits) in [(REVIEWED_FEE - 1, false), (REVIEWED_FEE, true)] {
+        env.insert(MAX_FEE, max.to_string());
+        let lookup = |name: &str| env.get(name).cloned();
+        let mut stub = Stub::new(&job);
+        let smoke = run(&lookup, &mut stub, stream(&job)).unwrap();
+        let lines = &smoke.lines;
+        if !submits {
+            assert_eq!(stub.stage_b, REVIEW_READS);
+            assert_eq!(smoke.submitted, None);
+            assert!(lines
+                .iter()
+                .any(|l| l.contains("refused") && l.contains(MAX_FEE)));
+            continue;
+        }
+        let mut sent = REVIEW_READS.to_vec();
+        sent.extend([
+            "starknet_chainId",
+            "starknet_getClassHashAt",
+            "starknet_getNonce",
+            "starknet_estimateFee",
+            "starknet_getNonce",
+            "starknet_addInvokeTransaction",
+            "starknet_getTransactionStatus",
+        ]);
+        assert_eq!(stub.stage_b, sent);
+        let hash = smoke.submitted.clone().unwrap();
+        // The approvals (pool fee plus the deposit, both STRK, summed) then `apply_actions`.
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "call: Allow 0x0403…812a to spend 5.01 STRK"),
+            "{lines:?}"
+        );
+        assert!(lines
+            .iter()
+            .any(|l| l.contains(&hash) && l.contains("accepted")));
+        let link = format!("https://starkscan.co/tx/{hash}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("Accepted") && l.contains(&link)),
+            "{lines:?}"
+        );
+        assert_no_secret(lines, job["inputs"]["viewingKey"].as_str().unwrap());
+    }
+}
+
+#[test]
+fn stage_b_needs_the_exact_flag_and_a_cap() {
+    let base = env_for(&job("register"));
+    for (flag, cap, expected) in [
+        ("yes", Some("1"), Refusal::Invalid(SUBMIT)),
+        (SUBMIT_TEXT, None, Refusal::Missing(MAX_FEE)),
+        (SUBMIT_TEXT, Some("0.5"), Refusal::Invalid(MAX_FEE)),
+    ] {
+        let mut env = base.clone();
+        env.insert(SUBMIT, flag.to_owned());
+        if let Some(cap) = cap {
+            env.insert(MAX_FEE, cap.to_owned());
+        }
+        let lookup = |name: &str| env.get(name).cloned();
+        let mut stub = Stub::empty();
+        assert_eq!(
+            run(&lookup, &mut stub, stream(&job("register"))).err(),
+            Some(expected)
+        );
+        assert!(stub.calls.is_empty());
     }
 }
 
@@ -172,12 +337,19 @@ fn register_and_activate_shield_prove_through_the_harness() {
         assert!(smoke.proved, "{id}: {:?}", smoke.lines);
         assert_eq!(stub.unused(), 0, "{id}: every recorded request is made");
         assert!(stub.slept.is_empty(), "{id}");
-        // The block read, then the job's requests; each to the configured hosts only.
+        // The block read, then the job's requests; each to the configured hosts only. Then
+        // Stage B's pool fee and the plan's review, and nothing signed.
         assert_eq!(
             stub.calls.len(),
-            job["requests"].as_array().unwrap().len() + 1
+            job["requests"].as_array().unwrap().len() + 1 + 5
         );
+        assert_eq!(stub.stage_b, REVIEW_READS, "{id}");
         assert!(smoke.lines.iter().any(|line| line.contains(STAGE_B)));
+        assert!(smoke
+            .lines
+            .iter()
+            .any(|line| line.starts_with("review only")));
+        assert_eq!(smoke.submitted, None);
         assert!(smoke
             .lines
             .iter()

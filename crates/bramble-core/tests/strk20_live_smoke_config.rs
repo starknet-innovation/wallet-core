@@ -26,11 +26,16 @@ pub const JOB: &str = "STRK20_SMOKE_JOB";
 pub const TOKEN: &str = "STRK20_SMOKE_TOKEN";
 pub const AMOUNT: &str = "STRK20_SMOKE_AMOUNT";
 pub const SEND_VIEWING_KEY: &str = "STRK20_SMOKE_SEND_VIEWING_KEY";
+pub const SUBMIT: &str = "STRK20_SMOKE_SUBMIT";
+pub const MAX_FEE: &str = "STRK20_SMOKE_MAX_FEE";
+pub const PRIOR_BLOCK: &str = "STRK20_SMOKE_PRIOR_BLOCK";
 
 /// `STRK20_SMOKE_MAINNET_ACK`'s one accepted value.
 pub const MAINNET_ACK_TEXT: &str = "I am using a named dev wallet on mainnet";
 /// `STRK20_SMOKE_SEND_VIEWING_KEY`'s one accepted value.
 pub const SEND_TEXT: &str = "yes, send";
+/// `STRK20_SMOKE_SUBMIT`'s one accepted value: Stage B signs and broadcasts.
+pub const SUBMIT_TEXT: &str = "yes, submit";
 
 /// The environment, as a lookup: the live test reads the process's, the offline tests a map.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -84,7 +89,13 @@ pub struct Config {
     pub account: Felt,
     pub(crate) public_key: Felt,
     pub(crate) key: SecretFelt,
+    pub family: AccountFamily,
     pub actions: Vec<ReviewedAction>,
+    /// Stage B: the most network fee (STRK base units) the reviewed plan may carry, set only
+    /// when `STRK20_SMOKE_SUBMIT` is `yes, submit`; `None` reviews and submits nothing.
+    pub submit_max_fee: Option<u128>,
+    /// The block the account's last privacy write was accepted in, if it made one.
+    pub prior_block: Option<u64>,
 }
 
 fn required(env: Env, name: &'static str) -> Result<String, Refusal> {
@@ -166,6 +177,22 @@ pub fn config(env: Env) -> Result<Config, Refusal> {
             recipient: None,
         })
     };
+    let max_fee = match env(MAX_FEE) {
+        None => None,
+        Some(text) => Some(
+            text.parse::<u128>()
+                .map_err(|_| Refusal::Invalid(MAX_FEE))?,
+        ),
+    };
+    let submit_max_fee = match env(SUBMIT).as_deref() {
+        None => None,
+        Some(SUBMIT_TEXT) => Some(max_fee.ok_or(Refusal::Missing(MAX_FEE))?),
+        Some(_) => return Err(Refusal::Invalid(SUBMIT)),
+    };
+    let prior_block = match env(PRIOR_BLOCK) {
+        None => None,
+        Some(text) => Some(text.parse().map_err(|_| Refusal::Invalid(PRIOR_BLOCK))?),
+    };
     let actions = match required(env, JOB)?.as_str() {
         "register" => vec![ReviewedAction::Register],
         "register-deposit" => vec![ReviewedAction::Register, deposit()?],
@@ -186,6 +213,9 @@ pub fn config(env: Env) -> Result<Config, Refusal> {
         account,
         public_key,
         key: pair.private_key,
+        family,
         actions,
+        submit_max_fee,
+        prior_block,
     })
 }
