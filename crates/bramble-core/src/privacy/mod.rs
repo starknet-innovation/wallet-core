@@ -14,9 +14,12 @@
 pub(crate) mod config;
 pub(crate) mod maturity;
 pub(crate) mod plan;
+mod proof_open;
 pub(crate) mod proof_session;
 pub(crate) mod proof_steps;
 mod proof_submission;
+mod shield;
+pub(crate) mod shield_plan;
 pub(crate) mod types;
 mod wallet_ext;
 

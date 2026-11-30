@@ -138,6 +138,12 @@ impl<E: Entropy> ProofJob<E> {
         let Some(key) = self.viewing_key(host) else {
             return fail(ProofRefusal::Locked);
         };
+        if channels.channels.iter().any(|(recipient, channel)| {
+            host.recipient_key(recipient)
+                .is_some_and(|expected| expected != channel.public_key)
+        }) {
+            return fail(super::compiler::CompileRefusal::ChannelKeyMismatch.into());
+        }
         let contracts = self.contracts();
         let inputs = &self.inputs;
         let compiled = match compile(
