@@ -6,11 +6,11 @@
 //! `Invoke::with_proof`; the hash appends `poseidon(proof_facts)` (`sign::invoke_hash_with_proof`)
 //! and the estimate and the write send `proof` and `proof_facts` (`rpc_bodies::InvokeTx`).
 //!
-//! The wallet keeps the maturity store (the extension's per account, network and pool scope) and
-//! hands the plan the scope's prior write (`PriorWrite`) when it builds it; a scope whose last
-//! write is still `submitting` (signed, its answer lost) is the wallet's to resolve or refuse
-//! before any plan exists. The wallet runs one privacy write per scope at a time, as the
-//! extension serialises them.
+//! The scope's prior write comes from the maturity store (`maturity_store`), which the plan reads
+//! at `Confirm` under its live claim on the scope (`maturity::LiveSends`); a `submitting` record
+//! is resolved first (`maturity_resolve`), and the plan journals its own signed write before it
+//! leaves (`plan_proof`). The whole wait runs inside `Maturity::budget_ms` on the host's
+//! monotonic clock.
 
 use serde_json::Value;
 
@@ -76,6 +76,10 @@ pub struct Maturity {
     /// Status reads of a prior write before the wait gives up, and the pause between them.
     pub status_reads: u32,
     pub status_pause_ms: u32,
+    /// The wall-clock ceiling on the whole wait, resolution and receipt included
+    /// (`STRK20_WAIT_BUDGETS.maturity`): the poll count alone is no bound, since every read can
+    /// take the transport's full deadline before answering "not yet".
+    pub budget_ms: u64,
 }
 
 /// The maturity rule (`matureCandidate`): `latest - depth`, clamped at 0, once it is strictly
@@ -87,12 +91,11 @@ pub fn proving_block(latest: u64, prior: Option<u64>, depth: u64) -> Option<u64>
         .then_some(candidate)
 }
 
-/// What a plan carries beside a proof-bearing batch: the proof, the scope's prior write, and the
-/// wallet's numbers for the wait.
+/// What a plan carries beside a proof-bearing batch: the proof and the wallet's numbers for the
+/// wait. The scope's prior write is read from the maturity store at `Confirm`, not carried.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProofSubmission {
     pub proof: Proof,
-    pub prior: Option<PriorWrite>,
     pub maturity: Maturity,
 }
 
@@ -122,8 +125,11 @@ pub enum WaitStep {
     Pause(u32),
     /// The proving block: the chain is past the prior write.
     Ready(u64),
-    /// "strk20 services unavailable": the prior write failed or could not be read, a read was
-    /// unusable, or the chain did not move far enough within the polls.
+    /// The prior write's receipt shows it did not succeed (`RejectedPrivacyTransaction`): its
+    /// record is released and the wait fails.
+    Reverted,
+    /// "strk20 services unavailable": the prior write was rejected or could not be read, a read
+    /// was unusable, or the chain did not move far enough within the polls.
     Failed,
 }
 
@@ -164,6 +170,14 @@ impl ProvingWait {
         }
     }
 
+    /// The prior write still being followed to its receipt, if any.
+    pub fn submitted_hash(&self) -> Option<Felt> {
+        match self.prior {
+            Some(PriorWrite::Submitted(hash)) => Some(hash),
+            _ => None,
+        }
+    }
+
     fn read(&mut self, read: WaitRead) -> WaitStep {
         if read != self.reading {
             self.reads = 0;
@@ -176,25 +190,29 @@ impl ProvingWait {
     /// The answer to the last read (`None`: no usable reply).
     pub fn on_reply(&mut self, answer: Option<Answer>) -> WaitStep {
         match self.reading {
+            // `waitForTransaction`: L2 or L1 acceptance ends the status reads whatever the
+            // execution, and the receipt then tells a revert. REJECTED is not one of its error
+            // states, so starknet.js reads on until its retries run out; the outcome is the same
+            // refusal, given at once.
             WaitRead::Status(hash) => match judge::status(answer) {
                 Observation::Found {
-                    status: TxStatus::Accepted,
                     accepted_finality: true,
                     ..
                 } => self.read(WaitRead::Receipt(hash)),
                 Observation::Found {
-                    status: TxStatus::Rejected | TxStatus::Reverted,
+                    status: TxStatus::Rejected,
                     ..
                 } => WaitStep::Failed,
                 _ if self.reads >= self.maturity.status_reads => WaitStep::Failed,
                 _ => WaitStep::Pause(self.maturity.status_pause_ms),
             },
             WaitRead::Receipt(_) => match accepted_block(answer) {
-                Some(block) => {
+                Ok(block) => {
                     self.prior = Some(PriorWrite::Accepted(block));
                     self.read(WaitRead::BlockNumber)
                 }
-                None => WaitStep::Failed,
+                Err(true) => WaitStep::Reverted,
+                Err(false) => WaitStep::Failed,
             },
             WaitRead::BlockNumber => {
                 let Some(latest) = judge::block_number(answer) else {
@@ -216,15 +234,24 @@ impl ProvingWait {
     }
 }
 
-/// A succeeded receipt's block (`waitForTransaction`, then `isSuccess` and `block_number`).
-fn accepted_block(answer: Option<Answer>) -> Option<u64> {
-    let Some(Answer::Result(receipt)) = answer else {
-        return None;
+/// A succeeded receipt's block (`waitForTransaction`, then `isSuccess` and a safe-integer
+/// `block_number`). `Err(true)`: a receipt that reverted; `Err(false)`: no usable receipt.
+fn accepted_block(answer: Option<Answer>) -> Result<u64, bool> {
+    let Some(Answer::Result(receipt @ Value::Object(_))) = answer else {
+        return Err(false);
     };
-    let succeeded = receipt.get("execution_status").and_then(Value::as_str) == Some("SUCCEEDED");
-    succeeded
-        .then(|| receipt.get("block_number").and_then(Value::as_u64))
-        .flatten()
+    // Only a receipt that says REVERTED releases the write; one that names no outcome is no
+    // receipt (starknet.js's `isSuccess` would read it as a failure and release it).
+    match receipt.get("execution_status").and_then(Value::as_str) {
+        Some("SUCCEEDED") => {}
+        Some("REVERTED") => return Err(true),
+        _ => return Err(false),
+    }
+    receipt
+        .get("block_number")
+        .and_then(Value::as_u64)
+        .filter(|block| *block <= super::maturity_store::MAX_SAFE_INTEGER)
+        .ok_or(false)
 }
 
 #[cfg(test)]
@@ -241,6 +268,7 @@ mod tests {
         poll_pause_ms: 1_000,
         status_reads: 2,
         status_pause_ms: 250,
+        budget_ms: 300_000,
     };
 
     #[test]
@@ -269,33 +297,57 @@ mod tests {
     #[test]
     fn a_prior_write_that_did_not_succeed_fails_the_wait() {
         let hash = Felt::from(7u8);
-        for (status, receipt) in [
+        let accepted = r#"{"finality_status":"ACCEPTED_ON_L2","execution_status":"SUCCEEDED"}"#;
+        let reverted = r#"{"finality_status":"ACCEPTED_ON_L2","execution_status":"REVERTED"}"#;
+        for (status, receipt, end) in [
+            (r#"{"finality_status":"REJECTED"}"#, None, WaitStep::Failed),
+            // An accepted revert is told by its receipt, as `waitForTransaction` does.
             (
-                r#"{"finality_status":"ACCEPTED_ON_L2","execution_status":"REVERTED"}"#,
-                None,
-            ),
-            (r#"{"finality_status":"REJECTED"}"#, None),
-            (
-                r#"{"finality_status":"ACCEPTED_ON_L2","execution_status":"SUCCEEDED"}"#,
+                reverted,
                 Some(r#"{"execution_status":"REVERTED","block_number":5}"#),
+                WaitStep::Reverted,
             ),
             (
-                r#"{"finality_status":"ACCEPTED_ON_L2","execution_status":"SUCCEEDED"}"#,
-                Some(r#"{"execution_status":"SUCCEEDED","block_number":"0x5"}"#),
+                accepted,
+                Some(r#"{"execution_status":"REVERTED","block_number":5}"#),
+                WaitStep::Reverted,
             ),
+            (
+                accepted,
+                Some(r#"{"execution_status":"SUCCEEDED","block_number":"0x5"}"#),
+                WaitStep::Failed,
+            ),
+            (
+                accepted,
+                Some(r#"{"execution_status":"SUCCEEDED","block_number":9007199254740992}"#),
+                WaitStep::Failed,
+            ),
+            (accepted, Some(r#"{"block_number":5}"#), WaitStep::Failed),
         ] {
             let mut wait = ProvingWait::new(MATURITY, Some(PriorWrite::Submitted(hash)));
             assert_eq!(wait.start(), WaitStep::Read(WaitRead::Status(hash)));
             let step = wait.on_reply(ok(serde_json::from_str(status).unwrap()));
             let Some(receipt) = receipt else {
-                assert_eq!(step, WaitStep::Failed, "{status}");
+                assert_eq!(step, end, "{status}");
                 continue;
             };
             assert_eq!(step, WaitStep::Read(WaitRead::Receipt(hash)));
             let step = wait.on_reply(ok(serde_json::from_str(receipt).unwrap()));
-            assert_eq!(step, WaitStep::Failed, "{receipt}");
+            assert_eq!(step, end, "{receipt}");
             assert_eq!(wait.prior_accepted_block(), None);
+            assert_eq!(wait.submitted_hash(), Some(hash));
         }
+    }
+
+    #[test]
+    fn a_pre_confirmed_revert_is_read_again_not_failed() {
+        let hash = Felt::from(7u8);
+        let mut wait = ProvingWait::new(MATURITY, Some(PriorWrite::Submitted(hash)));
+        wait.start();
+        let answer = ok(serde_json::json!({
+            "finality_status": "PRE_CONFIRMED", "execution_status": "REVERTED"
+        }));
+        assert_eq!(wait.on_reply(answer), WaitStep::Pause(250));
     }
 
     #[test]

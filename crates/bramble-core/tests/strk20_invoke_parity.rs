@@ -31,13 +31,7 @@ use crate::plan_support::{f, Host, NOW, OZ_CLASS};
 /// The extension's maturity numbers (`official-sdk-maturity.ts`): `PROVING_BLOCK_DEPTH`,
 /// `MAX_MATURITY_POLLS` with a one-second pause, and `waitForTransaction`'s 240 status reads 250
 /// ms apart for a prior write.
-pub(crate) const MATURITY: Maturity = Maturity {
-    depth: 10,
-    max_polls: 120,
-    poll_pause_ms: 1_000,
-    status_reads: 240,
-    status_pause_ms: 250,
-};
+pub(crate) const MATURITY: Maturity = bramble_core::strk20::STRK20_MATURITY;
 
 fn lines() -> Vec<Value> {
     let path = format!(
@@ -226,7 +220,6 @@ fn every_transcript_is_the_plans_wire() {
         if let Some(proof) = proof(line) {
             let submission = ProofSubmission {
                 proof,
-                prior: None,
                 maturity: MATURITY,
             };
             invoke = invoke.with_proof(&pool, submission).unwrap();
@@ -320,7 +313,6 @@ fn every_refusal_is_the_shape_rule() {
         if let Ok(invoke) = Invoke::reviewed(&account, calls(line), &policy, &context) {
             let submission = ProofSubmission {
                 proof: proof(line).unwrap(),
-                prior: None,
                 maturity: MATURITY,
             };
             assert!(invoke.with_proof(&pool, submission).is_err(), "{name}");

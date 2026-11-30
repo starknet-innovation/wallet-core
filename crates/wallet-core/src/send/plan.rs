@@ -49,6 +49,10 @@ pub trait PlanHost {
     fn record_fee(&self, _hash: &Felt, _fee: &TransactionFee) {}
     /// The explorer page for a transaction hash, if the wallet has one for the plan's network.
     fn explorer_url(&self, hash: &str) -> Option<String>;
+    /// What a proof plan's maturity store needs (`plan_proof`); `None` refuses such a plan.
+    fn maturity(&self) -> Option<super::maturity::MaturityHost<'_>> {
+        None
+    }
 }
 
 pub(crate) use super::plan_deploy::{DeploymentFor, DeploymentPoll};
@@ -91,8 +95,9 @@ pub(crate) enum Expect {
         hash: Felt,
         deployment: Option<Felt>,
     },
-    /// A proof-bearing batch's proving-block wait (`plan_proof`).
+    /// A proof plan's wait, and the resolution of a `submitting` record before it (`plan_proof`).
     Proving,
+    Resolving,
     ConfirmStatus,
     RefreshStatus,
     /// The receipt of a transaction that settled with this status, read for its fee.
@@ -162,8 +167,8 @@ pub(crate) struct Work {
     /// `Kind::Authorize`: the live account accepts this wallet's signature.
     pub authorized: bool,
     pub checkpoint: usize,
-    /// A proof-bearing batch's proving-block wait, from `Confirm`.
-    pub proving: Option<super::proof_invoke::ProvingWait>,
+    /// A proof-bearing batch's claim on its scope and wait, from `Confirm` (`plan_proof`).
+    pub proof: Option<Box<super::plan_proof::ProofWork>>,
 }
 
 /// One plan. Dropped on any edit, lock or dismissal; a new plan means a new review.
@@ -225,7 +230,7 @@ impl Plan {
         }
         let result = self.step(host, reply);
         if matches!(result, Ok(SendStep::Failed { .. }) | Err(_)) {
-            self.stage = Stage::Closed;
+            self.close();
         }
         result
     }
@@ -284,6 +289,7 @@ impl Plan {
     /// Idempotent. It never erases the pending record of a write the plan already handed out.
     pub fn close(&mut self) {
         self.stage = Stage::Closed;
+        self.release_scope();
     }
 
     fn step(&mut self, host: &dyn PlanHost, reply: StepReply) -> Result<SendStep, SendError> {
@@ -309,7 +315,7 @@ impl Plan {
                 self.work.now_ms = now_ms;
                 Ok(self.on_reply(host, expect, None))
             }
-            (Stage::Waiting(after), StepReply::WaitElapsed) => Ok(self.after_wait(after)),
+            (Stage::Waiting(after), StepReply::WaitElapsed) => Ok(self.after_wait(host, after)),
             (Stage::Device(wait), StepReply::Device { reply }) => {
                 Ok(self.on_device(host, *wait, Ok(&reply)))
             }
@@ -384,16 +390,17 @@ impl Plan {
             | Expect::ReviewEstimate
             | Expect::ReviewDeployNonce
             | Expect::ReviewDeployEstimate => self.on_review_reply(host, expect, answer),
-            Expect::Proving => self.on_proving(answer),
+            Expect::Proving => self.on_proving(host, answer),
+            Expect::Resolving => self.on_resolving(host, answer),
             _ => self.on_submit_reply(host, expect, answer),
         }
     }
 
-    fn after_wait(&mut self, after: AfterWait) -> SendStep {
+    fn after_wait(&mut self, host: &dyn PlanHost, after: AfterWait) -> SendStep {
         match after {
             AfterWait::DeployStatus(poll) => self.poll_deployment(poll),
             AfterWait::DeployReceipt(poll) => self.read_deploy_receipt(poll),
-            AfterWait::Proving => self.after_proving_pause(),
+            AfterWait::Proving => self.after_proving_pause(host),
             AfterWait::Checkpoint => {
                 let Some(hash) = self.target_hash() else {
                     return self.fail(SendFailureCode::SubmissionIndeterminate, None);

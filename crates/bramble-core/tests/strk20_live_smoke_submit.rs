@@ -11,38 +11,38 @@
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::time::Instant;
 
 use bramble_core::catalogs::accounts::send_authorization;
 use bramble_core::catalogs::networks;
 use starknet_wallet_core::history::explorer::explorer_transaction_url;
+use starknet_wallet_core::host::Clock;
 use starknet_wallet_core::privacy::proof::{CallAndProof, ReviewedAction};
 use starknet_wallet_core::privacy::{self, FeeAnswer};
 use starknet_wallet_core::send::call_decode::Known;
 use starknet_wallet_core::send::calls::{erc20_approve, Call};
 use starknet_wallet_core::send::fees::FeeUnit;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
+use starknet_wallet_core::send::maturity::{
+    LiveSends, MaturityHost, MaturityRecord, MaturityScope,
+};
+use starknet_wallet_core::send::maturity_store::MaturityStore;
 use starknet_wallet_core::send::plan::{
     Account, Invoke, Kind, PendingRecord, Plan, PlanHost, SignRefusal,
 };
-use starknet_wallet_core::send::proof_invoke::{Maturity, PriorWrite, ProofSubmission};
+use starknet_wallet_core::send::proof_invoke::{Maturity, ProofSubmission};
 use starknet_wallet_core::send::review_flags::ReviewContext;
 use starknet_wallet_core::send::types::{SendError, SendStep, StepReply};
 use starknet_wallet_core::send::u256::U256;
 use starknet_wallet_core::{felt, sign_stark_hash, Felt, NetworkId, SecretFelt, StarkSignature};
 
+use crate::plan_support::MemoryStorage;
 use crate::strk20_live_smoke::{now_ms, rpc_read, Report, Transport};
 use crate::strk20_live_smoke_config::{Config, MAX_FEE, SUBMIT};
 
-/// The extension's maturity numbers (`official-sdk-maturity.ts`): `PROVING_BLOCK_DEPTH`,
-/// `MAX_MATURITY_POLLS` one second apart, and `waitForTransaction`'s 240 status reads 250 ms
-/// apart for a prior write whose block is unknown.
-pub const EXTENSION_MATURITY: Maturity = Maturity {
-    depth: 10,
-    max_polls: 120,
-    poll_pause_ms: 1_000,
-    status_reads: 240,
-    status_pause_ms: 250,
-};
+/// Bramble's maturity numbers, the extension's (`official-sdk-maturity.ts`).
+pub const EXTENSION_MATURITY: Maturity = bramble_core::strk20::STRK20_MATURITY;
 
 /// Bramble's `limits.maxPoolFee` (`generated/privacy.json`): no bound.
 const MAX_POOL_FEE: u128 = u128::MAX;
@@ -54,6 +54,21 @@ struct DevWallet<'a> {
     network: NetworkId,
     signed: Cell<u32>,
     pending: RefCell<Vec<PendingRecord>>,
+    storage: MemoryStorage,
+    live: Arc<LiveSends>,
+    clock: Monotonic,
+}
+
+/// The process's monotonic clock.
+struct Monotonic(Instant);
+
+impl Clock for Monotonic {
+    fn monotonic_ms(&self) -> u64 {
+        u64::try_from(self.0.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+    fn boot_id(&self) -> String {
+        "smoke".into()
+    }
 }
 
 impl PlanHost for DevWallet<'_> {
@@ -72,6 +87,13 @@ impl PlanHost for DevWallet<'_> {
     }
     fn explorer_url(&self, hash: &str) -> Option<String> {
         explorer_transaction_url(networks::all(), self.network, hash.to_owned())
+    }
+    fn maturity(&self) -> Option<MaturityHost<'_>> {
+        Some(MaturityHost {
+            storage: &self.storage,
+            live: &self.live,
+            clock: &self.clock,
+        })
     }
 }
 
@@ -191,7 +213,6 @@ pub fn stage_b(
     };
     let submission = ProofSubmission {
         proof: proof.proof.clone(),
-        prior: config.prior_block.map(PriorWrite::Accepted),
         maturity: EXTENSION_MATURITY,
     };
     let policy = bramble_core::SEND_POLICY;
@@ -217,7 +238,23 @@ pub fn stage_b(
         network: config.network,
         signed: Cell::new(0),
         pending: RefCell::default(),
+        storage: MemoryStorage::default(),
+        live: Arc::default(),
+        clock: Monotonic(Instant::now()),
     };
+    // The account's last privacy write, if it made one, as the floor the store would hold.
+    if let Some(block) = config.prior_block {
+        let floor = MaturityRecord::Released {
+            accepted_block: block,
+        };
+        let scope = MaturityScope::of(config.network, &config.account, pool);
+        let seeded =
+            scope.map(|scope| MaturityStore::new(&host.storage).write(&scope, Some(&floor)));
+        if !matches!(seeded, Some(Ok(()))) {
+            report.note("stage B: prior block not recorded; nothing submitted".to_string());
+            return None;
+        }
+    }
     let mut plan = Plan::new(account, Kind::Invoke(Box::new(invoke)), policy);
     let reviewed = drive(
         &mut plan,

@@ -153,6 +153,14 @@ Grep first; extend in place rather than adding a sibling.
 - A proof-bearing INVOKE (SNIP-36) is `send::proof_invoke` (`Proof`, `check_shape`, `proving_block`,
   `ProvingWait`, `PriorWrite`, `Maturity`), carried by `Invoke::with_proof` and waited for in
   `send::plan_proof`; its hash is `sign::invoke_hash_with_proof`, its bodies `InvokeTx::proof`.
+  The STRK20 maturity store is `send::maturity` (`MaturityScope`, `MaturityRecord`, `Claim`,
+  `MaturityRefusal` with the extension's texts, `LiveSends`/`LiveClaim` for one send per scope,
+  `MaturityHost`, lent by `PlanHost::maturity`), `send::maturity_store` (`MaturityStore` over
+  `host::Storage` in the extension's row shape, its conditional writes, and
+  `release_pending_write`, "Unlock anyway") and `send::maturity_resolve` (`Resolver`, the
+  release rule for a `submitting` record, and `settle`). The plan claims the scope, resolves,
+  journals the signed write and records its answer in `plan_proof`; Bramble's numbers are
+  `bramble-core`'s `strk20::STRK20_MATURITY`.
 - The Ledger device protocol is `crates/wallet-core/src/ledger/` (APDUs and their replies,
   `LedgerRejection`, `LedgerPath`); one signature, verified against the account's key before it
   can be used, is `ledger::DeviceSigning`. A plan signs a Ledger account through it
