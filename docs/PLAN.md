@@ -182,7 +182,7 @@ watch-asset, invoke, sign rows, the live class read, Ledger typed data and the h
 M18 follow-ups (#172, #177, #190, #193); and the module-layer guardrail (#196, #197); see P8, P15
 and P16 in [Parity](#parity). Since `v0.11.0`, `main` adds P15's Rust port of the SDK's client (D3,
 amended 2026-11-26: S1–S7, their fixtures and a hardening pass, #184, #187, #189, #192, #194,
-#195, #201, #204, #205, merged through #186; the live smoke harness, #208) and a proof submitted
+#195, #201, #204, #205, merged through #186; the live smoke harness, #208, with Stage B submitting through the plan, #226) and a proof submitted
 through the send plan as a SNIP-36 invoke (#223), all unexported; a Braavos Ledger account
 (#212, with its Speculos transcript, #221); P17's core and export (#213–#218, #222); G7c's
 multisig import cases (#219); and the sign card's rows compared to the extension's (#220). The
@@ -1129,7 +1129,8 @@ Features, smallest and least dependent first:
     `kms::poseidon`, which runs the sponge locally over the Poseidon permutation of the
     `starknet-types-core` Krusty pins, so the key is never copied to an unwiped heap buffer;
     no Krusty export was waited on. (3) Checking `proof_facts` against the output: not done (the
-    judge bounds their length only); it waits on a real proof. (4) Licence: open, with legal,
+    judge bounds their length only); Stage B (#226) produced a real proof to check it against.
+    (4) Licence: open, with legal,
     before release. The SDK repository is Apache-2.0 and its `sdk/package.json` says ISC; a port
     is a derivative work.
   - *Submitting a proof* (#223). The proof-bearing INVOKE (SNIP-36) is `send::proof_invoke`:
@@ -1139,14 +1140,17 @@ Features, smallest and least dependent first:
     carries the proof through `Plan`, which waits for the proving block at `Confirm` and
     otherwise reuses the review, fees, nonce, Ledger signing and the pending record; an
     undeployed account is refused, as the extension proves only once the class is visible.
-    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084, unmerged). Not exported.
+    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084, merged as `869fa81d`). Not exported.
     Left from it: the maturity store, a `submitting` prior's resolution, the wall-clock maturity
     budget, Argent and Braavos estimates with a proof, and the multisig and paymaster routes.
-  - *Left.* The live smoke #182 asks for (a register and a shield from a named dev wallet) has
-    run only its proof half. Its harness is merged (#208, `strk20_live_smoke.rs`, ignored by
-    default) and runs a proof job only (Stage A); #223 reports a mainnet Stage A against the live
-    discovery service and prover. Stage B, submitting the proof, can now be built on #223, and
-    needs the dev wallet's owner to confirm the transaction. Bramble bundles STRK20 routing for mainnet only
+  - *Live smoke.* The harness (#208, `strk20_live_smoke.rs`, ignored by default, refused under
+    CI) proves (Stage A) and, since #226, takes the proof through `Invoke::reviewed`,
+    `Invoke::with_proof` and `Plan`, submitting only with `STRK20_SMOKE_SUBMIT` and a fee cap
+    (Stage B). Both passed on mainnet against the live discovery service and prover, from a dev
+    wallet whose owner confirmed the transaction: Stage A on 2026-11-27 (`register` and
+    `register-deposit`), Stage B on 2026-11-30 (a 0.1 STRK `register-deposit`, accepted and
+    succeeded in block 18770633; network fee 2.67 STRK, pool fee 4.5 STRK flat).
+  - *Left.* Bramble bundles STRK20 routing for mainnet only
     (`crates/bramble-core/generated/privacy.json` has one network), so a Sepolia smoke needs a
     Sepolia pool and service URLs from outside the catalog; and the prover URL is in no route.
     Then the flow PRs, each wrapping `ProofJob` where the spike had an engine: 1b the extension's
