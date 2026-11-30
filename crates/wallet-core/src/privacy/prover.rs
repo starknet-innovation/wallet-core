@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 
 use super::invocation::ProofInvocation;
 use super::json::MAX_SAFE_INTEGER;
+use super::judge;
 use super::proof::{judge_proof, CallAndProof, Proof, ProofLimits, ProofRefusal, APPLY_ACTIONS};
 use crate::send::calls::Call;
 use crate::{felt, Felt};
@@ -104,8 +105,12 @@ impl ProverRetry {
 pub enum ProveOutcome {
     /// The judged `apply_actions` call and its proof.
     Proved(CallAndProof),
-    /// HTTP 503 or JSON-RPC `-32005`: try again per [`ProverRetry::delay_ms`].
-    Busy,
+    /// HTTP 503 or JSON-RPC `-32005`: try again per [`ProverRetry::delay_ms`]. `throttled` when
+    /// the SDK's error for it would read as a rate limit (`judge::matches_retry`), so a prover
+    /// still busy after its retries ends `Throttled`, not `ProverFailed`.
+    Busy {
+        throttled: bool,
+    },
     Refused(ProofRefusal),
 }
 
@@ -184,10 +189,13 @@ pub fn judge_prove_reply(
     limits: &ProofLimits,
 ) -> ProveOutcome {
     if !(200..300).contains(&status) {
-        return if status == SERVICE_UNAVAILABLE {
-            ProveOutcome::Busy
-        } else {
-            ProveOutcome::Refused(ProofRefusal::ProverFailed)
+        // `ProvingServiceHttpError`'s message, which the extension's retry rule reads.
+        let text = String::from_utf8_lossy(&body[..body.len().min(MAX_PROVE_RESPONSE_BYTES)]);
+        let throttled = judge::matches_retry(&format!("Proving service HTTP {status}: {text}"));
+        return match (status == SERVICE_UNAVAILABLE, throttled) {
+            (true, _) => ProveOutcome::Busy { throttled },
+            (false, true) => ProveOutcome::Refused(ProofRefusal::Throttled),
+            (false, false) => ProveOutcome::Refused(ProofRefusal::ProverFailed),
         };
     }
     let invalid = ProveOutcome::Refused(ProofRefusal::InvalidProverReply);
@@ -202,8 +210,11 @@ pub fn judge_prove_reply(
     match reply.get("error").filter(|error| is_truthy(error)) {
         // `error.code === SERVICE_BUSY_CODE`: a JavaScript number, so `-32005.0` too.
         Some(error) if error.get("code").and_then(Value::as_f64) == Some(SERVICE_BUSY) => {
-            ProveOutcome::Busy
+            ProveOutcome::Busy {
+                throttled: error_throttled(error),
+            }
         }
+        Some(error) if error_throttled(error) => ProveOutcome::Refused(ProofRefusal::Throttled),
         Some(_) if answers => ProveOutcome::Refused(ProofRefusal::ProverFailed),
         None if answers => match reply.get("result") {
             Some(result) => match call_and_proof(result.clone(), pool, limits) {
@@ -213,6 +224,16 @@ pub fn judge_prove_reply(
             None => invalid,
         },
         _ => invalid,
+    }
+}
+
+/// Whether `ProvingServiceError`'s message (`message`, then `: data` when `data` is a string)
+/// reads as a rate limit to the extension's retry rule.
+fn error_throttled(error: &Value) -> bool {
+    let message = error.get("message").and_then(Value::as_str).unwrap_or("");
+    match error.get("data").and_then(Value::as_str) {
+        Some(data) if !data.is_empty() => judge::matches_retry(&format!("{message}: {data}")),
+        _ => judge::matches_retry(message),
     }
 }
 

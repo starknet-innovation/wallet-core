@@ -264,6 +264,38 @@ pub fn nonce_at_number(id: u64, address: &Felt, number: u64) -> String {
     )
 }
 
+/// `starknet_getClassHashAt` at block `number` (starknet.js `getClassHashAt(address, number)`).
+pub fn class_hash_at_number(id: u64, address: &Felt, number: u64) -> String {
+    envelope(
+        id,
+        "starknet_getClassHashAt",
+        json!({ "block_id": { "block_number": number }, "contract_address": felt::canonical(address) }),
+    )
+}
+
+/// `starknet_call` of `selector` on `address` with `calldata`, at block `number` (starknet.js
+/// `callContract(call, number)`).
+pub fn call_at_number(
+    id: u64,
+    address: &Felt,
+    selector: &Felt,
+    calldata: &[Felt],
+    number: u64,
+) -> String {
+    envelope(
+        id,
+        "starknet_call",
+        json!({
+            "block_id": { "block_number": number },
+            "request": {
+                "calldata": felts(calldata),
+                "contract_address": felt::canonical(address),
+                "entry_point_selector": felt::canonical(selector),
+            },
+        }),
+    )
+}
+
 /// `starknet_getBlockWithTxHashes` at block `number`.
 pub fn block_at_number(id: u64, number: u64) -> String {
     envelope(

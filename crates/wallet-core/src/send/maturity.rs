@@ -203,6 +203,18 @@ impl LiveSends {
     }
 }
 
+impl LiveClaim {
+    /// Whether this is the claim on `scope`.
+    pub fn is_for(&self, scope: &MaturityScope) -> bool {
+        self.key == scope.key()
+    }
+
+    /// Whether the claim excludes other sends in the active host's registry.
+    pub(crate) fn is_held_by(&self, live: &Arc<LiveSends>) -> bool {
+        Arc::ptr_eq(&self.sends, live)
+    }
+}
+
 impl Drop for LiveClaim {
     fn drop(&mut self) {
         let mut live = self.sends.0.lock().unwrap_or_else(PoisonError::into_inner);

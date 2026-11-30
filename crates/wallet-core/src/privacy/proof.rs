@@ -194,6 +194,10 @@ pub enum ProofRefusal {
     ProverFailed,
     /// The prover could not be reached or timed out. Not retried, as the SDK does not.
     ProverUnavailable,
+    /// The prover or the node reading the pool's nonce asked the wallet to slow down: the
+    /// extension's `isRetryableStrk20ServiceError` (HTTP 429, JSON-RPC `-32005` from the node, or
+    /// rate-limit text). A preparation retries its round on it (`prepare`); the job does not.
+    Throttled,
     /// The prover's reply is not the `starknet_proveTransaction` result schema.
     InvalidProverReply,
     /// A multisig's `CallSet` aggregate was refused, before anything reached the prover.

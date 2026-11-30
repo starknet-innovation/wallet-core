@@ -231,6 +231,47 @@ fn one_send_holds_a_scope_until_it_ends() {
 }
 
 #[test]
+fn a_plan_sends_under_the_claim_its_proof_was_prepared_under() {
+    let (host, line) = (Host::new(), line());
+    let scope = scope(&host, &line);
+    let prepared = host.live.claim(&scope).unwrap();
+    // Held by the preparation, the scope refuses a plan of its own...
+    let mut own = reviewed(&host, &host, &line);
+    refused_with(
+        &own.advance(&host, StepReply::Confirm).unwrap(),
+        PRIOR_WRITE_UNRESOLVED,
+    );
+    // ...but a plan handed that claim goes on to its wait, holding the scope until it ends.
+    let mut plan = reviewed(&host, &host, &line).with_scope_claim(prepared);
+    let step = plan.advance(&host, StepReply::Confirm).unwrap();
+    assert_eq!(method(&step), "starknet_blockNumber");
+    assert!(host.live.is_live(&scope));
+    plan.close();
+    assert!(!host.live.is_live(&scope));
+
+    let mut plan = reviewed(&host, &host, &line).with_scope_claim(host.live.claim(&scope).unwrap());
+    plan.close();
+    assert!(!host.live.is_live(&scope));
+
+    let other_host = Host::new();
+    let mut plan =
+        reviewed(&host, &host, &line).with_scope_claim(other_host.live.claim(&scope).unwrap());
+    refused_with(
+        &plan.advance(&host, StepReply::Confirm).unwrap(),
+        SERVICE_UNAVAILABLE,
+    );
+    assert!(!other_host.live.is_live(&scope));
+
+    // A claim on another scope is refused.
+    let other = MaturityScope::of(network(&line), &Felt::from(0xabcu64), scope.pool).unwrap();
+    let mut plan = reviewed(&host, &host, &line).with_scope_claim(host.live.claim(&other).unwrap());
+    refused_with(
+        &plan.advance(&host, StepReply::Confirm).unwrap(),
+        SERVICE_UNAVAILABLE,
+    );
+}
+
+#[test]
 fn a_stuck_signed_write_is_resolved_on_chain_before_the_wait() {
     let (host, line) = (Host::new(), line());
     let scope = scope(&host, &line);

@@ -42,6 +42,17 @@ pub fn matches_retry(text: &str) -> bool {
         || has_bounded(lower.as_bytes(), b"http 429")
 }
 
+/// Whether a node's JSON-RPC answer is a throttling refusal the extension retries
+/// (`isRetryableStrk20ServiceError` on a starknet.js `RpcError`): code `-32005`, or its message and
+/// data reading as a rate limit.
+pub fn rpc_throttled(answer: Option<&crate::send::judge::Answer>) -> bool {
+    matches!(
+        answer,
+        Some(crate::send::judge::Answer::Error { code, text })
+            if *code == Some(-32005) || matches_retry(text)
+    )
+}
+
 /// Parses a 2xx body into an ordered value; `None` for oversized or malformed JSON.
 pub fn parse_body(body: &[u8]) -> Option<Ordered> {
     if body.len() > MAX_RESPONSE_BYTES {

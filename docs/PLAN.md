@@ -1151,8 +1151,24 @@ Features, smallest and least dependent first:
     a malformed row closes its scope instead of reading clean, a second send on a live scope is
     refused instead of queued, and no unsigned claim is written before the journal. Left from it:
     the multisig and paymaster routes (the relay
-    claim's slots, `relayClaimSlots`, come with the paymaster route), and the maturity wait
-    before a proof is built (1b's `prepareOnce`, which reuses `Resolver` and `ProvingWait`).
+    claim's slots, `relayClaimSlots`, come with the paymaster route).
+  - *Preparing a proof* (1b, core half). `privacy::prepare::ProofPreparation` is `prepareWith`
+    and `prepareOnce` around `ProofJob`: the proving-block wait (`send::maturity_wait`, now
+    shared with `Plan`'s), the historical-state reads at each candidate block
+    (`privacy::readiness`: the account's class, the deposited balances, or both), the flow's
+    `beforeProof` as a `Gate` step the host answers, the job at the chosen block, and up to
+    three rounds when a round ends throttled (a discovery or prover rate limit, a node's
+    `-32005`; the prover judge now tells a throttle, `ProofRefusal::Throttled`). Each wait has
+    its budget on the host's monotonic clock (maturity 300 s, the request 120 s, proving
+    180 s), with `deadline_ms` for the host to abort a request in flight. A simulation skips the
+    gate and returns its call with no proof. A preparation that will be sent takes the scope's
+    `LiveClaim` first and hands it back with the proof, and `Plan::with_scope_claim` sends under
+    it, as the extension runs `prepare` and `broadcast` in one `submitAccepted` turn. Replayed
+    against `extension-strk20-prepare.jsonl` (Bramble `mobile/strk20-prepare-fixtures`). Its
+    deliberate differences: a throttled RPC transport (HTTP 429 from the node) is not retried,
+    since the host reports a transport failure without its status; the round pause is always
+    `attempt × 1 s`, no reply the core reads carrying `Retry-After`; and a throttled read inside
+    the flow's gate is the flow's to retry. Not exported.
   - *Live smoke.* The harness (#208, `strk20_live_smoke.rs`, ignored by default, refused under
     CI) proves (Stage A) and, since #226, takes the proof through `Invoke::reviewed`,
     `Invoke::with_proof` and `Plan`, submitting only with `STRK20_SMOKE_SUBMIT` and a fee cap
@@ -1163,10 +1179,9 @@ Features, smallest and least dependent first:
   - *Left.* Bramble bundles STRK20 routing for mainnet only
     (`crates/bramble-core/generated/privacy.json` has one network), so a Sepolia smoke needs a
     Sepolia pool and service URLs from outside the catalog; and the prover URL is in no route.
-    Then the flow PRs, each wrapping `ProofJob` where the spike had an engine: 1b the extension's
-    rules around the SDK (`prepareOnce`: the maturity wait that picks the proving block (its rule is #223's `proving_block`),
-    `beforeProof`, refusing any warning, simulation, the service retry rounds); the export, a
-    `bramble-core` session type with no foreign trait and no FFI key exception; (2) activate; (3)
+    Then the flow PRs, each wrapping `ProofPreparation`: the export, a `bramble-core` session
+    type with no foreign trait and no FFI key exception (with "Unlock anyway" and the maturity
+    refusals), and checking `proof_facts` against the proof (#182 decision 3, its own PR); (2) activate; (3)
     shield; (4) private send and unshield; (5) shadow accounts; (6) multisig STRK20. Bramble's
     runtime-host work (WebView, bridge, vendored bundle on the apps) is dropped.
   - *Following upstream.* The port is pinned to the extension's SDK pin and moves only when the

@@ -14,28 +14,28 @@ use crate::privacy::plan::PrivacyReadPlan;
 use crate::privacy::proof::APPLY_ACTIONS;
 use crate::{sign_stark_hash, Error, NetworkId};
 
-pub(super) const ACCOUNT: Felt =
+pub(crate) const ACCOUNT: Felt =
     Felt::from_hex_unchecked("0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9");
-pub(super) const VIEWING_KEY: Felt = Felt::from_hex_unchecked("0x5eed");
-pub(super) const STRK: Felt =
+pub(crate) const VIEWING_KEY: Felt = Felt::from_hex_unchecked("0x5eed");
+pub(crate) const STRK: Felt =
     Felt::from_hex_unchecked("0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d");
-pub(super) const PROVER: &str = "https://p.example/prover";
-pub(super) const NOW: u64 = 1_800_000_000_000;
+pub(crate) const PROVER: &str = "https://p.example/prover";
+pub(crate) const NOW: u64 = 1_800_000_000_000;
 
-pub(super) fn signer() -> SecretFelt {
+pub(crate) fn signer() -> SecretFelt {
     SecretFelt::new(Felt::from(0x1234567890abcdefu64))
 }
 
-pub(super) fn public_key() -> Felt {
+pub(crate) fn public_key() -> Felt {
     Felt::from_hex(&sign_stark_hash(&signer(), "0x1").unwrap().public_key).unwrap()
 }
 
-pub(super) fn pool() -> Felt {
+pub(crate) fn pool() -> Felt {
     Felt::from_hex(POOL).unwrap()
 }
 
 /// The catalog record, chain id in the catalog's spelling (Bramble's `networks.json`).
-pub(super) fn network() -> NetworkInfo {
+pub(crate) fn network() -> NetworkInfo {
     NetworkInfo {
         network: NetworkId::Mainnet,
         chain_id: "0x534e5f4d41494e".into(),
@@ -51,7 +51,7 @@ pub(super) fn network() -> NetworkInfo {
     }
 }
 
-pub(super) fn inputs(actions: Vec<ReviewedAction>) -> ProofInputs {
+pub(crate) fn inputs(actions: Vec<ReviewedAction>) -> ProofInputs {
     ProofInputs {
         account: ACCOUNT,
         signer: ProofSigner::Key(public_key()),
@@ -71,7 +71,7 @@ pub(super) fn inputs(actions: Vec<ReviewedAction>) -> ProofInputs {
     }
 }
 
-pub(super) fn send() -> Vec<ReviewedAction> {
+pub(crate) fn send() -> Vec<ReviewedAction> {
     vec![ReviewedAction::Transfer {
         token: STRK,
         recipient: Felt::from(0xb0bu64),
@@ -79,7 +79,7 @@ pub(super) fn send() -> Vec<ReviewedAction> {
     }]
 }
 
-pub(super) struct Zeros;
+pub(crate) struct Zeros;
 
 impl Entropy for Zeros {
     fn fill(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
@@ -89,18 +89,18 @@ impl Entropy for Zeros {
 }
 
 /// A wallet that answers from switches and records what it was asked to sign.
-pub(super) struct Host {
-    pub(super) unlocked: Cell<bool>,
-    pub(super) sign: fn(&Felt) -> Result<StarkSignature, SignRefusal>,
-    pub(super) signed: RefCell<Vec<Felt>>,
+pub(crate) struct Host {
+    pub(crate) unlocked: Cell<bool>,
+    pub(crate) sign: fn(&Felt) -> Result<StarkSignature, SignRefusal>,
+    pub(crate) signed: RefCell<Vec<Felt>>,
 }
 
-pub(super) fn sign_with_account_key(hash: &Felt) -> Result<StarkSignature, SignRefusal> {
+pub(crate) fn sign_with_account_key(hash: &Felt) -> Result<StarkSignature, SignRefusal> {
     Ok(sign_stark_hash(&signer(), &felt::canonical(hash)).unwrap())
 }
 
 impl Host {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             unlocked: Cell::new(true),
             sign: sign_with_account_key,
@@ -124,11 +124,11 @@ impl ProofHost for Host {
     }
 }
 
-pub(super) fn job(actions: Vec<ReviewedAction>) -> ProofJob<Zeros> {
+pub(crate) fn job(actions: Vec<ReviewedAction>) -> ProofJob<Zeros> {
     ProofJob::with_entropy(&network(), inputs(actions), Zeros).unwrap()
 }
 
-pub(super) fn http(id: u64, status: u16, body: &str) -> PrivacyReply {
+pub(crate) fn http(id: u64, status: u16, body: &str) -> PrivacyReply {
     PrivacyReply::Http {
         id,
         status,
@@ -137,31 +137,31 @@ pub(super) fn http(id: u64, status: u16, body: &str) -> PrivacyReply {
     }
 }
 
-pub(super) fn id(step: &ProofStep) -> u64 {
+pub(crate) fn id(step: &ProofStep) -> u64 {
     match step {
         ProofStep::Post { id, .. } | ProofStep::Rpc { id, .. } => *id,
         other => panic!("no request: {other:?}"),
     }
 }
 
-pub(super) fn refusal(step: ProofStep) -> ProofRefusal {
+pub(crate) fn refusal(step: ProofStep) -> ProofRefusal {
     match step {
         ProofStep::Failed { refusal } => refusal,
         other => panic!("not failed: {other:?}"),
     }
 }
 
-pub(super) const NO_CHANNELS: &str = r#"{"block_ref":7000,"channels":[],"cursor":{"channel_discovery_complete":true,"total_n_channels":0},"subchannels":[]}"#;
-pub(super) const NO_NOTES: &str = r#"{"block_ref":7000,"channels":[],"subchannels":[],"notes":[],"cursor":{"channel_discovery_complete":true}}"#;
+pub(crate) const NO_CHANNELS: &str = r#"{"block_ref":7000,"channels":[],"cursor":{"channel_discovery_complete":true,"total_n_channels":0},"subchannels":[]}"#;
+pub(crate) const NO_NOTES: &str = r#"{"block_ref":7000,"channels":[],"subchannels":[],"notes":[],"cursor":{"channel_discovery_complete":true}}"#;
 
-pub(super) fn proved(rpc_id: u64) -> String {
+pub(crate) fn proved(rpc_id: u64) -> String {
     format!(
         r#"{{"jsonrpc":"2.0","id":{rpc_id},"result":{{"l2_to_l1_messages":[{{"from_address":"{POOL}","payload":["0x5ca1ab1e","0x0"],"to_address":"0x0"}}],"proof":"cHJvb2Y=","proof_facts":["0x1"]}}}}"#
     )
 }
 
 /// Runs a registration up to its first prove attempt; returns that step.
-pub(super) fn to_prove<E: Entropy>(job: &mut ProofJob<E>, host: &Host) -> ProofStep {
+pub(crate) fn to_prove<E: Entropy>(job: &mut ProofJob<E>, host: &Host) -> ProofStep {
     let outgoing = job
         .advance(host, PrivacyReply::Start { now_ms: NOW })
         .unwrap();

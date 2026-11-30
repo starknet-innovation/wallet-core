@@ -192,7 +192,7 @@ impl<E: Entropy> ProofJob<E> {
         now_ms: u64,
     ) -> ProofStep {
         let Some(nonce) = pool_nonce(body, id) else {
-            return fail(ProofRefusal::NonceUnavailable);
+            return fail(nonce_refusal(body, id));
         };
         let (pool, account) = (self.inputs.route.pool, self.inputs.account);
         let digest = call_set_hash(&account, &pool, COMPILE_ACTIONS, &calldata, &self.chain_id);
@@ -270,7 +270,7 @@ impl<E: Entropy> ProofJob<E> {
         match judge_prove_reply(status, body, rpc_id, &pool, &self.inputs.limits) {
             ProveOutcome::Proved(proof) => ProofStep::Finished { proof },
             ProveOutcome::Refused(refusal) => fail(refusal),
-            ProveOutcome::Busy => match self.inputs.retry.delay_ms(attempt) {
+            ProveOutcome::Busy { throttled } => match self.inputs.retry.delay_ms(attempt) {
                 Some(delay_ms) => {
                     self.stage = Stage::Waiting {
                         attempt: attempt.saturating_add(1),
@@ -278,8 +278,19 @@ impl<E: Entropy> ProofJob<E> {
                     };
                     ProofStep::Wait { delay_ms }
                 }
+                None if throttled => fail(ProofRefusal::Throttled),
                 None => fail(ProofRefusal::ProverFailed),
             },
         }
+    }
+}
+
+/// Why the nonce read failed: a starknet.js `RpcError` the extension retries (code `-32005`, or
+/// `"<code> <message> <data>"` reading as a rate limit) is `Throttled`; anything else is final.
+fn nonce_refusal(body: &str, id: u64) -> ProofRefusal {
+    if super::judge::rpc_throttled(crate::send::judge::answer(body, id).as_ref()) {
+        ProofRefusal::Throttled
+    } else {
+        ProofRefusal::NonceUnavailable
     }
 }

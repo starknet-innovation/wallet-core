@@ -128,7 +128,11 @@ fn invocations_prove_bodies_and_replies_are_the_sdks() {
         proved_jobs += 1;
         let (last, retried) = outcomes.split_last().unwrap();
         for (attempt, outcome) in retried.iter().enumerate() {
-            assert_eq!(*outcome, ProveOutcome::Busy, "{name}: attempt {attempt}");
+            assert_eq!(
+                *outcome,
+                ProveOutcome::Busy { throttled: false },
+                "{name}: attempt {attempt}"
+            );
             let attempt = u32::try_from(attempt).unwrap();
             assert_eq!(
                 BRAMBLE_RETRY.delay_ms(attempt),

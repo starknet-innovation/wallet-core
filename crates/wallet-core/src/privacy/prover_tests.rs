@@ -170,8 +170,9 @@ fn builds_apply_actions_as_build_execute_result() {
 
 #[test]
 fn only_503_and_service_busy_are_transient() {
-    assert_eq!(judge(503, b"busy"), ProveOutcome::Busy);
-    for status in [500, 502, 504, 429, 404, 301, 199] {
+    let busy = ProveOutcome::Busy { throttled: false };
+    assert_eq!(judge(503, b"busy"), busy);
+    for status in [500, 502, 504, 404, 301, 199] {
         assert_eq!(
             judge(status, &reply_with(&result())),
             ProveOutcome::Refused(ProofRefusal::ProverFailed),
@@ -183,7 +184,7 @@ fn only_503_and_service_busy_are_transient() {
             .to_string()
             .into_bytes()
     };
-    assert_eq!(judge(200, &error(-32005)), ProveOutcome::Busy);
+    assert_eq!(judge(200, &error(-32005)), busy);
     for code in [24, 55, 61, 1000, -32603, 10000, -32004] {
         assert_eq!(
             judge(200, &error(code)),
@@ -236,7 +237,7 @@ fn reads_the_envelope_as_call_once_does() {
     ] {
         assert_eq!(
             judge(200, busy.to_string().as_bytes()),
-            ProveOutcome::Busy,
+            ProveOutcome::Busy { throttled: false },
             "{busy}"
         );
     }
@@ -451,4 +452,49 @@ fn prover_text_never_reaches_the_outcome() {
     assert!(!format!("{outcome:?}").contains(secret));
     let outcome = judge(500, secret.as_bytes());
     assert!(!format!("{outcome:?}").contains(secret));
+}
+
+#[test]
+fn a_rate_limit_reads_as_the_extension_retry_rule_reads_it() {
+    // `ProvingServiceHttpError`'s message is "Proving service HTTP <status>: <body>".
+    let throttled = ProveOutcome::Refused(ProofRefusal::Throttled);
+    assert_eq!(judge(429, b""), throttled);
+    assert_eq!(judge(500, b"Too Many Requests"), throttled);
+    assert_eq!(judge(502, b"upstream: HTTP 429."), throttled);
+    assert_eq!(
+        judge(500, b"HTTP 4290"),
+        ProveOutcome::Refused(ProofRefusal::ProverFailed)
+    );
+    assert_eq!(
+        judge(503, b"rate limited"),
+        ProveOutcome::Busy { throttled: true }
+    );
+    // `ProvingServiceError`: `message`, then `: data` when `data` is a string; any envelope.
+    let busy = ProveOutcome::Busy { throttled: true };
+    let invalid = ProveOutcome::Refused(ProofRefusal::InvalidProverReply);
+    for (error, expected) in [
+        (
+            json!({ "code": 55, "message": "Rate limit hit" }),
+            &throttled,
+        ),
+        (
+            json!({ "code": 1, "message": "m", "data": "too many requests" }),
+            &throttled,
+        ),
+        (
+            json!({ "code": -32005, "message": "m", "data": "rate limit" }),
+            &busy,
+        ),
+        (
+            json!({ "code": 1, "message": "m", "data": { "x": "rate limit" } }),
+            &invalid,
+        ),
+    ] {
+        let reply = json!({ "jsonrpc": "2.0", "id": 8, "error": error });
+        assert_eq!(
+            &judge(200, reply.to_string().as_bytes()),
+            expected,
+            "{reply}"
+        );
+    }
 }

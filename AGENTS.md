@@ -158,9 +158,12 @@ Grep first; extend in place rather than adding a sibling.
   `MaturityHost`, lent by `PlanHost::maturity`), `send::maturity_store` (`MaturityStore` over
   `host::Storage` in the extension's row shape, its conditional writes, and
   `release_pending_write`, "Unlock anyway") and `send::maturity_resolve` (`Resolver`, the
-  release rule for a `submitting` record, and `settle`). The plan claims the scope, resolves,
-  journals the signed write and records its answer in `plan_proof`; Bramble's numbers are
-  `bramble-core`'s `strk20::STRK20_MATURITY`.
+  release rule for a `submitting` record, and `settle`). The proving-block wait over the store
+  (resolve, follow a prior write, poll the tip, the budget) is `send::maturity_wait::MaturityWait`,
+  shared by `plan_proof` and `privacy::prepare`; never drive `Resolver` and `ProvingWait` by hand.
+  The plan claims the scope (or takes a preparation's, `Plan::with_scope_claim`), journals the
+  signed write and records its answer in `plan_proof`; Bramble's numbers are `bramble-core`'s
+  `strk20::STRK20_MATURITY`.
 - The Ledger device protocol is `crates/wallet-core/src/ledger/` (APDUs and their replies,
   `LedgerRejection`, `LedgerPath`); one signature, verified against the account's key before it
   can be used, is `ledger::DeviceSigning`. A plan signs a Ledger account through it
@@ -256,7 +259,12 @@ Grep first; extend in place rather than adding a sibling.
   reply judging (`judge.rs`, `notes.rs`), the order-keeping JSON the cursor echo needs
   (`privacy::json`, stricter than `js::json`), routing and limits records (`config.rs`), and the
   gates (`gates.rs`, `home.rs`). `DeploymentState` is `send::types`. STRK20 proofs (P15) are
-  `job::ProofJob` (`ProofInputs`, `ProofHost`, `ProofStep`; reply handling in `job_steps.rs`),
+  prepared by `prepare::ProofPreparation` (`PrepareInputs`, `PrepareHost`, `PrepareStep`, the
+  `Gate` for the flow's `beforeProof`, the throttled-round rule; transitions in
+  `prepare_steps.rs`), with the historical-state reads at a candidate block in `readiness`
+  (`HistoricalState`); a flow wraps it, never a bare job. A proof itself is
+  `job::ProofJob` (`ProofInputs`, `ProofHost`, `ProofStep` and `ProofPurpose` in `job_step.rs`;
+  reply handling in `job_steps.rs`),
   over the outgoing and incoming walks (`outgoing`, `incoming`, `discovery`), the compiler
   (`compiler`, `simulator`), the `compile_actions` calldata (`client_actions`), its decoder and
   binding to the reviewed actions (`pool_actions.rs`), the `CallSet` digest and signature check
