@@ -232,6 +232,15 @@ impl ProvingWait {
     pub fn after_pause(&mut self) -> WaitStep {
         self.read(self.reading)
     }
+
+    /// The block `Ready` gave failed the wallet's own check at it (`matureCandidate`'s
+    /// `isHistoricalStateReady`): poll the tip again, or give up once the polls are spent.
+    pub fn not_ready(&mut self) -> WaitStep {
+        if self.reading != WaitRead::BlockNumber || self.reads > self.maturity.max_polls {
+            return WaitStep::Failed;
+        }
+        WaitStep::Pause(self.maturity.poll_pause_ms)
+    }
 }
 
 /// A succeeded receipt's block (`waitForTransaction`, then `isSuccess` and a safe-integer

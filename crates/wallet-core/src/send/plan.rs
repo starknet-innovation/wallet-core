@@ -8,7 +8,7 @@
 //! which every `advance` borrows. Review steps live in `plan_review`, account-state reads in
 //! `plan_probe`, the submit path in `plan_submit` and the deployment in `plan_deploy`.
 
-use super::fees::{Bounds, FeeQuote, TransactionFee};
+use super::fees::{Bounds, TransactionFee};
 pub use super::invoke::{ActivityAsset, Invoke, InvokeRefusal};
 use super::judge::{self, Observation, TxStatus};
 use super::review_flags::RiskFlag;
@@ -56,6 +56,7 @@ pub trait PlanHost {
 }
 
 pub(crate) use super::plan_deploy::{DeploymentFor, DeploymentPoll};
+pub(crate) use super::plan_work::Work;
 
 /// Which reply the plan is waiting for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +98,6 @@ pub(crate) enum Expect {
     },
     /// A proof plan's wait, and the resolution of a `submitting` record before it (`plan_proof`).
     Proving,
-    Resolving,
     ConfirmStatus,
     RefreshStatus,
     /// The receipt of a transaction that settled with this status, read for its fee.
@@ -135,42 +135,6 @@ pub(super) enum Stage {
     Closed,
 }
 
-/// Values gathered while the plan runs.
-#[derive(Default)]
-pub(crate) struct Work {
-    pub now_ms: u64,
-    pub next_id: u64,
-    /// Review: `Some(deployed)` once `ClassHashAt` answered.
-    pub deployed: Option<bool>,
-    pub nonce: Felt,
-    /// The accepted block the current account-state reads are pinned to.
-    pub block: Felt,
-    /// `get_owner`, held until `get_owner_type` answers (the extension reads both at once).
-    pub owner: Option<judge::CallAnswer>,
-    /// Braavos: when the requested 2FA removal expires, held until the block's timestamp answers.
-    pub expire_at: Felt,
-    pub fee: Option<FeeQuote>,
-    pub deploy_fee: Option<FeeQuote>,
-    pub requires_deployment: bool,
-    pub already_deployed: bool,
-    pub reviewed_fee: Option<FeeQuote>,
-    pub reviewed_deploy_fee: Option<FeeQuote>,
-    pub submit_deployed: bool,
-    /// Signed deploy hash retained for standalone confirmation and interruption reporting.
-    pub deploy_hash: Option<Felt>,
-    /// Re-pins used for the account-state read in progress (`atAcceptedBlock`, three tries).
-    pub pin_attempts: u8,
-    /// Signed invoke hash retained for confirmation and interruption reporting.
-    pub invoke_hash: Option<Felt>,
-    /// Whether the node accepted the invoke write.
-    pub invoke_accepted: bool,
-    /// `Kind::Authorize`: the live account accepts this wallet's signature.
-    pub authorized: bool,
-    pub checkpoint: usize,
-    /// A proof-bearing batch's claim on its scope and wait, from `Confirm` (`plan_proof`).
-    pub proof: Option<Box<super::plan_proof::ProofWork>>,
-}
-
 /// One plan. Dropped on any edit, lock or dismissal; a new plan means a new review.
 pub struct Plan {
     pub(crate) account: Account,
@@ -182,6 +146,8 @@ pub struct Plan {
     review: Option<TransferReview>,
     /// The device a Ledger account signs on; `None` signs through `PlanHost::sign`.
     pub(super) device: Option<super::plan_device::DeviceKey>,
+    /// A scope claim taken before the plan was built (`with_scope_claim`), used at `Confirm`.
+    pub(super) handed_claim: Option<super::maturity::LiveClaim>,
 }
 
 impl Plan {
@@ -201,6 +167,7 @@ impl Plan {
             signatures: 0,
             review: None,
             device: None,
+            handed_claim: None,
         }
     }
 
@@ -391,7 +358,6 @@ impl Plan {
             | Expect::ReviewDeployNonce
             | Expect::ReviewDeployEstimate => self.on_review_reply(host, expect, answer),
             Expect::Proving => self.on_proving(host, answer),
-            Expect::Resolving => self.on_resolving(host, answer),
             _ => self.on_submit_reply(host, expect, answer),
         }
     }

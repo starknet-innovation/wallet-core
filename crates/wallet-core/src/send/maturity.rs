@@ -203,6 +203,13 @@ impl LiveSends {
     }
 }
 
+impl LiveClaim {
+    /// Whether this is the claim on `scope`.
+    pub fn is_for(&self, scope: &MaturityScope) -> bool {
+        self.key == scope.key()
+    }
+}
+
 impl Drop for LiveClaim {
     fn drop(&mut self) {
         let mut live = self.sends.0.lock().unwrap_or_else(PoisonError::into_inner);
