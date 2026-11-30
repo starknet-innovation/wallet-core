@@ -1139,9 +1139,10 @@ Features, smallest and least dependent first:
     carries the proof through `Plan`, which waits for the proving block at `Confirm` and
     otherwise reuses the review, fees, nonce, Ledger signing and the pending record; an
     undeployed account is refused, as the extension proves only once the class is visible.
-    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084, unmerged). Not exported.
+    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084) for OpenZeppelin, Argent
+    (signer array, validated estimate) and Braavos accounts. Not exported.
     Left from it: the maturity store, a `submitting` prior's resolution, the wall-clock maturity
-    budget, Argent and Braavos estimates with a proof, and the multisig and paymaster routes.
+    budget, and the multisig and paymaster routes.
   - *Left.* The live smoke #182 asks for (a register and a shield from a named dev wallet) has
     run only its proof half. Its harness is merged (#208, `strk20_live_smoke.rs`, ignored by
     default) and runs a proof job only (Stage A); #223 reports a mainnet Stage A against the live
