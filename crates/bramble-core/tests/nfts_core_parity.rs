@@ -22,8 +22,9 @@ use starknet_wallet_core::nft::token_uri::TokenUriRead;
 use starknet_wallet_core::nft::transfer::{parse_token_id, transfer_call};
 use starknet_wallet_core::nft::{NftPolicy, NftStandard, ReadStep};
 use starknet_wallet_core::portfolio::tokens::TokenPreferences;
-use starknet_wallet_core::portfolio::wire::{HttpOutcome, HttpRequest, RpcReply, RpcRequest};
-use starknet_wallet_core::send::u256::U256;
+use starknet_wallet_core::portfolio::wire::{
+    HttpMethod, HttpOutcome, HttpRequest, RpcReply, RpcRequest,
+};
 use starknet_wallet_core::{felt, Error, Felt, NetworkId};
 
 /// Every line of `block`; `count` keeps a regenerated fixture from shrinking what is checked.
@@ -65,10 +66,10 @@ fn outcome(request: &HttpRequest, reply: &Value) -> HttpOutcome {
         Value::String(raw) if reply["raw"] == true => raw.clone().into_bytes(),
         body => body.to_string().into_bytes(),
     };
-    if redirected || declared.is_some_and(|n| n > request.max_body_bytes) {
-        return none(status);
-    }
-    if body.len() as u64 > request.max_body_bytes {
+    if redirected
+        || declared.is_some_and(|n| n > request.max_body_bytes)
+        || body.len() as u64 > request.max_body_bytes
+    {
         return none(status);
     }
     HttpOutcome {
@@ -84,13 +85,21 @@ fn http_exchange<'a>(case: &'a Value, request: &HttpRequest) -> &'a Value {
     let exchanges = case["exchanges"].as_array().unwrap();
     assert_eq!(exchanges.len(), 1, "{}", case["name"]);
     let recorded = &exchanges[0]["request"];
-    assert_eq!(request.url, text(&recorded["url"]), "{}", case["name"]);
+    let name = text(&case["name"]);
+    let init = &recorded["init"];
+    assert_eq!(request.url, text(&recorded["url"]), "{name}");
+    let method = match request.method {
+        HttpMethod::Get => "GET",
+        HttpMethod::Post => "POST",
+    };
+    assert_eq!(method, init["method"].as_str().unwrap_or("GET"), "{name}");
+    assert_eq!(request.body.as_deref(), init["body"].as_str(), "{name}");
     let headers: Vec<(String, String)> = request
         .headers
         .iter()
         .map(|h| (h.name.to_lowercase(), h.value.clone()))
         .collect();
-    let expected: Vec<(String, String)> = recorded["init"]["headers"]
+    let expected: Vec<(String, String)> = init["headers"]
         .as_object()
         .map(|map| {
             map.iter()
@@ -181,17 +190,21 @@ fn run_discovery(case: &Value, policy: &NftPolicy) {
 
 #[test]
 fn the_indexer_lane_matches_the_extension() {
+    const DEPARTURE_CASE: &str =
+        "malformed and duplicate records are dropped, the list is incomplete";
+    const OVERSIZE_TOKEN_ID: &str =
+        "888888888888888888888888888888888888888888888888888888888888888888888888888888";
     let mut departed = 0;
     for mut case in cases("indexer", 16) {
-        // Departure (`nft::discovery`): an indexer token id past u256 is a record the core could
-        // not read, so it is dropped where the extension keeps it (and its re-proof then fails,
-        // so the gallery never shows it). Both lists are incomplete.
-        let nfts = case["result"]["nfts"].as_array_mut().unwrap();
-        let before = nfts.len();
-        nfts.retain(|nft| U256::from_decimal(text(&nft["tokenId"])).is_some());
-        if nfts.len() != before {
+        // Only the recorded token id beyond u256 is omitted. Keep the expectation independent
+        // of the production parser so it detects any other token id being dropped.
+        if case["name"] == DEPARTURE_CASE {
+            let nfts = case["result"]["nfts"].as_array_mut().unwrap();
+            let before = nfts.len();
+            nfts.retain(|nft| nft["tokenId"] != OVERSIZE_TOKEN_ID);
+            assert_eq!(nfts.len() + 1, before);
+            assert_eq!(case["result"]["coverage"], "incomplete");
             departed += 1;
-            assert_eq!(case["result"]["coverage"], "incomplete", "{}", case["name"]);
         }
         run_discovery(&case, &NFT_POLICY);
     }
@@ -207,7 +220,7 @@ fn the_starkscan_lane_matches_the_extension() {
             starkscan_api_base: match base {
                 Some("https://explorer.example/v1") => "https://explorer.example/v1",
                 Some(other) => panic!("unexpected base {other}"),
-                None => "https://starkscan.co/v1",
+                None => NFT_POLICY.starkscan_api_base,
             },
             ..NFT_POLICY
         };
@@ -406,29 +419,33 @@ fn metadata_resolution_matches_the_extension() {
 fn the_art_rules_match_the_extension() {
     let limits = &NFT_METADATA_LIMITS;
     let rules = cases("image", 3);
-    let rule = |name: &str| {
-        rules
+    let rule = |name: &str, count| {
+        let pairs = rules
             .iter()
             .find(|case| case["name"] == name)
             .unwrap_or_else(|| panic!("{name}"))["pairs"]
             .as_array()
-            .unwrap()
+            .unwrap();
+        assert_eq!(pairs.len(), count, "{name}");
+        pairs
     };
     // The extension's rules take any value; the core reads a non-string field as "".
-    let input = |pair: &Value| pair["input"].as_str().unwrap_or("").to_string();
-    for pair in rule("normalizeImageUrl") {
-        let out = normalize_image_url(&input(pair), limits.url_length, limits.art_data_uri_length);
+    fn input(pair: &Value) -> &str {
+        pair["input"].as_str().unwrap_or("")
+    }
+    for pair in rule("normalizeImageUrl", 37) {
+        let out = normalize_image_url(input(pair), limits.url_length, limits.art_data_uri_length);
         assert_eq!(out, text(&pair["output"]), "{}", pair["input"]);
     }
-    for pair in rule("normalizeAnimationUri") {
-        let out = match normalize_animation_uri(&input(pair), limits.art_data_uri_length) {
+    for pair in rule("normalizeAnimationUri", 11) {
+        let out = match normalize_animation_uri(input(pair), limits.art_data_uri_length) {
             Some(NftAnimation::Html(uri)) => uri,
             None => String::new(),
         };
         assert_eq!(out, text(&pair["output"]), "{}", pair["input"]);
     }
-    for pair in rule("normalizeNftHttpsUrl") {
-        let out = normalize_https_url(&input(pair), limits.url_length);
+    for pair in rule("normalizeNftHttpsUrl", 7) {
+        let out = normalize_https_url(input(pair), limits.url_length);
         assert_eq!(out, text(&pair["output"]), "{}", pair["input"]);
     }
 }
