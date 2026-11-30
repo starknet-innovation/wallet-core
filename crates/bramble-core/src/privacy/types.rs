@@ -51,7 +51,7 @@ pub struct PrivacyState {
     pub pool_address: String,
 }
 
-/// What mobile can submit. All false until an upstream privacy client exists (docs/privacy.md §9).
+/// Which STRK20 journeys the mobile wallet advertises.
 #[uniffi::remote(Record)]
 pub struct PrivacyCapabilities {
     pub can_register: bool,

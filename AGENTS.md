@@ -290,6 +290,12 @@ Grep first; extend in place rather than adding a sibling.
   (`MULTISIG_STRK20_REDACTED_FELT`) are `bramble-core`'s `strk20.rs`.
   A judged proof is submitted through the send plan (`send::proof_invoke`, which owns `Proof`
   and `APPLY_ACTIONS`; `proof.rs` re-exports them), never a second submit path.
+  Mobile opens registration and self-paid shield through `bramble-core`'s `privacy::proof_open`.
+  Both drive `ProofPreparation` in `Strk20ProofSession` and hand the proof and live claim to
+  `TransferPlan` through `proof_submission`. Shield reuses `privacy::shield`'s registration, fee
+  and balance checks in `proof_shield` and in `Strk20ShieldPlan` before confirmation. The proof
+  job checks discovery's recipient key against the pool read. Preparation and submission use
+  `privacy::maturity` for the journal and live scope registry.
 - Nostr relay work lives beside the keys in `crates/wallet-core/src/nostr/`: the relay-URL
   grammar (`relay_url::is_nostr_relay_url`, which a custom RPC URL shares as
   `is_custom_rpc_url`; the endpoint redactor `redact_endpoints` sits beside it), relay selection, frame parsing, gift-wrap batches and

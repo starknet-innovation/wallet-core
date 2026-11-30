@@ -1,8 +1,5 @@
-//! STRK20 privacy, read-only: the account's scoped viewing key derived inside the core, private
-//! balance discovery through the privacy service as a sans-IO plan, and the extension's privacy
-//! gates for Home, Receive, token detail and the journey. Nothing is submitted: registration,
-//! shielding, private sends and unshielding need an upstream privacy client that Krusty 3.2.0 does
-//! not provide (mobile/docs/privacy.md §1, §9), so `privacy_capabilities()` is all false.
+//! STRK20 privacy: private balance discovery, the Home and Receive gates, and the proof
+//! preparation session. The mobile journeys are advertised through `privacy_capabilities()`.
 //!
 //! The rules are `wallet_core::privacy`'s. What stays here is Bramble's: the routing loader and
 //! its debug override (`config`), the FFI object around the core's plan (`plan`), the
@@ -15,7 +12,14 @@
 //! (docs/privacy.md §1.1).
 
 pub(crate) mod config;
+pub(crate) mod maturity;
 pub(crate) mod plan;
+mod proof_open;
+pub(crate) mod proof_session;
+pub(crate) mod proof_steps;
+mod proof_submission;
+mod shield;
+pub(crate) mod shield_plan;
 pub(crate) mod types;
 mod wallet_ext;
 

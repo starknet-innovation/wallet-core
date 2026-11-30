@@ -8,6 +8,7 @@
 
 use starknet_wallet_core::container::domain_hash;
 use starknet_wallet_core::privacy::proof::InvokeArg;
+use starknet_wallet_core::privacy::prover::ProverRetry;
 use starknet_wallet_core::privacy::shadow_reads::ShadowScanLimits;
 use starknet_wallet_core::send::proof_invoke::Maturity;
 use starknet_wallet_core::{encode_short_string, felt, Felt};
@@ -18,6 +19,18 @@ const SCOPE_DOMAIN: &str = "bramble/strk20-shadow-account/v1";
 
 /// The scope's length in hex characters: the digest's first 15 bytes, a Cairo short string.
 const SCOPE_HEX_CHARS: usize = 30;
+
+/// The extension's mainnet wallet gateway (`DEFAULT_STRK20_NETWORKS.SN_MAIN.proverUrl`).
+#[cfg(feature = "mobile")]
+pub(crate) const MAINNET_PROVER: &str = "https://wallet.nodes.starknet.org/api/strk20/prover";
+
+/// `STRK20_PROVER_REQUEST` with the SDK's backoff defaults.
+pub const STRK20_PROVER_RETRY: ProverRetry = ProverRetry {
+    max_retries: 3,
+    request_timeout_ms: 30_000,
+    base_delay_ms: 1_000,
+    max_delay_ms: 30_000,
+};
 
 /// `STRK20_SHADOW_VIEW_NONCE_LIMIT` (`2^64 - 1`, the view's `end_nonce` is an exclusive `u64`)
 /// and the anonymizer's `MAX_SCAN_RANGE` (1024 nonces per view call).

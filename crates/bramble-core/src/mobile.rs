@@ -173,6 +173,12 @@ pub use multisig_tx_device::{MultisigDeviceSigning, MultisigDeviceStep};
 pub use networks::{NetworkInfo, TokenInfo};
 pub use nostr_relay::RelayStep;
 pub use privacy::plan::PrivacyReadPlan;
+pub use privacy::proof_session::Strk20ProofSession;
+pub use privacy::proof_steps::{
+    Strk20MaturityError, Strk20Phase, Strk20Progress, Strk20ProofError, Strk20ProofPurpose,
+    Strk20ProofStep,
+};
+pub use privacy::shield_plan::{Strk20ShieldPlan, Strk20ShieldReview, Strk20ShieldStep};
 pub use privacy::types::{
     DetailAction, DetailSummary, HomePrivateRow, PoolNotice, PrivacyBlocker, PrivacyCapabilities,
     PrivacyEntry, PrivacyError, PrivacyFailure, PrivacyPurpose, PrivacyReading,
