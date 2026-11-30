@@ -14,7 +14,7 @@
 //! Approving stores the token as the site's (`TokenPreferences::add_from_dapp`, so no review
 //! trusts it unless it is exactly a curated token), hidden if it looks like spam; an address
 //! already tracked is left as it is. The host persists `TokenPreferences` afterwards, as after
-//! any other add. Collectibles are refused (163): mobile does not show NFTs.
+//! any other add. Collectibles use the approval-first read in `dapp_watch_nft.rs`.
 
 use starknet_wallet_core::dapp::{WalletRpcError, WatchAsset};
 use starknet_wallet_core::js::felt::same_felt;
@@ -80,8 +80,20 @@ impl DappSession {
         let Some(network) = gated else {
             return Ok(refused());
         };
-        let WatchAsset::Erc20 { address, name, .. } = asset else {
-            return Ok(refused());
+        let (address, name) = match asset {
+            WatchAsset::Erc20 { address, name, .. } => (address, name),
+            WatchAsset::Nft {
+                address,
+                standard,
+                token_id,
+            } => {
+                let Some(card) = crate::dapp_watch_nft::WatchNftCard::new(
+                    *address, network, token_id, *standard,
+                ) else {
+                    return Ok(error(WalletRpcError::invalid_request_payload()));
+                };
+                return Ok(self.queue(origin, Card::WatchNft(card), request_id, Shape::True));
+            }
         };
         let address = felt::canonical(address);
         // A site asking again for a token whose card is open joins it, before any read or cap.

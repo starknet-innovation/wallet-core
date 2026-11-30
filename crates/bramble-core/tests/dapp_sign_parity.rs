@@ -70,6 +70,7 @@ fn kind(card: &DappCard) -> &'static str {
         DappCard::SwitchChain { .. } => "switch-chain",
         DappCard::WatchAsset { .. } => "watch-asset",
         DappCard::Invoke { .. } => "invoke",
+        DappCard::WatchNft { .. } => "watch-nft",
     }
 }
 

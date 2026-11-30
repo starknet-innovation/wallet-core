@@ -25,7 +25,8 @@ around them.
   to the current main frame and epoch is dropped, never passed in.
 - `request_id` is the host's own, unique across every page. Each settled reply comes back as a
   `DappSettled { request_id, reply }`; deliver it to the page that sent that id.
-- `shown` is the network the browser shows. It answers `requestChainId` only while locked.
+- `shown` is the network the browser shows. It supplies the network when no active account is
+  available, including for a watch request queued while locked.
 - `now_ms` is the host's wall clock: site first-seen records and card warnings. Expiry and the
   idle lock run on the core's own monotonic clock.
 
@@ -39,7 +40,8 @@ around them.
 | `Read { network, requests }` | POST the batch to an endpoint for `network` (the person's RPC override first), then `answer_read(request_id, responses)`. A failed POST is passed as an empty body. Its reply is another `DappReply`, handled the same way. |
 | `Pending { approval_id }` | hold the page's reply; refresh the card list |
 
-`Read` is used by `wallet_deploymentData` (then answers) and `wallet_watchAsset` (then a card).
+`Read` is used by `wallet_deploymentData` (then answers) and ERC-20 `wallet_watchAsset` (then a
+card). ERC-721 and ERC-1155 `wallet_watchAsset` return `Pending` directly.
 `request` itself fails (`CoreError`) only when the wallet's state cannot be read (not when it is
 locked). Answer the page UNKNOWN_ERROR (163) and nothing is held.
 
@@ -58,6 +60,20 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
 - **WatchAsset**: `approve_watch_asset(approval_id, now_ms)`. Afterwards, write
   `tokens.persisted()` to `preferences.json`, as after any other token edit. The core does not
   write it.
+- **WatchNft** matches the card's `network`, `contract` and decimal `token_id` to the active
+  account the person sees. The card's `standard` is the site's claim. When `nfts_shown()` is
+  false, show a close-only notice and call `deny` on close. Otherwise call
+  `approve_watch_nft(approval_id, reviewed_account_id, now_ms)` with the active account ID
+  shown on the card. Refresh the card list when approval starts. Drive the resulting
+  `DappWatchNftStep` using the configured endpoints for `network`, with the user's RPC override
+  first.
+
+  | Step | Host does |
+  | --- | --- |
+  | `Read { network, request, next_endpoint }` | POST the supplied request, advancing to the next endpoint only when `next_endpoint` is true. Pass its `RpcReply` to `answer_watch_nft_read(approval_id, reply, has_next_endpoint)`. Echo `request.id`, use `body: None` when nothing usable arrived, and set `has_next_endpoint` when the endpoint list has another entry. |
+  | `Settled { settled }` | Deliver each page's reply. On `true`, the core has saved the watch in `nfts.v1.json`. Refresh the account's gallery. |
+  | `Ignored` | Discard the stale or duplicate call's result. Any current read continues. |
+
 - **Invoke**: `approve_invoke(...)` returns `DappInvokeStart`. `Settled` answers the pages now.
   `Plan { plan }` is a `TransferPlan`, run like any other: `advance` from `Start`, show its
   review (the fee is estimated here), the person's `Confirm`, and a Ledger account's device
@@ -79,7 +95,7 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   after every check.
 
 A decision on a card that has already settled, expired or been withdrawn, or one of another
-kind, answers nothing (an empty list or `Settled { settled: [] }`).
+kind, answers nothing (an empty list, `Settled { settled: [] }`, or `Ignored` for NFT watches).
 
 ## Timers
 
@@ -88,17 +104,18 @@ kind, answers nothing (an empty list or `Settled { settled: [] }`).
   answered.
 - **Idle lock.** Only the person's decisions that act through the vault renew it: `approve_connect`,
   `approve_switch_chain`, `approve_invoke` and `approve_sign_typed_data`. A page's requests,
-  reads, device steps, `deny` and `approve_watch_asset` never do, so a site cannot keep the
-  wallet unlocked. A lock ends a typed-data signing (live read or device) and voids a plan
-  that has not signed.
+  reads, device steps, `deny`, `approve_watch_asset` and `approve_watch_nft` never do. A lock
+  voids an in-progress NFT ownership read, a typed-data signing (live read or device), or a
+  plan that has not signed.
 
 ## Navigation
 
 When a page navigates away, reloads or closes, call `withdraw(request_ids)` with every request
 id that page still holds. Its requests are dropped unanswered. A card no other page waits on is
-withdrawn, a typed-data signing in progress is dropped (the device is sent nothing more), and an
-invoke plan no page waits on is closed. A `Pending` reply that arrives after its page has gone is
-withdrawn too, not ignored, or its card stays approvable until it expires.
+withdrawn along with any NFT ownership read. A typed-data signing in progress is dropped (the
+device is sent nothing more), and an invoke plan no page waits on is closed. A `Pending` reply
+that arrives after its page has gone must also be withdrawn. Otherwise its card stays approvable
+until it expires.
 
 ## What is not here
 

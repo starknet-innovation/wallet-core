@@ -180,8 +180,5 @@ fn a_token_the_chain_does_not_describe_is_refused() {
         panic!("not a watch card");
     };
     assert_eq!(token.name, "Site Name");
-    // Collectibles are not shown on mobile.
-    let nft = r#"{"options":{"address":"0x99","tokenId":"42"},"type":"ERC721"}"#;
-    assert_eq!(code(&ask(&dapp, nft, 4)), 163);
     assert!(!tracked(&tokens));
 }

@@ -30,9 +30,10 @@ use starknet_wallet_core::send::plan::Kind;
 use starknet_wallet_core::send::u256::U256;
 
 use crate::allowances::{ranking, trusted_tokens};
+use crate::dapp_cards::DappCard;
 use crate::dapp_chain::refused;
 use crate::dapp_session::{
-    error, result, settled, Card, DappCard, DappReply, DappSession, DappSettled, Shape, Waiter,
+    error, result, settled, Card, DappReply, DappSession, DappSettled, Shape, Waiter,
 };
 use crate::networks::NetworkId;
 use crate::send::plan::{TransferPlan, SEND_POLICY};

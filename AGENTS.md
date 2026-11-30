@@ -345,7 +345,9 @@ Grep first; extend in place rather than adding a sibling.
   hash computed under that hold on its device (`dapp_sign_device.rs`, over
   `ledger::HashSigning`); the host passes APDU replies, never a hash. The card list and `deny` are `dapp_cards.rs`;
   add-chain, switch-chain and deployment data (and the host's chain reads, `answer_read`) are
-  `dapp_chain.rs`; `wallet_watchAsset` is `dapp_watch.rs`; `wallet_addInvokeTransaction`'s card
+  `dapp_chain.rs`; `wallet_watchAsset` is `dapp_watch.rs` for ERC-20 and `dapp_watch_nft.rs`
+  for NFTs (the queued `WatchNft` card owns its `OwnershipRead`; a positive proof is saved
+  through `WatchedNfts::watch_from_site`); `wallet_addInvokeTransaction`'s card
   and its plan (`approve_invoke`, `settle_invoke`, over `send::plan::TransferPlan`) are
   `dapp_invoke.rs`.
 - Only `wallet-core` depends on Krusty (`kms.rs`, `nostr.rs`, `accounts/`, `send/`);

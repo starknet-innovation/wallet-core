@@ -58,3 +58,20 @@ fn nfts_take_no_key_hash_or_call_and_carry_no_animation() {
          watch_nft watched_nft_candidates watched_nfts"
     );
 }
+
+#[test]
+fn a_dapp_nft_watch_takes_a_card_id_and_ownership_replies() {
+    let watch_nft = exported_signatures(include_str!("../src/dapp_watch_nft.rs"));
+    assert_eq!(
+        watch_nft
+            .iter()
+            .map(|e| e.signature.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "fn approve_watch_nft( &self, approval_id: String, reviewed_account_id: String, \
+             now_ms: f64, ) -> DappWatchNftStep",
+            "fn answer_watch_nft_read( &self, approval_id: String, reply: RpcReply, \
+             has_next_endpoint: bool, ) -> DappWatchNftStep",
+        ]
+    );
+}
