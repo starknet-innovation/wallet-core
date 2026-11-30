@@ -51,9 +51,10 @@ fn nfts_take_no_key_hash_or_call_and_carry_no_animation() {
     names.sort();
     assert_eq!(
         names.join(" "),
-        "accept accept accept finish finish judge new next_calls next_calls next_calls \
-         nft_discovery nft_indexer_url nft_metadata_judge nft_ownership_read nfts_shown plan \
-         prepare_nft_transfer remove_nft restart restart restart set_nft_indexer_url \
-         set_nft_spam set_nfts_shown watch_nft watched_nft_candidates watched_nfts"
+        "accept accept accept accept accept_http finish finish finish http_requests judge new \
+         next_calls next_calls next_calls next_calls nft_discovery nft_gallery nft_indexer_url \
+         nft_metadata_judge nft_ownership_read nfts_shown plan prepare_nft_transfer remove_nft \
+         restart restart restart restart set_nft_indexer_url set_nft_spam set_nfts_shown \
+         watch_nft watched_nft_candidates watched_nfts"
     );
 }

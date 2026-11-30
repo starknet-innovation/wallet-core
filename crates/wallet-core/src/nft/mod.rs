@@ -4,6 +4,8 @@
 //! one PR at a time; Bramble's numbers are `bramble-core`'s `nft::NFT_POLICY`.
 
 pub mod discovery;
+pub mod gallery;
+mod gallery_merge;
 mod indexer;
 pub mod media;
 pub mod metadata;
