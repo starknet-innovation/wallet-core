@@ -209,8 +209,8 @@ Written 2026-11-23, against #990's table; updated 2026-11-27. With M15–M21 and
 - core work left: STRK20 actions, then shadow accounts and multisig STRK20 (P15; D3 below was
   amended 2026-11-26 to a Rust port of the SDK's client, #182, whose proof job, shadow accounts
   and multisig hold merged through #186 (S1–S7), with a proof submitted through the send plan
-  (#223). Pre-proof preparation (#232) and its registration session are in place. The app
-  journeys and remaining actions follow);
+  (#223). Pre-proof preparation (#232) and the mobile registration and self-paid shield exports
+  are in place. The app journeys and remaining actions follow);
 - exported, screens waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the extension shipped
   them in v0.10.10, so #990's "parked" row was wrong; core and export #213–#218, #222; G-NFT is
   Bramble #1077, open; the NFT `wallet_watchAsset` card not yet ported, see P17 in [Parity](#parity)).
@@ -314,7 +314,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | --- | --- | --- | --- |
 | P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0` |
 | P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), the invoke, switch-chain and watch-asset cards remain (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
-| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports a registration session through `bramble-core`. Left: the activation journey, shield, private send and unshield, shadow accounts and multisig. See "P15 port" under P15 in [Parity](#parity). |
+| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration and self-paid shield through `bramble-core`. Left: the activation and shield app journeys, sponsored shield, private send and unshield, shadow accounts and multisig. See "P15 port" under P15 in [Parity](#parity). |
 | P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | core and export merged (#213–#218, #222; G-NFT is Bramble #1077, open; see P17 in [Parity](#parity)): the extension's discovery (Starkscan or a set indexer), `owner_of` re-proof, `token_uri` / `uri` metadata, ERC-721/1155 transfers under P9's review, watched NFTs, and the gallery's merge of them (`nft_gallery`); then the gallery, detail and send screens, images only. G-NFT, then the core and its tag, then M-NFT |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
@@ -1116,8 +1116,8 @@ Features, smallest and least dependent first:
     and shadow accounts (#201); S7 multisig: the threshold `CallSet` aggregate, a job short of
     its threshold held (`held::HeldProof`) and resumed (#205). Then a hardening pass after an
     independent secret-handling audit, a fidelity review against the SDK and mutation testing
-    (#204). The mobile registration session is described below. `privacy::CAPABILITIES` stays
-    false until the app journeys are ready.
+    (#204). The mobile registration and self-paid shield exports are described below.
+    `privacy::CAPABILITIES` stays false until the app journeys are ready.
   - *Parity.* Golden fixtures recorded from the extension's pinned SDK
     (`extension-strk20-primitives.json`, `extension-strk20-shadow.json`,
     `extension-strk20-jobs.jsonl`; #194, and grown inside #201 and #205), replayed byte for byte:
