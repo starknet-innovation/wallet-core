@@ -106,7 +106,7 @@ impl Plan {
         self.work.reviewed_fee = self.work.fee;
         self.work.reviewed_deploy_fee = self.work.deploy_fee;
         // `submitPrepared`: a proof-bearing batch waits for its proving block first.
-        if let Some(step) = self.start_proving() {
+        if let Some(step) = self.start_proving(host) {
             return Ok(step);
         }
         Ok(self.prove_chain())
@@ -191,7 +191,7 @@ impl Plan {
                 None => self.after_deployment(deployment, Code::PreparationUnavailable, None),
             },
             Expect::InvokeWrite { hash, deployment } => {
-                self.on_invoke_write(hash, deployment, answer)
+                self.on_invoke_write(host, hash, deployment, answer)
             }
             Expect::ConfirmStatus | Expect::RefreshStatus => {
                 self.on_confirm_status(host, expect, answer)
@@ -342,6 +342,10 @@ impl Plan {
             deployment,
             calldata,
         } = write;
+        // A proof-bearing write is journaled first: if that fails, nothing leaves.
+        if let Err(refused) = self.journal(host, &hash, &nonce) {
+            return refused;
+        }
         self.work.invoke_hash = Some(hash);
         self.persist_pending(host, &hash, true);
         self.rpc(
@@ -377,6 +381,7 @@ impl Plan {
 
     fn on_invoke_write(
         &mut self,
+        host: &dyn PlanHost,
         hash: Felt,
         deployment: Option<Felt>,
         answer: Option<Answer>,
@@ -384,7 +389,9 @@ impl Plan {
         // Once signed, the invoke may land whatever the node answers, even an error (the
         // extension, which records only after an accepted write, differs here on purpose): its
         // record stays and every failure carries its hash.
-        let code = match judge::write(answer, &hash) {
+        let written = judge::write(answer, &hash);
+        self.record_write(host, &hash, &written);
+        let code = match written {
             WriteAnswer::Accepted => {
                 self.work.invoke_accepted = true;
                 return self.broadcast(hash);
