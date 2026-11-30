@@ -40,6 +40,8 @@ pub enum Strk20ProofPurpose {
     ChainId,
     Registration,
     PoolFee,
+    ShieldDeployment,
+    ShieldBalance,
     OutgoingState,
     IncomingState,
     PoolNonce,
@@ -93,6 +95,10 @@ pub enum Strk20ProofStep {
     Review {
         plan: Arc<TransferPlan>,
     },
+    /// Terminal. Drive the reviewed shield through its confirmation checks and send plan.
+    ShieldReview {
+        plan: Arc<super::shield_plan::Strk20ShieldPlan>,
+    },
 }
 
 /// A maturity refusal retains the reason the app needs for retry or recovery.
@@ -138,6 +144,32 @@ pub enum Strk20ProofError {
     RateLimited,
     #[error("The proof preparation would link private activity")]
     PrivacyLeak,
+    #[error("Enter a valid Starknet address")]
+    InvalidShieldRecipient,
+    #[error("Unknown shield token")]
+    UnknownShieldToken,
+    #[error("Invalid shield amount")]
+    InvalidShieldAmount {
+        reason: crate::send::types::SendAmountError,
+    },
+    #[error("Amount is outside the Starknet field range")]
+    ShieldAmountOutsideField,
+    #[error("This recipient resembles a trusted address")]
+    PoisonedShieldRecipient,
+    #[error("Deploy the account before shielding")]
+    ShieldAccountUndeployed,
+    #[error("Activate private balances before shielding to another account")]
+    ShieldSenderUnregistered,
+    #[error("The recipient has not activated private balances")]
+    ShieldRecipientUnregistered,
+    #[error("Private balances are registered to a different viewing key")]
+    ForeignShieldRegistration,
+    #[error("The public balance cannot cover the shield and its fees")]
+    InsufficientShieldBalance,
+    #[error("Private balances or pool fees changed. Review the shield again.")]
+    ShieldChanged,
+    #[error(transparent)]
+    Send { error: crate::SendError },
     #[error("STRK20 proof preparation was refused")]
     Refused,
 }

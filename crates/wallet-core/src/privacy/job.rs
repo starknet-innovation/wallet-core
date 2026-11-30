@@ -52,6 +52,12 @@ pub trait ProofHost: PrivacyHost {
     /// multisig.
     fn sign(&self, hash: &Felt) -> Result<StarkSignature, SignRefusal>;
 
+    /// A chain-proven viewing public key the wallet bound to this recipient. When present,
+    /// discovery must agree before any call is compiled or signed.
+    fn recipient_key(&self, _recipient: &Felt) -> Option<Felt> {
+        None
+    }
+
     /// A multisig's authorization of `hash`: the Argent aggregate once `threshold` co-owners
     /// signed it (`call_set::authorized_aggregate` checks it), `None` while they have not,
     /// `Locked` once the session has ended. Asked at most once per job, only for a

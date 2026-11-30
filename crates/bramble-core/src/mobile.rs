@@ -175,6 +175,7 @@ pub use privacy::proof_steps::{
     Strk20MaturityError, Strk20Phase, Strk20Progress, Strk20ProofError, Strk20ProofPurpose,
     Strk20ProofStep,
 };
+pub use privacy::shield_plan::{Strk20ShieldPlan, Strk20ShieldReview, Strk20ShieldStep};
 pub use privacy::types::{
     DetailAction, DetailSummary, HomePrivateRow, PoolNotice, PrivacyBlocker, PrivacyCapabilities,
     PrivacyEntry, PrivacyError, PrivacyFailure, PrivacyPurpose, PrivacyReading,

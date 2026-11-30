@@ -1185,10 +1185,16 @@ Features, smallest and least dependent first:
     signature and write journal. Service bodies are opaque transport bytes and can contain the
     viewing key. The API exposes neither a key accessor nor a signing callback.
     `WalletCore::unlock_strk20_pending_write` clears a stranded scope after user confirmation.
+  - *Self-paid shield.* `WalletCore::prepare_strk20_shield` prepares the deposit and, for a first
+    self-shield, the preceding registration. It checks deployment, pool registration, pool fee,
+    and public balances before proving. `Strk20ShieldPlan` shows the amount, recipient, registration
+    disclosure, and fee review, then rechecks registration, recipient policy, fees, and balances
+    before confirming through the journaled send plan. The STRK approval covers exactly the pool
+    fee plus any STRK deposit. A non-STRK deposit has its own approval.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
-    `proof_facts` against the proof is tracked separately (#182 decision 3). Activation still
-    needs the Bramble journey and mobile capability gate, followed by shield, private send and
-    unshield, shadow accounts, and multisig STRK20. The apps use their native HTTP stacks.
+    `proof_facts` against the proof is tracked separately (#182 decision 3). The Bramble journeys
+    and mobile capability gates remain for activation and shield. Sponsored shield, private send
+    and unshield, shadow accounts, and multisig STRK20 follow. The apps use their native HTTP stacks.
   - *Following upstream.* The port is pinned to the extension's SDK pin and moves only when the
     extension does; every bump is re-reviewed as #182's "Following upstream" says (diff the
     ported files in `sdk/src`, regenerate the fixtures, port the diff, update the README row),
