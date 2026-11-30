@@ -1140,16 +1140,17 @@ Features, smallest and least dependent first:
     carries the proof through `Plan`, which waits for the proving block at `Confirm` and
     otherwise reuses the review, fees, nonce, Ledger signing and the pending record; an
     undeployed account is refused, as the extension proves only once the class is visible.
-    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084, merged as `869fa81d`). Not exported.
+    Replayed against `extension-strk20-invoke.jsonl` (Bramble #1084, #1088) for OpenZeppelin, Argent
+    (signer array, validated estimate) and Braavos accounts (#228). Not exported.
     The maturity store (`send::maturity`, `maturity_store`, `maturity_resolve`): the extension's
     rows and conditional writes over `host::Storage`, a `submitting` record's resolution (the
     spent-nonce rule, and a relay claim's `WriteOnce` slot read only at an L1-finalized block),
     the 300 s wall-clock budget on the host's monotonic clock, the plan's journal before the
     write, one send per scope (`LiveSends`), and "Unlock anyway" (`release_pending_write`);
-    Bramble's numbers are `strk20::STRK20_MATURITY`. Not exported. Its deliberate differences:
+    Bramble's numbers are `strk20::STRK20_MATURITY` (#229). Not exported. Its deliberate differences:
     a malformed row closes its scope instead of reading clean, a second send on a live scope is
     refused instead of queued, and no unsigned claim is written before the journal. Left from it:
-    Argent and Braavos estimates with a proof, the multisig and paymaster routes (the relay
+    the multisig and paymaster routes (the relay
     claim's slots, `relayClaimSlots`, come with the paymaster route), and the maturity wait
     before a proof is built (1b's `prepareOnce`, which reuses `Resolver` and `ProvingWait`).
   - *Live smoke.* The harness (#208, `strk20_live_smoke.rs`, ignored by default, refused under

@@ -1,5 +1,6 @@
 //! The proof-bearing STRK20 INVOKE (SNIP-36) against `extension-strk20-invoke.jsonl` (see
-//! `fixtures/README.md`), every line: each `hash` recomputed from its inputs and its signature
+//! `fixtures/README.md`), for an OpenZeppelin, an Argent (signer-array) and a Braavos account,
+//! every line: each `hash` recomputed from its inputs and its signature
 //! verified under the account's key; each `rpc` transcript driven through `send::plan::Plan` (a
 //! batch made proof-bearing by `Invoke::with_proof`), every body it sends compared with the
 //! extension's and the transaction hash with the one it got back; each `refusal` through
@@ -12,6 +13,9 @@
 //! wallet wants the fee), where the extension's `recordSubmission` reads status and receipt for
 //! the maturity store: both bodies are compared through `rpc_bodies`.
 
+use bramble_core::catalogs::accounts::{
+    catalog, send_authorization, AccountFamily, ARGENT_SIGNER_ARRAY,
+};
 use serde_json::{json, Value};
 use starknet_wallet_core::send::calls::{execute_calldata, Call};
 use starknet_wallet_core::send::fees::{Bound, Bounds};
@@ -100,12 +104,18 @@ fn bounds(value: &Value) -> Bounds {
 #[test]
 fn every_hash_is_the_extensions_and_its_signature_verifies() {
     let hashes = of_kind("hash");
-    assert_eq!(hashes.len(), 7);
+    assert_eq!(hashes.len(), 21);
     let mut facts_seen = Vec::new();
+    let host = Host::new();
     for line in &hashes {
         let id = line["id"].as_str().unwrap();
         let inputs = &line["inputs"];
         let network = network(line);
+        let account = line_account(&host, line);
+        assert_eq!(
+            f(line["accountPublicKey"].as_str().unwrap()),
+            account.public_key
+        );
         // What `sign::invoke_hash_with_proof` fixes rather than takes.
         assert_eq!(inputs["version"], "0x3", "{id}");
         assert_eq!(inputs["tip"], "0x0", "{id}");
@@ -125,6 +135,7 @@ fn every_hash_is_the_extensions_and_its_signature_verifies() {
             _ => panic!("{id}: facts without a proof"),
         };
         let sender = f(inputs["senderAddress"].as_str().unwrap());
+        assert_eq!(sender, account.address, "{id}");
         let nonce = f(inputs["nonce"].as_str().unwrap());
         let bounds = bounds(&inputs["resourceBounds"]);
         let hash =
@@ -171,6 +182,41 @@ pub(crate) fn account(host: &Host, network: NetworkId) -> Account {
     }
 }
 
+/// The line's account: OpenZeppelin unless it names its family. Argent records the pinned 0.4.0
+/// class (Krusty's constructor: a Starknet signer, no guardian), Braavos the deployment class;
+/// both are salted with the public key, and the address must be the one the extension sent from.
+fn line_account(host: &Host, line: &Value) -> Account {
+    let network = network(line);
+    let public_key = host.public_key();
+    let class = || f(line["recordClassHash"].as_str().unwrap());
+    let (family, deployment) = match line.get("accountContractType").and_then(Value::as_str) {
+        None => return account(host, network),
+        Some("argent") => {
+            let entry = catalog().classes.iter().find(|e| e.class_hash == class());
+            assert_eq!(entry.unwrap().info.authorization_shape, ARGENT_SIGNER_ARRAY);
+            let calldata = vec![Felt::ZERO, public_key, Felt::ONE];
+            (AccountFamily::Argent, (class(), calldata))
+        }
+        Some("braavos") => {
+            assert_eq!(class(), catalog().braavos_deployment);
+            (AccountFamily::Braavos, (class(), vec![public_key]))
+        }
+        Some(other) => panic!("unknown family {other}"),
+    };
+    let deployment = Deployment {
+        class_hash: deployment.0,
+        salt: public_key,
+        constructor_calldata: deployment.1,
+    };
+    Account {
+        network,
+        address: deployment.address().unwrap(),
+        public_key,
+        authorization: send_authorization(family),
+        deployment: Some(deployment),
+    }
+}
+
 pub(crate) fn reply(id: u64, recorded: &Value) -> StepReply {
     let mut body = recorded.clone();
     body["id"] = json!(id);
@@ -181,15 +227,20 @@ pub(crate) fn reply(id: u64, recorded: &Value) -> StepReply {
     }
 }
 
-/// The body the plan sent equals the recorded one but for its id; starknet.js sends a
-/// no-argument method without params where the core sends `[]`.
+/// The recorded params as the core spells them: starknet.js sends a no-argument method without
+/// params where the core sends `[]`.
+fn recorded_params(sent: &Value, recorded: &Value) -> Value {
+    match &recorded["params"] {
+        Value::Null if sent["params"] == json!([]) => json!([]),
+        params => params.clone(),
+    }
+}
+
+/// The body the plan sent equals the recorded one but for its id.
 fn assert_body(sent: &str, recorded: &Value, name: &str) {
     let sent: Value = serde_json::from_str(sent).unwrap();
     assert_eq!(sent["method"], recorded["method"], "{name}");
-    let params = match &recorded["params"] {
-        Value::Null if sent["params"] == json!([]) => json!([]),
-        params => params.clone(),
-    };
+    let params = recorded_params(&sent, recorded);
     assert_eq!(sent["params"], params, "{name}: {}", recorded["method"]);
 }
 
@@ -203,11 +254,11 @@ pub(crate) fn rpc(step: &SendStep) -> (u64, &str) {
 #[test]
 fn every_transcript_is_the_plans_wire() {
     let transcripts = of_kind("rpc");
-    assert_eq!(transcripts.len(), 7);
+    assert_eq!(transcripts.len(), 21);
     for line in &transcripts {
         let name = line["id"].as_str().unwrap();
         let host = Host::new();
-        let account = account(&host, network(line));
+        let account = line_account(&host, line);
         let calls = calls(line);
         let pool = calls.last().unwrap().contract_address;
         let mut invoke = Invoke::reviewed(
@@ -227,17 +278,20 @@ fn every_transcript_is_the_plans_wire() {
         let kind = Kind::Invoke(Box::new(invoke));
         let mut plan = Plan::new(account, kind, bramble_core::SEND_POLICY);
 
-        // Review: the same requests, each answered as the extension's was.
+        // Review: the same requests (an Argent or Braavos account's reads at the pinned block
+        // among them), each answered as the extension's was.
         let review = line["review"].as_array().unwrap();
         let mut step = plan.advance(&host, StepReply::Start).unwrap();
         let mut answered = 0;
         while let SendStep::Rpc { id, body, .. } = &step {
-            let method = serde_json::from_str::<Value>(body).unwrap()["method"].clone();
+            let sent = serde_json::from_str::<Value>(body).unwrap();
             let recorded = review
                 .iter()
-                .find(|e| e["body"]["method"] == method)
-                .unwrap_or_else(|| panic!("{name}: review sent {method}"));
-            assert_body(body, &recorded["body"], name);
+                .find(|e| {
+                    e["body"]["method"] == sent["method"]
+                        && recorded_params(&sent, &e["body"]) == sent["params"]
+                })
+                .unwrap_or_else(|| panic!("{name}: review sent {body}"));
             answered += 1;
             step = plan.advance(&host, reply(*id, &recorded["reply"])).unwrap();
         }
