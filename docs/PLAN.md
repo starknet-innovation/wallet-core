@@ -1177,6 +1177,76 @@ Features, smallest and least dependent first:
     wallet whose owner confirmed the transaction: Stage A on 2026-11-27 (`register` and
     `register-deposit`), Stage B on 2026-11-30 (a 0.1 STRK `register-deposit`, accepted and
     succeeded in block 18770633; network fee 2.67 STRK, pool fee 4.5 STRK flat).
+  - *Next core slice: private send and unshield.* Both use Bramble's private paymaster
+    `apply_action` route. The account authorizes the proof's `CallSet` and the relay submits the
+    pool call. The SNIP-9 outside execution discussed in the spike applies to the mixed route that
+    includes public approvals, such as sponsored shield. The reference for this slice is Bramble
+    `e3556deca`, especially `strk20-wallet-execution.ts`, `official-sdk-service.ts`, and
+    `privacy/src/paymaster/{relay-quote,fee-bound,paymaster,paymaster-rpc}.ts`.
+
+    1. **Frozen action and fee review.** In `bramble-core`, resolve a supported stored
+       single-signer account, its unlock generation, chain, and the bundled mainnet pool and
+       paymaster. Reuse the shield input parsing and recipient policy where the rules match.
+       Build one fixed-amount `ReviewedAction::Transfer` to a registered private recipient or
+       `ReviewedAction::Withdraw` to the reviewed public address. Display the amount, token,
+       recipient and whether they receive a private or public balance. Private send checks the
+       pool's recipient key. Unshield can pay a public address without private registration and
+       shows that its recipient and withdrawal are public.
+
+       Port the bounded `paymaster_buildTransaction` codec and reply judge as sans-IO
+       mechanism, with Bramble supplying routing, token preference and fee policy. A STRK fee
+       withdrawal must equal the on-chain pool fee. A converted fee needs a ceiling from an
+       independent price reference. Prefer the spent token and try the configured fallback when
+       the preferred token lacks a verifiable price or the relay explicitly declines that token.
+       Freeze the exact fee withdrawal, including its recipient, in the review. Reject the wrong
+       route or token, unexpected typed data, and a fee withdrawal to the acting account. Show the
+       fee denomination and amount, including when the fee withdrawal publicly reveals the sent
+       asset. Check shielded funds for both debits, summing them when they share a token. Review
+       can use the existing private balance reads. Confirmation is the first point that can
+       authorize a `CallSet` signature or start proving. A changed quote requires a fresh review.
+
+    2. **Prove after confirmation.** Use a wallet-owned, single-use review bound to the account,
+       unlock generation and route. Recheck the sender's deployment, registration and funds
+       against current state. Reapply the recipient safety policy and, for private send, check and
+       bind the registered recipient key before proving. Append the frozen fee withdrawal to the
+       reviewed action and run `ProofPreparation` and `ProofJob` over the exact pair. Reuse note
+       selection, the compiled-action validator, the `CallSet` signer, and the proving-block wait.
+       Keep one `LiveClaim` from confirmation through submission and recheck the unlock
+       generation at signing and before releasing the write request. The mobile host displays
+       the review and drives requests, deadlines and cancellation. Rust owns the actions, fee
+       decision, proof and submission verdict. Private discovery and prover traffic use the
+       existing opaque transport.
+
+    3. **Journaled proof relay.** Add the paymaster transport beside the existing proof send
+       boundary and share its shape validation and maturity machinery. Submit the configured
+       pool's judged `apply_actions` call, proof data and proof facts through
+       `paymaster_executeTransaction`. Pin the endpoint and match replies to bounded requests
+       by id. The pool verifies the proof and the account's `CallSet` authorization on chain.
+       Decode the bounded server-action span of that exact calldata for its canonical,
+       distinct, sorted `WriteOnce` base slots (`relayClaimSlots`). Refuse empty, malformed
+       or over-limit sets. Persist the relay `Submitting` claim before exposing the write request.
+       A valid hash advances the matching claim to `Submitted` and feeds receipt observation
+       and the existing activity log.
+       Return the accepted hash even if later bookkeeping fails. A definite refusal restores
+       the prior record conditionally. A timeout, unreadable reply, missing hash or cancellation
+       after Rust hands off the write request preserves the claim and surfaces an unknown
+       outcome. Reuse the resolver's L1-finalized slot reads and the
+       existing explicit unlock flow. A restarted host can recover the scope from the journal
+       without resending the proof. Settle only the matching claim so a late reply cannot
+       overwrite a newer record.
+
+    4. **Parity and release gates.** Land the codecs, fee checks and slot parser with fixtures
+       first, then the journaled relay path, then the wallet review and mobile surface. Generate
+       Bramble fixtures for both actions covering quote and execute bodies, the fee withdrawal
+       in the `CallSet`, proof forwarding and claim slots. Test quote tampering, fee fallback,
+       same-token shortfalls, recipient key changes, lock or cancellation during proof work,
+       concurrent confirmation, storage failure before dispatch, and lost replies followed by
+       restart and L1-finalized recovery. Run the mobile FFI surface checks and
+       `bash tools/check.sh all`. Separately verify both actions against the deployed relay in
+       a maintainer-authorized smoke with explicit amount and fee limits. The scripted proof
+       fixtures establish parity and the live smoke establishes relay compatibility. Enable the
+       mobile capabilities when the app journeys are ready. Sponsored shield, shadow accounts,
+       multisig and dapp approvals stay in their own slices.
   - *Left.* Bramble bundles STRK20 routing for mainnet only
     (`crates/bramble-core/generated/privacy.json` has one network), so a Sepolia smoke needs a
     Sepolia pool and service URLs from outside the catalog; and the prover URL is in no route.
