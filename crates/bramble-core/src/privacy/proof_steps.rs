@@ -1,0 +1,182 @@
+//! The mobile transport and progress vocabulary for a STRK20 proof preparation.
+
+use std::sync::Arc;
+
+use wallet_core::privacy::job::ProofPurpose;
+use wallet_core::privacy::prepare::{PrepareRefusal, Progress};
+use wallet_core::privacy::proof::ProofRefusal;
+use wallet_core::send::maturity::MaturityRefusal;
+
+use crate::TransferPlan;
+
+pub use wallet_core::privacy::prepare::Phase as Strk20Phase;
+
+#[uniffi::remote(Enum)]
+pub enum Strk20Phase {
+    WaitingForPoolMaturity,
+    BuildingProofRequest,
+    Proving,
+}
+
+#[derive(uniffi::Record)]
+pub struct Strk20Progress {
+    pub phase: Strk20Phase,
+    pub attempt: u32,
+    pub attempts: u32,
+}
+
+impl From<Progress> for Strk20Progress {
+    fn from(progress: Progress) -> Self {
+        Self {
+            phase: progress.phase,
+            attempt: progress.attempt,
+            attempts: progress.attempts,
+        }
+    }
+}
+
+#[derive(uniffi::Enum)]
+pub enum Strk20ProofPurpose {
+    ChainId,
+    Registration,
+    PoolFee,
+    OutgoingState,
+    IncomingState,
+    PoolNonce,
+    BlockNumber,
+    ProofValidity,
+    Prove,
+    Maturity,
+    Readiness,
+}
+
+impl From<ProofPurpose> for Strk20ProofPurpose {
+    fn from(purpose: ProofPurpose) -> Self {
+        match purpose {
+            ProofPurpose::OutgoingState => Self::OutgoingState,
+            ProofPurpose::IncomingState => Self::IncomingState,
+            ProofPurpose::PoolNonce => Self::PoolNonce,
+            ProofPurpose::BlockNumber => Self::BlockNumber,
+            ProofPurpose::ProofValidity => Self::ProofValidity,
+            ProofPurpose::Prove => Self::Prove,
+            ProofPurpose::Maturity => Self::Maturity,
+            ProofPurpose::Readiness => Self::Readiness,
+        }
+    }
+}
+
+/// The next step. Request deadlines are absolute on the wallet host's monotonic clock.
+#[derive(uniffi::Enum)]
+pub enum Strk20ProofStep {
+    /// Relay the opaque body as JSON to this URL only, with redirects and caching disabled.
+    /// The body can contain the viewing key. Do not inspect, log, or persist it.
+    Post {
+        id: u64,
+        url: String,
+        body: Vec<u8>,
+        purpose: Strk20ProofPurpose,
+        deadline_ms: u64,
+        max_response_bytes: u64,
+    },
+    /// Relay the public JSON-RPC body to the same selected node for this session.
+    Rpc {
+        id: u64,
+        body: String,
+        purpose: Strk20ProofPurpose,
+        deadline_ms: u64,
+        max_response_bytes: u64,
+    },
+    Wait {
+        delay_ms: u64,
+    },
+    /// Terminal. Run the standard send plan from `Start` and show its review before `Confirm`.
+    Review {
+        plan: Arc<TransferPlan>,
+    },
+}
+
+/// A maturity refusal retains the reason the app needs for retry or recovery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum Strk20MaturityError {
+    #[error("strk20 services unavailable")]
+    ServiceUnavailable,
+    #[error("An earlier private transaction is still unresolved")]
+    Unresolved,
+    #[error("An earlier private transaction may still go through")]
+    Stranded,
+    #[error("Waiting for pool maturity did not finish within {seconds} s")]
+    WaitExceeded { seconds: u64 },
+}
+
+impl From<MaturityRefusal> for Strk20MaturityError {
+    fn from(refusal: MaturityRefusal) -> Self {
+        match refusal {
+            MaturityRefusal::ServiceUnavailable => Self::ServiceUnavailable,
+            MaturityRefusal::Unresolved => Self::Unresolved,
+            MaturityRefusal::Stranded => Self::Stranded,
+            MaturityRefusal::WaitExceeded(seconds) => Self::WaitExceeded { seconds },
+        }
+    }
+}
+
+/// Fixed failures. Service text and proof internals stay out of the bindings.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum Strk20ProofError {
+    #[error(transparent)]
+    Privacy { error: super::types::PrivacyError },
+    #[error(transparent)]
+    Maturity { error: Strk20MaturityError },
+    #[error("STRK20 proof preparation exceeded its time budget")]
+    WaitExceeded { phase: Strk20Phase, budget_ms: u64 },
+    #[error("The RPC reported a different network")]
+    WrongChain,
+    #[error("Private balances are already active for this account")]
+    AlreadyRegistered,
+    #[error("STRK20 services unavailable")]
+    ServiceUnavailable,
+    #[error("STRK20 services are rate limited")]
+    RateLimited,
+    #[error("The proof preparation would link private activity")]
+    PrivacyLeak,
+    #[error("STRK20 proof preparation was refused")]
+    Refused,
+}
+
+impl From<super::types::PrivacyError> for Strk20ProofError {
+    fn from(error: super::types::PrivacyError) -> Self {
+        Self::Privacy { error }
+    }
+}
+
+impl From<MaturityRefusal> for Strk20ProofError {
+    fn from(refusal: MaturityRefusal) -> Self {
+        Self::Maturity {
+            error: refusal.into(),
+        }
+    }
+}
+
+impl From<PrepareRefusal> for Strk20ProofError {
+    fn from(refusal: PrepareRefusal) -> Self {
+        use wallet_core::privacy::types::PrivacyFailure;
+        match refusal {
+            PrepareRefusal::Maturity(refusal) => refusal.into(),
+            PrepareRefusal::WaitExceeded { phase, budget_ms } => {
+                Self::WaitExceeded { phase, budget_ms }
+            }
+            PrepareRefusal::Proof(ProofRefusal::Locked) => {
+                super::types::PrivacyError::Locked.into()
+            }
+            PrepareRefusal::Proof(ProofRefusal::PrivacyLeak) => Self::PrivacyLeak,
+            PrepareRefusal::Proof(
+                ProofRefusal::Throttled | ProofRefusal::Discovery(PrivacyFailure::RateLimited),
+            ) => Self::RateLimited,
+            PrepareRefusal::Proof(
+                ProofRefusal::ProverUnavailable
+                | ProofRefusal::NonceUnavailable
+                | ProofRefusal::Discovery(PrivacyFailure::ServiceUnavailable),
+            ) => Self::ServiceUnavailable,
+            _ => Self::Refused,
+        }
+    }
+}

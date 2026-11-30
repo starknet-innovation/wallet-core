@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use bramble_core::catalogs::multisig::argent_multisig_class;
 use bramble_core::catalogs::networks;
+pub use bramble_core::strk20::STRK20_PROVER_RETRY as BRAMBLE_RETRY;
 use serde_json::Value;
 use starknet_wallet_core::accounts::multisig::ArgentMultisigConfig;
 use starknet_wallet_core::privacy::config::Route;
@@ -32,7 +33,6 @@ use starknet_wallet_core::privacy::job::{
 };
 use starknet_wallet_core::privacy::plan::PrivacyHost;
 use starknet_wallet_core::privacy::proof::{ProofLimits, ProofRefusal, ProofSigner};
-use starknet_wallet_core::privacy::prover::ProverRetry;
 use starknet_wallet_core::privacy::types::PrivacyReply;
 use starknet_wallet_core::send::types::SignRefusal;
 use starknet_wallet_core::{felt, Error, Felt, NetworkId, SecretFelt, StarkSignature};
@@ -41,14 +41,6 @@ use crate::strk20_support::{compile_refusal, contracts, drive, proof_jobs, revie
 
 /// The generator's pinned clock, the SDK's `Date.now()`.
 const NOW: u64 = 1_800_000_000_000;
-
-/// Bramble's `STRK20_PROVER_REQUEST` with the SDK's backoff defaults.
-pub const BRAMBLE_RETRY: ProverRetry = ProverRetry {
-    max_retries: 3,
-    request_timeout_ms: 30_000,
-    base_delay_ms: 1_000,
-    max_delay_ms: 30_000,
-};
 
 fn hex(value: &Value) -> Felt {
     felt::parse(value.as_str().unwrap()).unwrap()

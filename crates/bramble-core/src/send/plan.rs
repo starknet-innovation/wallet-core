@@ -36,6 +36,7 @@ use crate::activity::with_log;
 use crate::networks::NetworkId;
 use crate::portfolio::model::DisplayCurrency;
 use crate::portfolio::prices::{PriceBook, PricePlan};
+use crate::privacy::maturity::{self, MaturityAccess};
 use crate::wallet::WalletCore;
 use crate::{felt, CoreError};
 
@@ -75,6 +76,7 @@ pub struct TransferPlan {
     prices: Mutex<Option<(Arc<PriceBook>, DisplayCurrency)>>,
     /// What a batch's allowance changes are evicted by (`allowances::ranking`).
     ranking: Ranking,
+    maturity: Option<MaturityAccess>,
 }
 
 impl TransferPlan {
@@ -103,6 +105,10 @@ impl TransferPlan {
             Some(device) => plan.with_device(device),
             None => plan,
         };
+        let maturity = plan
+            .invoke()
+            .filter(|invoke| invoke.proof().is_some())
+            .map(|_| MaturityAccess::new(core));
         Arc::new(Self {
             core: Arc::downgrade(core),
             account_id: acting.account_id,
@@ -111,6 +117,7 @@ impl TransferPlan {
             plan: Mutex::new(plan),
             prices: Mutex::new(None),
             ranking,
+            maturity,
         })
     }
 
@@ -178,10 +185,15 @@ impl TransferPlan {
     // An error never means "nothing was sent": `interrupted_failure` says whether a signed write
     // left (the hosts call it on every error; `transactions_lifecycle.rs` pins it).
     pub fn advance(&self, reply: StepReply) -> Result<SendStep, SendError> {
+        let _maturity = self.maturity.as_ref().map(|_| maturity::lock_file());
         let mut plan = self.lock_plan();
         if self.core.upgrade().is_none() {
             plan.close();
             return Err(SendError::PlanClosed);
+        }
+        if self.maturity.is_some() && !self.session_current() {
+            plan.close();
+            return Err(SendError::Locked);
         }
         plan.advance(self, reply).map_err(SendError::from)
     }
@@ -349,6 +361,10 @@ type Text = Option<String>;
 /// The wallet behind the plan. Every call re-reads the wallet through the weak reference; a
 /// dropped wallet is a moved session.
 impl PlanHost for TransferPlan {
+    fn maturity(&self) -> Option<wallet_core::send::maturity::MaturityHost<'_>> {
+        self.maturity.as_ref().map(MaturityAccess::host)
+    }
+
     fn session_current(&self) -> bool {
         self.core
             .upgrade()

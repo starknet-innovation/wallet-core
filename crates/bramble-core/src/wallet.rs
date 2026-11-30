@@ -3,8 +3,8 @@
 //! the FFI boundary. The phrase leaves the core in exactly two places, both for the user to write
 //! down: once at creation, and on an explicit reveal that re-checks the password.
 //!
-//! Concurrency: three mutexes, always taken in this order — `attempts` (one passphrase attempt at
-//! a time, held across the KDF), `session`, then `file` (every read-modify-write of `vault.json`).
+//! Lock order: `attempts` (held across the KDF), the STRK20 journal when needed, `session`, then
+//! `file` (every read-modify-write of `vault.json`).
 //! `lock()` only takes `session`, so it is never held up behind a KDF, and it bumps `lock_epoch`
 //! so an unlock already in flight cannot reinstall a session after it.
 //!
@@ -51,7 +51,7 @@ pub(crate) struct Session {
 #[derive(uniffi::Object)]
 pub struct WalletCore {
     pub(crate) data_dir: PathBuf,
-    clock: Arc<dyn HostClock>,
+    pub(crate) clock: Arc<dyn HostClock>,
     session: Mutex<Option<Session>>,
     attempts: Mutex<()>,
     file: Mutex<()>,
@@ -457,18 +457,18 @@ impl WalletCore {
         let prove =
             |stored: StoredVault, password: &str| vault_v13::prove_password(&stored, password);
         self.attempt(&password, prove, |()| {
+            let _maturity = crate::privacy::maturity::lock_file();
             let mut session = self.lock_session();
             self.lock_epoch.fetch_add(1, Ordering::SeqCst);
             *session = None;
             let _file = self.lock_file();
-            // Public metadata goes first: a failure here leaves the wallet intact and retryable,
-            // never a deleted vault beside another wallet's trusted contacts and shared accounts.
-            // The preferences go after the vault, so a wallet left behind still owes its backup;
-            // left behind themselves, they belong to no wallet and the next one overwrites them.
+            // Public metadata goes first so a failure leaves the wallet intact and retryable.
+            // Preferences go after the vault so a wallet left behind still owes its backup.
             public_store::remove_all(&self.data_dir)?;
             fs::remove_file(self.vault_path()).map_err(|_| storage("remove vault"))?;
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
             crate::activity::remove(&self.data_dir);
+            crate::privacy::maturity::remove(&self.data_dir);
             let _ = public_store::remove(&self.data_dir, crate::allowances::ALLOWANCE_FILE);
             security::remove(&self.data_dir)
         })
