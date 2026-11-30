@@ -123,6 +123,12 @@ impl PrivacyReadPlan {
         })
     }
 
+    /// Reserves a disjoint range when this read is driven inside a larger flow.
+    pub fn with_request_namespace(mut self, namespace: u32) -> Self {
+        self.next_id = u64::from(namespace) << 32;
+        self
+    }
+
     /// Feeds the last reply and returns the next step. A reply whose id is not the one outstanding,
     /// or a reply kind the current step does not expect, returns `OutOfOrder` and closes the plan.
     /// `Finished` and `Failed` close it too.

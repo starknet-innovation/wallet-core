@@ -179,6 +179,10 @@ pub use privacy::proof_steps::{
     Strk20ProofStep,
 };
 pub use privacy::shield_plan::{Strk20ShieldPlan, Strk20ShieldReview, Strk20ShieldStep};
+pub use privacy::spend::Strk20SpendSession;
+pub use privacy::spend_types::{
+    Strk20SpendError, Strk20SpendKind, Strk20SpendReview, Strk20SpendStep,
+};
 pub use privacy::types::{
     DetailAction, DetailSummary, HomePrivateRow, PoolNotice, PrivacyBlocker, PrivacyCapabilities,
     PrivacyEntry, PrivacyError, PrivacyFailure, PrivacyPurpose, PrivacyReading,

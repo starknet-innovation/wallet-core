@@ -40,6 +40,8 @@ mod plan_review;
 mod plan_submit;
 mod plan_work;
 pub mod proof_invoke;
+pub mod proof_relay;
+mod proof_relay_slots;
 pub mod review_flags;
 pub mod rpc_bodies;
 pub mod sign;

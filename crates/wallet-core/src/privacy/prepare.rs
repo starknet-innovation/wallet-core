@@ -322,6 +322,11 @@ impl<E: Entropy> ProofPreparation<E> {
         }
     }
 
+    /// The selected proving block while the wallet is running the pre-proof gate.
+    pub fn gate_block(&self) -> Option<u64> {
+        matches!(self.stage, Stage::Gate).then_some(self.inputs.job.proving_block)
+    }
+
     pub(super) fn next_id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id

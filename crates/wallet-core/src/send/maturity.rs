@@ -107,6 +107,13 @@ pub enum Route {
 pub enum Claim {
     /// Signed: resolved on chain by its hash, sender and nonce.
     Signed(SignedSubmission),
+    /// A relay attempt retains slot evidence even after the relay reports a hash.
+    Relay {
+        attempt: Felt,
+        call_hash: Felt,
+        slots: Vec<Felt>,
+        transaction_hash: Option<Felt>,
+    },
     /// Not signed (yet). `route: None` is a claim written before routes were recorded, treated
     /// like a relay claim. Only a `Relay` claim carries `WriteOnce` slots: sorted (as strings),
     /// distinct, canonical, non-zero, at most `MAX_RELAY_CLAIM_SLOTS`.

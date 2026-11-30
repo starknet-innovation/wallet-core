@@ -246,6 +246,15 @@ pub fn transaction_status(id: u64, hash: &Felt) -> String {
     )
 }
 
+/// `starknet_traceTransaction`.
+pub fn transaction_trace(id: u64, hash: &Felt) -> String {
+    envelope(
+        id,
+        "starknet_traceTransaction",
+        json!({ "transaction_hash": felt::canonical(hash) }),
+    )
+}
+
 /// `starknet_getTransactionReceipt`.
 pub fn transaction_receipt(id: u64, hash: &Felt) -> String {
     envelope(

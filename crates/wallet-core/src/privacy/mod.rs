@@ -91,6 +91,7 @@ use crate::NetworkId;
 
 /// Longest `Post` reply the core parses. Hosts stop reading at this many bytes and report a longer
 /// reply as a transport failure.
+pub use job_resume::{proof_validity_request, within_proof_window};
 pub use judge::MAX_RESPONSE_BYTES;
 
 /// A discovery block, as the walks take the proving block and echo the service's.

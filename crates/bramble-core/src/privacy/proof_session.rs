@@ -4,9 +4,8 @@
 use std::sync::{Arc, Mutex, Weak};
 
 use wallet_core::privacy::config::Route;
-use wallet_core::privacy::job::{ProofInputs, ProofPurpose, ProofStep};
-use wallet_core::privacy::prepare::{PrepareInputs, PrepareStep, ProofPreparation};
-use wallet_core::privacy::proof::{ProofLimits, ProofSigner, ReviewedAction};
+use wallet_core::privacy::prepare::{PrepareStep, ProofPreparation};
+use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::privacy::readiness::HistoricalState;
 use wallet_core::privacy::{self, FeeAnswer};
 use wallet_core::send::judge;
@@ -21,20 +20,18 @@ use super::config;
 #[path = "proof_shield.rs"]
 mod proof_shield;
 use super::maturity::{self, MaturityAccess};
+use super::proof_host::{preparation, proof_request, public_rpc, WalletProofHost, RPC_TIMEOUT_MS};
 use super::proof_steps::{Strk20Progress, Strk20ProofError, Strk20ProofPurpose, Strk20ProofStep};
 use super::shield::{CheckedShield, Shield, ShieldChecks};
 use super::types::{PrivacyError, PrivacyReply};
 use crate::send::wallet_ext::PlanAccount;
-use crate::strk20::{MAINNET_PROVER, STRK20_MATURITY, STRK20_PROVER_RETRY};
 use crate::wallet::WalletCore;
-use crate::{felt, networks, NetworkId};
-use proof_shield::WalletProofHost;
+use crate::{felt, NetworkId};
 
 // Preparation owns a separate sequence starting at one.
 const CHAIN_ID: u64 = 0;
 const REGISTRATION_ID: u64 = 1 << 32;
 const FEE_ID: u64 = REGISTRATION_ID + 1;
-const RPC_TIMEOUT_MS: u64 = 30_000;
 
 enum Stage {
     Start,
@@ -184,6 +181,24 @@ impl Strk20ProofSession {
         }))
     }
 
+    fn host(&self, checked: Option<CheckedShield>) -> WalletProofHost<'_> {
+        let own = self
+            .shield
+            .as_ref()
+            .map(|shield| (self.acting.account.address, shield.own_key));
+        let recipient = self
+            .shield
+            .as_ref()
+            .zip(checked.and_then(|checked| checked.recipient_key))
+            .map(|(shield, key)| (shield.recipient, key));
+        WalletProofHost {
+            core: &self.core,
+            acting: &self.acting,
+            maturity: &self.maturity,
+            keys: [own, recipient],
+        }
+    }
+
     fn current(&self, core: &WalletCore) -> bool {
         core.session_generation() == Some(self.acting.generation)
     }
@@ -195,10 +210,7 @@ impl Strk20ProofSession {
         mut reply: PrivacyReply,
         now: u64,
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
-        let host = WalletProofHost::new(
-            self,
-            state.checked.and_then(|checked| checked.recipient_key),
-        );
+        let host = self.host(state.checked);
         let step = match (&state.stage, &reply) {
             (Stage::Start, PrivacyReply::Start { .. }) => {
                 let deadline = now.saturating_add(RPC_TIMEOUT_MS);
@@ -356,36 +368,7 @@ impl Strk20ProofSession {
                     .as_ref()
                     .and_then(ProofPreparation::deadline_ms)
                     .unwrap_or(u64::MAX);
-                match request {
-                    ProofStep::Post {
-                        id,
-                        url,
-                        body,
-                        purpose,
-                    } => {
-                        let timeout = if purpose == ProofPurpose::Prove {
-                            STRK20_PROVER_RETRY.request_timeout_ms
-                        } else {
-                            config::routing().limits.discovery_budget_ms
-                        };
-                        Ok(Strk20ProofStep::Post {
-                            id,
-                            url,
-                            body: body.to_vec(),
-                            purpose: purpose.into(),
-                            deadline_ms: deadline.min(now.saturating_add(timeout)),
-                            max_response_bytes: privacy::MAX_RESPONSE_BYTES as u64,
-                        })
-                    }
-                    ProofStep::Rpc { id, body, purpose } => Ok(public_rpc(
-                        id,
-                        body,
-                        purpose.into(),
-                        deadline.min(now.saturating_add(RPC_TIMEOUT_MS)),
-                    )),
-                    ProofStep::Wait { delay_ms } => Ok(Strk20ProofStep::Wait { delay_ms }),
-                    _ => Err(Strk20ProofError::Refused),
-                }
+                proof_request(request, now, deadline)
             }
             PrepareStep::Proved(prepared) => {
                 state.close();
@@ -417,54 +400,4 @@ impl Strk20ProofSession {
             _ => Err(Strk20ProofError::Refused),
         }
     }
-}
-
-fn public_rpc(
-    id: u64,
-    body: String,
-    purpose: Strk20ProofPurpose,
-    deadline_ms: u64,
-) -> Strk20ProofStep {
-    Strk20ProofStep::Rpc {
-        id,
-        body,
-        purpose,
-        deadline_ms,
-        max_response_bytes: rpc::MAX_RESPONSE_BYTES as u64,
-    }
-}
-
-fn preparation(
-    acting: &PlanAccount,
-    route: &Route,
-    actions: Vec<ReviewedAction>,
-    historical: HistoricalState,
-    claim: LiveClaim,
-) -> Result<ProofPreparation, Strk20ProofError> {
-    let limits = &config::routing().limits;
-    let inputs = PrepareInputs {
-        job: ProofInputs {
-            account: acting.account.address,
-            signer: ProofSigner::Key(acting.account.public_key),
-            actions,
-            proving_block: 0,
-            route: route.clone(),
-            prover_url: MAINNET_PROVER.into(),
-            anonymizer: None,
-            limits: ProofLimits::CEILING,
-            max_notes: limits.discovered_notes,
-            retry: STRK20_PROVER_RETRY,
-        },
-        maturity: STRK20_MATURITY,
-        proof_request_ms: 120_000,
-        proving_ms: 180_000,
-        rounds: limits.max_service_attempts,
-        historical: Some(historical),
-        simulate: false,
-    };
-    Ok(ProofPreparation::new(
-        networks::info(acting.network),
-        inputs,
-        Some(claim),
-    )?)
 }

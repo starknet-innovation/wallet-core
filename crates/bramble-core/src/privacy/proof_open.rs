@@ -16,7 +16,7 @@ use crate::send::types::SendError;
 use crate::send::wallet_ext::{PlanAccount, Use};
 use crate::{CoreError, WalletCore};
 
-fn account_scope(
+pub(super) fn account_scope(
     core: &WalletCore,
     account_id: &str,
 ) -> Result<(PlanAccount, Route, MaturityScope), PrivacyError> {
