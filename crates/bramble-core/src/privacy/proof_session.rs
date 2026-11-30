@@ -195,7 +195,10 @@ impl Strk20ProofSession {
         mut reply: PrivacyReply,
         now: u64,
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
-        let host = WalletProofHost(self, state.checked);
+        let host = WalletProofHost::new(
+            self,
+            state.checked.and_then(|checked| checked.recipient_key),
+        );
         let step = match (&state.stage, &reply) {
             (Stage::Start, PrivacyReply::Start { .. }) => {
                 let deadline = now.saturating_add(RPC_TIMEOUT_MS);

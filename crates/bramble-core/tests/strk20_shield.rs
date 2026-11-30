@@ -234,8 +234,11 @@ fn drive_send(plan: &Strk20ShieldPlan, mut step: Strk20ShieldStep, phase: &str) 
 fn confirm_checks(
     plan: &Strk20ShieldPlan,
     key: &str,
+    fee: &str,
+    balance: &str,
 ) -> Result<Strk20ShieldStep, Strk20ProofError> {
     let mut step = plan.advance(StepReply::Confirm)?;
+    assert!(!plan.current_review().unwrap().transaction.can_confirm);
     loop {
         let Strk20ShieldStep::Check { id, purpose, .. } = step else {
             return Ok(step);
@@ -243,8 +246,8 @@ fn confirm_checks(
         let reply = match purpose {
             Strk20ProofPurpose::ShieldDeployment => json!("0x321"),
             Strk20ProofPurpose::Registration => json!([key]),
-            Strk20ProofPurpose::PoolFee => json!(["0x2a"]),
-            Strk20ProofPurpose::ShieldBalance => json!([BALANCE, "0x0"]),
+            Strk20ProofPurpose::PoolFee => json!([fee]),
+            Strk20ProofPurpose::ShieldBalance => json!([balance, "0x0"]),
             _ => panic!("unexpected confirmation step"),
         };
         step = plan.advance(StepReply::Rpc {
@@ -255,19 +258,23 @@ fn confirm_checks(
     }
 }
 
-#[test]
-fn first_self_shield_combines_strk_approval_and_journals_the_write() {
-    let (dir, core) = wallet();
-    let session = open(&core, None);
-    let step = checks(&session, begin(&session), "0x0", None, BALANCE).unwrap();
+fn first_shield_review(core: &Arc<WalletCore>, balance: &str) -> Arc<Strk20ShieldPlan> {
+    let session = open(core, None);
+    let step = checks(&session, begin(&session), "0x0", None, balance).unwrap();
     let step = readiness(&session, step, true);
-    let step = checks(&session, step, "0x0", None, BALANCE).unwrap();
-    let step = outgoing(&session, step, json!([])).unwrap();
-    let plan = finish_proof(&session, step);
+    let step = checks(&session, step, "0x0", None, balance).unwrap();
+    let plan = finish_proof(&session, outgoing(&session, step, json!([])).unwrap());
     assert!(matches!(
         drive_send(&plan, plan.advance(StepReply::Start).unwrap(), "review"),
         SendStep::Review
     ));
+    plan
+}
+
+#[test]
+fn first_self_shield_combines_strk_approval_and_journals_the_write() {
+    let (dir, core) = wallet();
+    let plan = first_shield_review(&core, BALANCE);
     let review = plan.current_review().unwrap();
     assert!(review.to_self && review.activates && review.transaction.can_confirm);
     assert_eq!(review.amount, "0.000000000000000005");
@@ -276,7 +283,11 @@ fn first_self_shield_combines_strk_approval_and_journals_the_write() {
         body,
         is_write: true,
         ..
-    } = drive_send(&plan, confirm_checks(&plan, "0x0").unwrap(), "submit")
+    } = drive_send(
+        &plan,
+        confirm_checks(&plan, "0x0", "0x2a", BALANCE).unwrap(),
+        "submit",
+    )
     else {
         panic!("expected a signed shield");
     };
@@ -309,22 +320,42 @@ fn first_shield_fails_closed_if_registration_changes_before_proof_or_confirmatio
         Err(Strk20ProofError::ShieldChanged)
     ));
 
-    let session = open(&core, None);
-    let step = checks(&session, begin(&session), "0x0", None, BALANCE).unwrap();
-    let step = readiness(&session, step, true);
-    let step = checks(&session, step, "0x0", None, BALANCE).unwrap();
-    let plan = finish_proof(&session, outgoing(&session, step, json!([])).unwrap());
+    let plan = first_shield_review(&core, BALANCE);
     assert!(matches!(
-        drive_send(&plan, plan.advance(StepReply::Start).unwrap(), "review"),
-        SendStep::Review
-    ));
-    assert!(matches!(
-        confirm_checks(&plan, &own_key()),
+        confirm_checks(&plan, &own_key(), "0x2a", BALANCE),
         Err(Strk20ProofError::ShieldChanged)
     ));
+    assert!(!plan.current_review().unwrap().transaction.can_confirm);
     assert!(plan.interrupted_failure().is_none());
     assert!(!dir.path().join(MATURITY_FILE).exists());
     let _next = open(&core, None);
+}
+
+#[test]
+fn confirmation_refuses_a_disabled_review_or_changed_fee_and_balance() {
+    let (dir, core) = wallet();
+    // Exactly enough for the deposit and pool fee leaves nothing for the network fee.
+    let disabled = first_shield_review(&core, "0x2f");
+    assert!(!disabled.current_review().unwrap().transaction.can_confirm);
+    assert!(matches!(
+        disabled.advance(StepReply::Confirm),
+        Err(Strk20ProofError::Privacy {
+            error: bramble_core::PrivacyError::OutOfOrder
+        })
+    ));
+
+    let plan = first_shield_review(&core, BALANCE);
+    assert!(matches!(
+        confirm_checks(&plan, "0x0", "0x2b", BALANCE),
+        Err(Strk20ProofError::ShieldChanged)
+    ));
+    let plan = first_shield_review(&core, BALANCE);
+    assert!(matches!(
+        confirm_checks(&plan, "0x0", "0x2a", "0x2f"),
+        Err(Strk20ProofError::InsufficientShieldBalance)
+    ));
+    assert!(plan.interrupted_failure().is_none());
+    assert!(!dir.path().join(MATURITY_FILE).exists());
 }
 
 fn precomputed(recipient: &str, key: &str) -> Value {

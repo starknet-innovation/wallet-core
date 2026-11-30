@@ -86,7 +86,7 @@ impl Strk20ProofSession {
         }
         let checked = checks.finish();
         state.checked = Some(checked);
-        let host = WalletProofHost(self, Some(checked));
+        let host = WalletProofHost::new(self, checked.recipient_key);
         let next = if let Some(preparation) = &mut state.preparation {
             preparation.gate_passed(&host)
         } else {
@@ -118,19 +118,28 @@ impl Strk20ProofSession {
     }
 }
 
-pub(super) struct WalletProofHost<'a>(
-    pub(super) &'a Strk20ProofSession,
-    pub(super) Option<super::CheckedShield>,
-);
+pub(super) struct WalletProofHost<'a> {
+    session: &'a Strk20ProofSession,
+    recipient_key: Option<Felt>,
+}
+
+impl<'a> WalletProofHost<'a> {
+    pub(super) fn new(session: &'a Strk20ProofSession, recipient_key: Option<Felt>) -> Self {
+        Self {
+            session,
+            recipient_key,
+        }
+    }
+}
 
 impl PrivacyHost for WalletProofHost<'_> {
     fn viewing_key(&self, chain_id: &str, pool_address: &str) -> Option<SecretFelt> {
-        self.0
+        self.session
             .core
             .upgrade()?
             .plan_viewing_key(
-                self.0.acting.generation,
-                &self.0.acting.account_id,
+                self.session.acting.generation,
+                &self.session.acting.account_id,
                 chain_id,
                 pool_address,
             )
@@ -140,24 +149,24 @@ impl PrivacyHost for WalletProofHost<'_> {
 
 impl ProofHost for WalletProofHost<'_> {
     fn recipient_key(&self, recipient: &Felt) -> Option<Felt> {
-        let shield = self.0.shield.as_ref()?;
-        if *recipient == self.0.acting.account.address {
+        let shield = self.session.shield.as_ref()?;
+        if *recipient == self.session.acting.account.address {
             Some(shield.own_key)
         } else if *recipient == shield.recipient {
-            self.1?.recipient_key
+            self.recipient_key
         } else {
             None
         }
     }
 
     fn sign(&self, hash: &Felt) -> Result<StarkSignature, SignRefusal> {
-        self.0
+        self.session
             .core
             .upgrade()
             .ok_or(SignRefusal::Locked)?
             .plan_sign(
-                self.0.acting.generation,
-                &self.0.acting.account_id,
+                self.session.acting.generation,
+                &self.session.acting.account_id,
                 hash,
                 false,
             )
@@ -170,6 +179,6 @@ impl ProofHost for WalletProofHost<'_> {
 
 impl PrepareHost for WalletProofHost<'_> {
     fn maturity(&self) -> Option<MaturityHost<'_>> {
-        Some(self.0.maturity.host())
+        Some(self.session.maturity.host())
     }
 }

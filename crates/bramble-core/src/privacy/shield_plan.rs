@@ -102,15 +102,11 @@ impl Strk20ShieldPlan {
         }
         match std::mem::replace(stage, Stage::Closed) {
             Stage::Sending { review_ready: true } if matches!(reply, StepReply::Confirm) => {
-                let review = self.plan.current_review().ok_or(PrivacyError::OutOfOrder)?;
-                let fee = review
-                    .fee
-                    .filter(|fee| {
-                        review.can_confirm
-                            && !review.requires_deployment
-                            && fee.unit == FeeUnit::Fri
-                    })
-                    .and_then(|fee| U256::from_decimal(&fee.max_spend))
+                let fee = self
+                    .plan
+                    .current_review()
+                    .as_ref()
+                    .and_then(confirmable_fee)
                     .ok_or(PrivacyError::OutOfOrder)?;
                 self.shield.check_recipient(&core, &self.acting)?;
                 let checks = Box::new(ShieldChecks::new(&self.shield, Some(self.checked), 1 << 31));
@@ -175,8 +171,11 @@ impl Strk20ShieldPlan {
             .plan
             .advance(reply)
             .map_err(|error| Refusal::Send { error })?;
-        *stage = Stage::Sending {
-            review_ready: matches!(&step, SendStep::Review),
+        *stage = match &step {
+            SendStep::Failed { .. } => Stage::Closed,
+            step => Stage::Sending {
+                review_ready: matches!(step, SendStep::Review),
+            },
         };
         Ok(Strk20ShieldStep::Send { step })
     }
@@ -198,13 +197,10 @@ impl Strk20ShieldPlan {
     }
 
     pub fn current_review(&self) -> Option<Strk20ShieldReview> {
+        let stage = self.stage.lock().ok()?;
         let mut transaction = self.plan.current_review()?;
-        transaction.can_confirm &= !transaction.requires_deployment
-            && transaction
-                .fee
-                .as_ref()
-                .is_some_and(|fee| fee.unit == FeeUnit::Fri)
-            && transaction.affordability == FeeAffordability::Sufficient;
+        transaction.can_confirm = matches!(*stage, Stage::Sending { review_ready: true })
+            && confirmable_fee(&transaction).is_some();
         Some(Strk20ShieldReview {
             amount: self.shield.amount_display(),
             token_symbol: self.shield.token.symbol.clone(),
@@ -226,4 +222,16 @@ impl Strk20ShieldPlan {
         *guard(&self.stage) = Stage::Closed;
         self.plan.close();
     }
+}
+
+/// The confirmation button and the Confirm transition read the same reviewed fee.
+fn confirmable_fee(review: &TransferReview) -> Option<U256> {
+    if !review.can_confirm
+        || review.requires_deployment
+        || review.affordability != FeeAffordability::Sufficient
+    {
+        return None;
+    }
+    let fee = review.fee.as_ref().filter(|fee| fee.unit == FeeUnit::Fri)?;
+    U256::from_decimal(&fee.max_spend)
 }

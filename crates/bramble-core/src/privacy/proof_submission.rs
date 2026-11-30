@@ -71,12 +71,10 @@ pub(super) fn shield_plan(
     } else {
         format!("Shielded {amount} {symbol}")
     };
-    let mut deployed = acting.clone();
-    deployed.account.deployment = None;
     let plan = reviewed_plan(
         core,
         prepared,
-        &deployed,
+        acting,
         route.pool,
         calls,
         &summary,
