@@ -39,9 +39,8 @@ use crate::account_catalog::AccountFamily;
 use crate::account_store::{KeySource, StoredAccount, VaultPayload};
 use crate::allowances::{token_infos, trusted_tokens, with_allowance_log};
 use crate::dapp::DAPP_POLICY;
-use crate::dapp_session::{
-    error, result, settled, Card, DappCard, DappReply, DappSession, Shape, Waiter,
-};
+use crate::dapp_cards::DappCard;
+use crate::dapp_session::{error, result, settled, Card, DappReply, DappSession, Shape, Waiter};
 use crate::dapp_sign_device::DeviceStart;
 use crate::dapp_sign_read::DappSignStep;
 use crate::felt;

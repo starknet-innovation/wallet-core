@@ -274,6 +274,14 @@ impl<T> ApprovalQueue<T> {
         Some(&self.entries[at].approval)
     }
 
+    /// Update a live approval's progress while retaining its place, expiry and dedupe key.
+    pub fn payload_mut(&mut self, id: &ApprovalId, now: u64) -> Option<(&str, &mut T)> {
+        self.sweep(now);
+        let at = self.position(id)?;
+        let approval = &mut self.entries[at].approval;
+        Some((&approval.origin, &mut approval.payload))
+    }
+
     /// Every queued approval, oldest first.
     pub fn list(&mut self, now: u64) -> Vec<&Approval<T>> {
         self.sweep(now);

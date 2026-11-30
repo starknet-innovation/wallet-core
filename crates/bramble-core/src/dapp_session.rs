@@ -4,7 +4,7 @@
 //! Bramble's `mc_accounts` and `mc_requestAccounts`), signs a site's SNIP-12 typed data once
 //! the person approves its card (`dapp_sign.rs`, a Ledger's on its device in
 //! `dapp_sign_device.rs`), and answers the chain methods (add-chain, switch-chain and
-//! deployment data, `dapp_chain.rs`), watch-asset (`dapp_watch.rs`) and a call batch
+//! deployment data, `dapp_chain.rs`), watch-asset (`dapp_watch.rs`, `dapp_watch_nft.rs`) and a call batch
 //! (`dapp_invoke.rs`, through the plan the person confirms). A declare is refused, by decision,
 //! and the STRK20 methods wait on P15. Nothing signs without a queued card the person approved.
 //!
@@ -29,8 +29,8 @@ use starknet_wallet_core::dapp::connect::{
 };
 use starknet_wallet_core::dapp::queue::Refusal;
 use starknet_wallet_core::dapp::{
-    Answer, ApprovalId, ApprovalQueue, DappAccount, PhishingFeed, Request, Site, SiteWarning,
-    Unlocked, Versions, WalletRpcError,
+    Answer, ApprovalId, ApprovalQueue, DappAccount, PhishingFeed, Request, Site, Unlocked,
+    Versions, WalletRpcError,
 };
 use starknet_wallet_core::js::json::JsValue;
 
@@ -41,14 +41,13 @@ use crate::dapp::{
 pub(crate) use crate::dapp_cards::settled;
 use crate::dapp_chain::PendingRead;
 use crate::dapp_invoke::{InFlight, InvokeCard};
-use crate::dapp_sign::{SignCard, SignRow};
+use crate::dapp_sign::SignCard;
 use crate::dapp_sign_read::PendingSign;
 use crate::dapp_watch::{watch_dedupe, WatchCard};
+use crate::dapp_watch_nft::WatchNftCard;
 use crate::networks::NetworkId;
-use crate::portfolio::model::TokenConfig;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::rpc_request::RpcRequest;
-use crate::send::types::RiskFlag;
 use crate::vault_rules::is_wallet_origin;
 use crate::wallet::{Session, WalletCore};
 use crate::{felt, CoreError};
@@ -88,67 +87,6 @@ pub struct DappSettled {
     pub reply: DappReply,
 }
 
-/// A card: the site asking, what the wallet warns about it, and what it asks for. A blocked
-/// site's card can only be denied.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct DappApproval {
-    pub approval_id: String,
-    pub origin: String,
-    pub blocked: bool,
-    pub warnings: Vec<SiteWarning>,
-    pub card: DappCard,
-}
-
-/// What a card asks the person.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum DappCard {
-    /// Connect: the account it would see is the active one, which the host reads beside it and
-    /// echoes back to `approve_connect`.
-    Connect,
-    /// Sign SNIP-12 typed data as `account_id` (echoed back to `approve_sign_typed_data`) on
-    /// `network`. `summary` is `"<primaryType> · <domain.name>"`; `typed_data_json` is the
-    /// document the signature commits to, for the app's "Raw typed data" disclosure; `domain`
-    /// and `message` are its decoded rows (the extension's `signing.domain` and
-    /// `signing.message`), the primary type the message's first signed row. `outside_execution`
-    /// is set for a SNIP-9 `OutsideExecution` primary type, calls or none, and the app shows the
-    /// extension's `signing.outsideExecution` warning for it. A SNIP-9 outside execution
-    /// also carries its calls' summaries and the review's flags, as an invoke card does (both
-    /// empty for any other document). One request, one card.
-    SignTypedData {
-        account_id: String,
-        address: String,
-        network: NetworkId,
-        summary: String,
-        typed_data_json: String,
-        domain: Vec<SignRow>,
-        message: Vec<SignRow>,
-        outside_execution: bool,
-        call_summaries: Vec<String>,
-        flags: Vec<RiskFlag>,
-    },
-    /// Switch the wallet to `network` ("Switch network to …"). Approving lands on the account
-    /// the site's grant holds there, or the wallet's own pick, which the site does not see until
-    /// it connects again.
-    SwitchChain { network: NetworkId },
-    /// Track `token`, as the chain describes it, for the site. `already_tracked`: the wallet
-    /// tracked its address when the card was queued, so this is a notice whose approve and deny
-    /// both answer `true` and write nothing.
-    WatchAsset {
-        token: TokenConfig,
-        already_tracked: bool,
-    },
-    /// Submit a call batch from `account_id` on `network` (echoed by the card's id alone): each
-    /// call's summary and the review's flags. Approving starts a plan whose own review shows the
-    /// fee and takes the person's confirm.
-    Invoke {
-        account_id: String,
-        address: String,
-        network: NetworkId,
-        call_summaries: Vec<String>,
-        flags: Vec<RiskFlag>,
-    },
-}
-
 /// A queued card's payload.
 pub(crate) enum Card {
     Connect,
@@ -156,6 +94,7 @@ pub(crate) enum Card {
     SwitchChain(NetworkId),
     WatchAsset(WatchCard),
     Invoke(InvokeCard),
+    WatchNft(WatchNftCard),
 }
 
 /// Which result a held request wants.
@@ -330,6 +269,7 @@ impl DappSession {
             Card::Connect => Some(CONNECT_DEDUPE.into()),
             Card::SwitchChain(network) => Some(switch_dedupe(*network)),
             Card::WatchAsset(card) => Some(watch_dedupe(card.token.network, &card.token.address)),
+            Card::WatchNft(card) => Some(card.dedupe()),
             Card::Sign(_) | Card::Invoke(_) => None,
         };
         let queued = match state.queue.enqueue(origin, dedupe, card, now, None) {
@@ -397,8 +337,8 @@ impl DappSession {
     }
 
     /// Answers `method` from `origin`, with `params` as the page's JSON text. The network is the
-    /// active account's; `shown`, the network the browser shows, answers `requestChainId` only
-    /// while locked. `request_id` is the host's, echoed when a `Pending` reply settles.
+    /// active account's, with `shown` as the fallback when no active account is available.
+    /// `request_id` is the host's, echoed when a `Pending` reply settles.
     pub fn request(
         &self,
         origin: String,
