@@ -254,3 +254,35 @@ pub fn transaction_receipt(id: u64, hash: &Felt) -> String {
         json!({ "transaction_hash": felt::canonical(hash) }),
     )
 }
+
+/// `starknet_getNonce` at block `number` (starknet.js `getNonceForAddress(address, number)`).
+pub fn nonce_at_number(id: u64, address: &Felt, number: u64) -> String {
+    envelope(
+        id,
+        "starknet_getNonce",
+        json!({ "block_id": { "block_number": number }, "contract_address": felt::canonical(address) }),
+    )
+}
+
+/// `starknet_getBlockWithTxHashes` at block `number`.
+pub fn block_at_number(id: u64, number: u64) -> String {
+    envelope(
+        id,
+        "starknet_getBlockWithTxHashes",
+        json!({ "block_id": { "block_number": number } }),
+    )
+}
+
+/// `starknet_getStorageAt` of `key` on `contract`, at the block named by `block_hash` as a node
+/// spelled it (`canonicalFelt` of its answer, which the read sends on unchanged).
+pub fn storage_at(id: u64, contract: &Felt, key: &Felt, block_hash: &str) -> String {
+    envelope(
+        id,
+        "starknet_getStorageAt",
+        json!({
+            "block_id": { "block_hash": block_hash },
+            "contract_address": felt::canonical(contract),
+            "key": felt::canonical(key),
+        }),
+    )
+}

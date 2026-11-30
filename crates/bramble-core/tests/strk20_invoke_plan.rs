@@ -3,8 +3,10 @@
 //! The batch and its node replies are `extension-strk20-invoke.jsonl`'s (`strk20_invoke_parity`).
 
 use serde_json::{json, Value};
+use starknet_wallet_core::send::maturity::{MaturityRecord, MaturityScope};
+use starknet_wallet_core::send::maturity_store::MaturityStore;
 use starknet_wallet_core::send::plan::{Invoke, Kind, Plan};
-use starknet_wallet_core::send::proof_invoke::{PriorWrite, ProofSubmission};
+use starknet_wallet_core::send::proof_invoke::ProofSubmission;
 use starknet_wallet_core::send::review_flags::ReviewContext;
 use starknet_wallet_core::send::rpc_bodies;
 use starknet_wallet_core::send::types::{SendFailureCode as Code, SendStep, StepReply};
@@ -14,7 +16,8 @@ use crate::plan_support::Host;
 use crate::strk20_invoke_parity::{account, calls, network, of_kind, proof, reply, rpc, MATURITY};
 
 /// A prior write that reverted stops the plan at `Confirm`'s wait: nothing is estimated again or
-/// signed ("strk20 services unavailable" is the core's `PreparationUnavailable`).
+/// signed ("strk20 services unavailable" is the core's `PreparationUnavailable`), and the
+/// reverted write's record is released.
 #[test]
 fn a_failed_wait_stops_the_plan_before_signing() {
     let line = &of_kind("rpc")[1];
@@ -24,9 +27,15 @@ fn a_failed_wait_stops_the_plan_before_signing() {
     let calls = calls(line);
     let pool = calls.last().unwrap().contract_address;
     let prior = Felt::from(0x5afe_u32);
+    let scope = MaturityScope::of(network(line), &account.address, pool).unwrap();
+    let pending = MaturityRecord::Submitted {
+        transaction_hash: prior,
+        accepted_block: None,
+    };
+    let store = MaturityStore::new(&host.storage);
+    store.write(&scope, Some(&pending)).unwrap();
     let submission = ProofSubmission {
         proof: proof(line).unwrap(),
-        prior: Some(PriorWrite::Submitted(prior)),
         maturity: MATURITY,
     };
     let context = ReviewContext::default();
@@ -54,12 +63,18 @@ fn a_failed_wait_stops_the_plan_before_signing() {
     assert_eq!(body, rpc_bodies::transaction_status(id, &prior));
     let reverted = json!({"jsonrpc": "2.0", "result": {"execution_status": "REVERTED", "finality_status": "ACCEPTED_ON_L2"}});
     let step = plan.advance(&host, reply(id, &reverted)).unwrap();
+    let (id, body) = rpc(&step);
+    assert_eq!(body, rpc_bodies::transaction_receipt(id, &prior));
+    let receipt =
+        json!({"jsonrpc": "2.0", "result": {"execution_status": "REVERTED", "block_number": 5}});
+    let step = plan.advance(&host, reply(id, &receipt)).unwrap();
     let SendStep::Failed { failure } = step else {
         panic!("{step:?}");
     };
     assert_eq!(failure.code, Code::PreparationUnavailable);
     assert_eq!(failure.hash, None);
     assert_eq!(plan.signatures_made(), 0);
+    assert_eq!(store.read(&scope).unwrap(), None);
 }
 
 /// A proof exists only for a deployed account, so a proof plan that finds the account undeployed
@@ -77,7 +92,6 @@ fn an_undeployed_account_never_carries_a_proof() {
         let pool = calls.last().unwrap().contract_address;
         let submission = ProofSubmission {
             proof: proof(line).unwrap(),
-            prior: None,
             maturity: MATURITY,
         };
         let context = ReviewContext::default();

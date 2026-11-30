@@ -2,12 +2,14 @@
 //! action's calldata placeholders, the origin-bound shadow-account scope a site's label becomes,
 //! and the numbers its shadow-account scan runs under (S6), and the felt a multisig's held or
 //! shared calldata carries in place of the viewing key (S7). The core takes them as plain values
-//! (`InvokeArg`, a dapp-name felt, `ShadowScanLimits`, a marker felt). Not exported yet: the P15
+//! (`InvokeArg`, a dapp-name felt, `ShadowScanLimits`, a marker felt), and the numbers of the
+//! proving-block wait (`STRK20_MATURITY`). Not exported yet: the P15
 //! flows and P16's dapp methods will.
 
 use starknet_wallet_core::container::domain_hash;
 use starknet_wallet_core::privacy::proof::InvokeArg;
 use starknet_wallet_core::privacy::shadow_reads::ShadowScanLimits;
+use starknet_wallet_core::send::proof_invoke::Maturity;
 use starknet_wallet_core::{encode_short_string, felt, Felt};
 
 /// The domain the scope digest is taken under (`SCOPE_DOMAIN` in the extension's
@@ -22,6 +24,19 @@ const SCOPE_HEX_CHARS: usize = 30;
 pub const SHADOW_SCAN_LIMITS: ShadowScanLimits = ShadowScanLimits {
     nonce_limit: u64::MAX,
     max_scan_range: 1024,
+};
+
+/// The extension's proving-block wait (`official-sdk-maturity.ts`, `official-sdk-budget.ts`):
+/// `PROVING_BLOCK_DEPTH` 10, `MAX_MATURITY_POLLS` 120 one second apart, `waitForTransaction`'s
+/// `ACCEPTANCE_RETRIES` 240 status reads 250 ms apart for a prior write, and
+/// `STRK20_WAIT_BUDGETS.maturity` 300 s over the whole wait. Not exported yet.
+pub const STRK20_MATURITY: Maturity = Maturity {
+    depth: 10,
+    max_polls: 120,
+    poll_pause_ms: 1_000,
+    status_reads: 240,
+    status_pause_ms: 250,
+    budget_ms: 300_000,
 };
 
 /// `MULTISIG_STRK20_REDACTED_FELT`: the ASCII short string `redacted`, written in a multisig's

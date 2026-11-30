@@ -3,11 +3,12 @@
 //! by default (`#[ignore]`), refuses to run under CI, and is run by hand by whoever owns the dev
 //! wallet. How to run it and every variable: `crates/bramble-core/README.md`, "Live STRK20 smoke".
 //!
-//! Stage A (the only stage) proves and stops: it reads the latest block, runs the job to its end,
-//! and prints a report with no secret in it. It SENDS THE DEV WALLET'S VIEWING KEY to the
-//! configured discovery service and prover (that is the protocol) and signs one `CallSet` digest;
-//! it submits nothing on chain. Stage B (submitting `apply_actions` with its proof) is not run
-//! here: [`STAGE_B`] says why.
+//! Stage A proves: it reads the latest block, runs the job to its end, and prints a report with no
+//! secret in it. It SENDS THE DEV WALLET'S VIEWING KEY to the configured discovery service and
+//! prover (that is the protocol) and signs one `CallSet` digest. Stage B
+//! (`strk20_live_smoke_submit`) then builds the proof-bearing invoke through the wallet's own
+//! `send::plan::Plan` and prints its review; only with `STRK20_SMOKE_SUBMIT` and a fee cap does it
+//! sign and broadcast it, a real transaction that spends fees ([`STAGE_B`]).
 //!
 //! Named simplification, the proving block: the extension (`official-sdk-maturity.ts`) proves at
 //! `latest - PROVING_BLOCK_DEPTH` (10) only once that block is past the accepted block of the
@@ -43,6 +44,7 @@ use starknet_wallet_core::{
 use crate::common::live;
 use crate::strk20_job_parity::BRAMBLE_RETRY;
 pub use crate::strk20_live_smoke_config::*;
+use crate::strk20_live_smoke_submit::stage_b;
 use crate::strk20_support::drive;
 
 /// The extension's `PROVING_BLOCK_DEPTH` (`official-sdk-maturity-resolution.ts`).
@@ -53,10 +55,9 @@ const RPC_TIMEOUT_MS: u64 = 30_000;
 /// The bound the walk parity tests use; a dev wallet holds far fewer notes.
 const MAX_NOTES: usize = 64;
 
-pub const STAGE_B: &str = "stage B (submission) is not run by this harness: the core builds a \
-     proof-bearing INVOKE (SNIP-36, send::invoke::Invoke::with_proof through send::plan::Plan), \
-     but submitting one on chain waits for its own step with the dev wallet's owner. Nothing was \
-     submitted.";
+pub const STAGE_B: &str = "stage B builds the proof-bearing INVOKE (SNIP-36) through \
+     send::plan::Plan with Invoke::with_proof and prints its review; it signs and broadcasts only \
+     with STRK20_SMOKE_SUBMIT=\"yes, submit\" and a reviewed fee within STRK20_SMOKE_MAX_FEE.";
 
 /// Moves one request. The live harness's is `Curl`; the offline tests' is a stub.
 pub trait Transport {
@@ -114,19 +115,21 @@ impl ProofHost for DevWallet<'_> {
 pub struct Smoke {
     pub lines: Vec<String>,
     pub proved: bool,
+    /// Stage B's transaction hash, once the node accepted the write.
+    pub submitted: Option<String>,
 }
 
 #[derive(Default)]
-struct Report(Vec<String>);
+pub(crate) struct Report(Vec<String>);
 
 impl Report {
-    fn note(&mut self, line: String) {
+    pub(crate) fn note(&mut self, line: String) {
         println!("{line}");
         self.0.push(line);
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
@@ -138,7 +141,7 @@ fn host_path(url: &str) -> &str {
 }
 
 /// The host alone: an RPC URL's path or query may carry an API key.
-fn host(url: &str) -> &str {
+pub(crate) fn host(url: &str) -> &str {
     host_path(url).split(['/', '?']).next().unwrap_or_default()
 }
 
@@ -161,7 +164,7 @@ fn reply_text(got: &Option<(u16, Vec<u8>)>) -> String {
 }
 
 /// One JSON-RPC read to the node: the reply text on HTTP 200, else `None`.
-fn rpc_read(
+pub(crate) fn rpc_read(
     config: &Config,
     transport: &mut dyn Transport,
     report: &mut Report,
@@ -331,9 +334,14 @@ pub fn run<E: Entropy>(
     });
     report.note(format!("CallSet digests signed: {}", host.signed.get()));
     report.note(STAGE_B.into());
+    let submitted = match &end {
+        ProofStep::Finished { proof } => stage_b(&config, transport, &mut report, proof),
+        _ => None,
+    };
     Ok(Smoke {
         lines: report.0,
         proved,
+        submitted,
     })
 }
 
@@ -342,11 +350,18 @@ pub fn run<E: Entropy>(
 fn stage_a_proves_against_the_configured_services() {
     live::refuse_ci();
     let env = |name: &str| std::env::var(name).ok();
+    let submitting = env(SUBMIT).is_some();
     match run(&env, &mut Curl, OsEntropy) {
-        Ok(smoke) => assert!(
-            smoke.proved,
-            "the job ended without a proof (see the outcome)"
-        ),
+        Ok(smoke) => {
+            assert!(
+                smoke.proved,
+                "the job ended without a proof (see the outcome)"
+            );
+            assert!(
+                !submitting || smoke.submitted.is_some(),
+                "stage B submitted nothing (see above)"
+            );
+        }
         Err(refusal) => panic!("{refusal}"),
     }
 }

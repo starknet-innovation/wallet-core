@@ -4,16 +4,20 @@
 
 pub mod node;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bramble_core::catalogs::accounts::{
     catalog, send_authorization, AccountFamily, ARGENT_SIGNER_ARRAY,
 };
 use bramble_core::SEND_POLICY;
 use serde_json::{json, Value};
+use starknet_wallet_core::host::{Clock, Storage};
 use starknet_wallet_core::send::calls::ReviewFlag;
 use starknet_wallet_core::send::fees::FeeAmount;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
+use starknet_wallet_core::send::maturity::{LiveSends, MaturityHost};
 use starknet_wallet_core::send::plan::{
     Account, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal, Token, Transfer,
     TransferRefusal,
@@ -21,7 +25,8 @@ use starknet_wallet_core::send::plan::{
 use starknet_wallet_core::send::sign::Deployment;
 use starknet_wallet_core::send::types::{SendStep, StepReply};
 use starknet_wallet_core::{
-    derive_starknet_keypair, felt, sign_stark_hash, Felt, NetworkId, SecretFelt, StarkSignature,
+    derive_starknet_keypair, felt, sign_stark_hash, Error, Felt, NetworkId, SecretFelt,
+    StarkSignature,
 };
 
 pub const NOW: u64 = 1_790_000_000_000;
@@ -67,6 +72,60 @@ pub struct Host {
     pub signed: RefCell<Vec<Felt>>,
     /// What `session_current` answers: false once the wallet locked after the plan was made.
     pub session: std::cell::Cell<bool>,
+    /// The maturity store's storage, live sends and monotonic clock (`PlanHost::maturity`).
+    pub storage: MemoryStorage,
+    pub live: Arc<LiveSends>,
+    pub clock: TestClock,
+}
+
+/// In-memory `Storage`; `fail_writes` makes every write fail.
+#[derive(Default)]
+pub struct MemoryStorage {
+    pub values: RefCell<BTreeMap<String, Vec<u8>>>,
+    pub fail_writes: Cell<bool>,
+}
+
+impl Storage for MemoryStorage {
+    fn read(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self.values.borrow().get(key).cloned())
+    }
+    fn write(&self, key: &str, value: &[u8]) -> Result<(), Error> {
+        if self.fail_writes.get() {
+            return Err(Error::storage("test"));
+        }
+        self.values.borrow_mut().insert(key.into(), value.to_vec());
+        Ok(())
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), Error> {
+        let value = self.values.borrow_mut().remove(from);
+        let value = value.ok_or_else(|| Error::storage("rename"))?;
+        self.values.borrow_mut().insert(to.into(), value);
+        Ok(())
+    }
+}
+
+/// A monotonic clock the test moves by hand.
+pub struct TestClock {
+    pub ms: Cell<u64>,
+    pub boot: RefCell<String>,
+}
+
+impl Default for TestClock {
+    fn default() -> Self {
+        Self {
+            ms: Cell::new(1_000),
+            boot: RefCell::new("boot-1".into()),
+        }
+    }
+}
+
+impl Clock for TestClock {
+    fn monotonic_ms(&self) -> u64 {
+        self.ms.get()
+    }
+    fn boot_id(&self) -> String {
+        self.boot.borrow().clone()
+    }
 }
 
 impl Host {
@@ -79,6 +138,9 @@ impl Host {
             observed: RefCell::default(),
             signed: RefCell::default(),
             session: std::cell::Cell::new(true),
+            storage: MemoryStorage::default(),
+            live: Arc::default(),
+            clock: TestClock::default(),
         }
     }
 
@@ -104,6 +166,13 @@ impl PlanHost for Host {
     }
     fn explorer_url(&self, hash: &str) -> Option<String> {
         Some(format!("https://explorer.test/tx/{hash}"))
+    }
+    fn maturity(&self) -> Option<MaturityHost<'_>> {
+        Some(MaturityHost {
+            storage: &self.storage,
+            live: &self.live,
+            clock: &self.clock,
+        })
     }
 }
 
