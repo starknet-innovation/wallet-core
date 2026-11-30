@@ -63,8 +63,9 @@ directly, the jobs through the extension's `prepareWith` over the bundle with
 `crypto.getRandomValues`, `fetch` and `Date.now` stubbed. The discovery, nonce and prover replies in
 the jobs are scripted by the generator, not recorded from a service.
 A sixth exception: `extension-strk20-invoke.jsonl` (the proof-bearing INVOKE, SNIP-36) comes from
-Bramble `f45162f55af41f45eded25e205eec3e95afb3d6d` (`mobile/strk20-proof-invoke-families`, on
-`feature/mobile-wallet` `8b2050b7c`, Bramble #1088, not merged yet); its generator,
+Bramble `f45162f55af41f45eded25e205eec3e95afb3d6d` (`mobile/strk20-proof-invoke-families`, merged
+into `feature/mobile-wallet` as `d4b0dae9e0fa7f22597ec82b95ab193a0e1be860`, #1088, byte-identical
+there); its generator,
 `scripts/mobile-strk20-invoke.ts`, runs the extension's `estimateInvokeFee`, `submitPrepared` and
 `provingBlock` against a scripted node, so every node reply is the generator's, and the proof data
 and facts are fake felts. Sepolia's lines use the mainnet pool on the Sepolia chain id. The invoke
