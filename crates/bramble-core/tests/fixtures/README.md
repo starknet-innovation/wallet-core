@@ -188,7 +188,7 @@ all of `-signers.json` and the `calls` part of `-refusals.json`; `multisig_deplo
 (`multisig_import_mechanism.rs` builds on its `readyIntent` and `account`).
 `extension-multisig-import.jsonl` is read by `multisig_import_parity.rs` (every line; its
 `divergence` lines and the wallet-level cases mobile does not share are asserted as departures). See
-[P1](../../../../docs/PLAN.md#mobile-parity). `extension-nfts.jsonl` waits for P17's port; no test reads it yet. The rest sit
+[P1](../../../../docs/PLAN.md#mobile-parity). The rest sit
 here unused until their Phase 2 step moves the matching mobile parity test in (see `docs/PLAN.md`,
 Phase 1).
 
