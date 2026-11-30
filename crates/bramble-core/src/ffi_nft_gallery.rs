@@ -3,7 +3,7 @@
 //! on chain and reads metadata for watched ones only, so the apps never compose those steps
 //! themselves. The host performs `http_requests` and `next_calls` (each handed out once), feeds
 //! back every answer, and repeats until both are empty; then `finish`. Bound to the session it
-//! started in: a lock since voids the answer.
+//! started in: a lock stops new requests and voids the answer.
 //!
 //! One departure, failing closed: an NFT whose only art is an HTML animation is marked
 //! `art_unavailable`, since no animation crosses to mobile (the extension shows its play control).
@@ -75,6 +75,14 @@ impl NftGallery {
         self.run.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn check_session(&self) -> Result<(), NftError> {
+        let core = self.core.upgrade().ok_or(NftError::Locked)?;
+        if core.session_generation() != Some(self.generation) {
+            return Err(NftError::Locked);
+        }
+        Ok(())
+    }
+
     fn item(&self, nft: GalleryNft) -> NftGalleryItem {
         // No animation crosses: art that is only an animation is art unavailable here.
         let art_unavailable =
@@ -101,6 +109,9 @@ impl NftGallery {
 impl NftGallery {
     /// The HTTP requests to perform now (the discovery request, then metadata fetches).
     pub fn http_requests(&self) -> Vec<NftHttpCall> {
+        if self.check_session().is_err() {
+            return Vec::new();
+        }
         let mut run = self.run();
         let Some(run) = run.as_mut() else {
             return Vec::new();
@@ -121,6 +132,9 @@ impl NftGallery {
 
     /// The chain calls to send now to an endpoint of the account's network.
     pub fn next_calls(&self) -> Vec<RpcRequest> {
+        if self.check_session().is_err() {
+            return Vec::new();
+        }
         self.run()
             .as_mut()
             .map(GalleryRun::next_calls)
@@ -145,10 +159,7 @@ impl NftGallery {
     /// The gallery, once. An NFT whose re-proof is unanswered is left out and a complete list
     /// marked incomplete; a watched NFT whose metadata is unanswered shows art unavailable.
     pub fn finish(&self) -> Result<NftGalleryView, NftError> {
-        let core = self.core.upgrade().ok_or(NftError::Locked)?;
-        if core.session_generation() != Some(self.generation) {
-            return Err(NftError::Locked);
-        }
+        self.check_session()?;
         let run = self
             .run()
             .take()

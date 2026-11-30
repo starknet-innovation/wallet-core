@@ -240,3 +240,68 @@ fn a_stalled_read_replays_on_restart_and_fails_closed_at_finish() {
     assert_eq!(run.http_requests().len(), 1);
     assert_eq!(run.finish().coverage, NftCoverage::Unavailable);
 }
+
+#[test]
+fn stalled_reads_keep_their_slots_during_endpoint_failover() {
+    let many = (1..=8)
+        .map(|t| watched("0xa", &t.to_string(), None))
+        .collect();
+    let mut run = start(GalleryLane::Complete, false, many);
+    let first = run.next_calls();
+    assert_eq!(first.len(), CONCURRENCY);
+    for request in &first[..2] {
+        assert_eq!(
+            run.accept(&RpcReply {
+                id: request.id,
+                status: 503,
+                body: None
+            }),
+            ScanStep::Transport
+        );
+    }
+    assert!(
+        run.next_calls().is_empty(),
+        "stalled reads still occupy slots"
+    );
+    run.restart();
+    let retries = run.next_calls();
+    assert_eq!(retries.len(), 2);
+    assert!(retries
+        .iter()
+        .all(|retry| first.iter().all(|request| request.id != retry.id)));
+    assert!(
+        run.next_calls().is_empty(),
+        "three original requests are still waiting"
+    );
+}
+
+#[test]
+fn metadata_fetches_hold_slots_until_the_host_answers() {
+    let many = (1..=8)
+        .map(|t| watched("0xa", &t.to_string(), None))
+        .collect();
+    let mut run = start(GalleryLane::Complete, false, many);
+    drive(&mut run, |name, _| match name {
+        "owner_of" => json!([OWNER]),
+        "token_uri" => byte_array("https://m.example/meta.json"),
+        _ => refused(),
+    });
+    let requests = run.http_requests();
+    assert_eq!(requests.len(), CONCURRENCY);
+    assert!(run.next_calls().is_empty());
+    run.accept_http(requests[0].0, &ok(json!({ "name": "Read" })));
+    assert_eq!(run.next_calls().len(), 1);
+}
+
+#[test]
+fn an_unparseable_stored_watch_downgrades_complete_coverage() {
+    let legacy = watched("0xa", &"9".repeat(78), None);
+    assert!(WatchedNft::from_json(&legacy.to_json()).is_some());
+    let mut run = start(GalleryLane::Complete, true, vec![legacy]);
+    let [(key, _)] = run.http_requests().try_into().unwrap();
+    run.accept_http(key, &ok(json!([])));
+    assert!(run.next_calls().is_empty());
+    let gallery = run.finish();
+    assert_eq!(gallery.coverage, NftCoverage::Incomplete);
+    assert!(gallery.nfts.is_empty());
+}

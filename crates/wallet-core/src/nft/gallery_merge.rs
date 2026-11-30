@@ -2,13 +2,19 @@
 //! candidates (`watchedCandidates`), their merge after the source's (`mergeNftCandidates`), and
 //! a watched NFT's metadata over its card (`enrichWatchedNft`, `withoutArt`).
 
-use super::discovery::NftCandidate;
+use super::discovery::{NftCandidate, NftCoverage, NftDiscovery};
 use super::gallery::{GalleryDetails, GalleryLane, GalleryNft};
 use super::media::normalize_image_url;
 use super::metadata::{NftMetadataLimits, NftTokenMetadata};
 use super::{NftId, WatchedNft};
 use crate::send::u256::U256;
 use crate::{felt, NetworkId};
+
+pub(super) struct Candidate {
+    pub(super) nft: GalleryNft,
+    pub(super) key: NftId,
+    pub(super) watched: bool,
+}
 
 /// The NFTs a run re-proves, in order, each with its key and whether the account watches it:
 /// the source's candidates (less watched ones in the indexed lane), then, in the complete lane,
@@ -17,31 +23,39 @@ pub(super) fn candidates(
     lane: GalleryLane,
     network: NetworkId,
     watched: &[WatchedNft],
-    discovered: Vec<NftCandidate>,
+    discovery: NftDiscovery,
     limits: &NftMetadataLimits,
-) -> Vec<(GalleryNft, NftId, bool)> {
-    let mut out: Vec<(GalleryNft, NftId, bool)> = Vec::new();
-    for candidate in discovered {
+) -> (Vec<Candidate>, NftCoverage) {
+    let mut coverage = discovery.coverage;
+    let mut out = Vec::new();
+    for candidate in discovery.nfts {
         let key = candidate.id;
         let nft = discovered_nft(candidate, network, limits);
         let is_watched = watched.iter().any(|stored| stored.id == nft.id);
         if lane == GalleryLane::Complete || !is_watched {
-            out.push((nft, key, is_watched));
+            out.push(Candidate {
+                nft,
+                key,
+                watched: is_watched,
+            });
         }
     }
     if lane == GalleryLane::Indexed {
-        return out;
+        return (out, coverage);
     }
     for stored in watched {
-        if out.iter().any(|(nft, _, _)| nft.id == stored.id) {
+        if out.iter().any(|candidate| candidate.nft.id == stored.id) {
             continue;
         }
-        // `isWatchedNft` held both on read; a record that does not parse is left out rather
-        // than shown unproven.
+        // Stored records can hold decimal token ids outside u256. Dropping one has the
+        // same effect on coverage as a failed ownership read.
         let (Some(contract), Some(token_id)) = (
             felt::parse(&stored.contract),
             U256::from_decimal(&stored.token_id),
         ) else {
+            if coverage == NftCoverage::Complete {
+                coverage = NftCoverage::Incomplete;
+            }
             continue;
         };
         let nft = GalleryNft {
@@ -55,9 +69,13 @@ pub(super) fn candidates(
             details: None,
             art_unavailable: false,
         };
-        out.push((nft, NftId { contract, token_id }, true));
+        out.push(Candidate {
+            nft,
+            key: NftId { contract, token_id },
+            watched: true,
+        });
     }
-    out
+    (out, coverage)
 }
 
 // `normalizeIndexerNft`'s output: the image through the metadata image rule.

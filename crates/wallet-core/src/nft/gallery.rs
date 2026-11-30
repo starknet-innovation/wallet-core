@@ -9,13 +9,13 @@
 //! The host drives it: `http_requests` / `accept_http` for the discovery request and metadata
 //! fetches, `next_calls` / `accept` / `restart` for the chain reads, until both ask for nothing;
 //! then `finish`. Whatever is still unanswered at `finish` fails closed: an ownership read as a
-//! failed re-proof, a metadata read as "art unavailable". Like the extension, at most
-//! `CONCURRENCY` chain reads are in flight at once.
+//! failed re-proof, a metadata read as "art unavailable". Like the extension, the wallet bounds
+//! fan-out: at most `CONCURRENCY` items are being checked or enriched at once.
 
 use super::discovery::{
     DiscoveryInput, DiscoveryStart, NftCoverage, NftDiscovery, PendingDiscovery,
 };
-use super::gallery_merge::{candidates, enrich};
+use super::gallery_merge::{candidates, enrich, Candidate};
 use super::media::NftAnimation;
 use super::metadata::{
     metadata_fetch_judge, resolve_metadata_uri, MetadataSource, NftAttribute, NftMetadataLimits,
@@ -79,15 +79,41 @@ enum Read {
     Uri(TokenUriRead),
 }
 
+impl Read {
+    fn start(&mut self, id: u64) -> RpcRequest {
+        match self {
+            Self::Owner(read) => read.start(id),
+            Self::Uri(read) => read.start(id),
+        }
+    }
+}
+
+enum Dispatch {
+    Ready(RpcRequest),
+    Waiting(u64),
+    /// The endpoint failed: replay on the next one at `restart`.
+    Stalled,
+}
+
+impl Dispatch {
+    fn send(&mut self) -> Option<RpcRequest> {
+        let Self::Ready(request) = self else {
+            return None;
+        };
+        let waiting = Self::Waiting(request.id);
+        match std::mem::replace(self, waiting) {
+            Self::Ready(request) => Some(request),
+            _ => None,
+        }
+    }
+}
+
 enum Stage {
     /// Waiting its turn for a chain read.
     Queued,
     Reading {
         read: Read,
-        outgoing: Option<RpcRequest>,
-        waiting: Option<u64>,
-        /// The endpoint failed: replay on the next one at `restart`.
-        stalled: bool,
+        dispatch: Dispatch,
     },
     Fetch {
         outgoing: Option<HttpRequest>,
@@ -190,7 +216,11 @@ impl GalleryRun {
     /// Judges the outcome of the request under `key`; an unknown key changes nothing.
     pub fn accept_http(&mut self, key: u64, outcome: &HttpOutcome) {
         if key == DISCOVERY_KEY {
-            if let Phase::Discovering { pending, .. } = &self.phase {
+            if let Phase::Discovering {
+                pending,
+                request: None,
+            } = &self.phase
+            {
                 let discovery = pending.clone().judge(outcome);
                 self.merge(discovery);
             }
@@ -203,7 +233,7 @@ impl GalleryRun {
         else {
             return;
         };
-        if matches!(item.stage, Stage::Fetch { .. }) {
+        if matches!(item.stage, Stage::Fetch { outgoing: None }) {
             enrich(&mut item.nft, metadata_fetch_judge(outcome, &limits));
             item.stage = Stage::Kept;
         }
@@ -211,68 +241,47 @@ impl GalleryRun {
 
     /// The chain calls to send now, to an endpoint of the owner's network.
     pub fn next_calls(&mut self) -> Vec<RpcRequest> {
-        let mut in_flight = self
+        let mut active = self
             .items
             .iter()
-            .filter(|item| {
-                matches!(
-                    item.stage,
-                    Stage::Reading {
-                        waiting: Some(_),
-                        ..
-                    } | Stage::Reading {
-                        outgoing: Some(_),
-                        ..
-                    }
-                )
-            })
+            .filter(|item| matches!(item.stage, Stage::Reading { .. } | Stage::Fetch { .. }))
             .count();
         for index in 0..self.items.len() {
-            if in_flight >= CONCURRENCY {
+            if active >= CONCURRENCY {
                 break;
             }
             if matches!(self.items[index].stage, Stage::Queued) {
                 let key = self.items[index].key;
                 match OwnershipRead::new(key.contract, self.owner, key.token_id) {
-                    Ok(read) => self.begin(index, Read::Owner(read)),
+                    Ok(read) => {
+                        self.begin(index, Read::Owner(read));
+                        active += 1;
+                    }
                     Err(_) => self.items[index].stage = Stage::Dropped { faulted: true },
                 }
-                in_flight += 1;
             }
         }
-        let reads = self
-            .items
+        self.items
             .iter_mut()
             .filter_map(|item| match &mut item.stage {
-                Stage::Reading {
-                    outgoing, waiting, ..
-                } => outgoing
-                    .take()
-                    .inspect(|request| *waiting = Some(request.id)),
+                Stage::Reading { dispatch, .. } => dispatch.send(),
                 _ => None,
-            });
-        reads.collect()
+            })
+            .collect()
     }
 
     /// Judges one reply. `Transport`: `restart` on the next endpoint, or, with none left,
     /// `finish` (the stalled reads then fail closed).
     pub fn accept(&mut self, reply: &RpcReply) -> ScanStep {
         let Some(index) = self.items.iter().position(
-            |item| matches!(item.stage, Stage::Reading { waiting: Some(id), .. } if id == reply.id),
+            |item| matches!(item.stage, Stage::Reading { dispatch: Dispatch::Waiting(id), .. } if id == reply.id),
         ) else {
             return ScanStep::Continue;
         };
         let next_id = self.take_id();
-        let Stage::Reading {
-            read,
-            waiting,
-            outgoing,
-            stalled,
-        } = &mut self.items[index].stage
-        else {
+        let Stage::Reading { read, dispatch } = &mut self.items[index].stage else {
             return ScanStep::Continue;
         };
-        *waiting = None;
         let next = match read {
             Read::Owner(read) => match read.judge(reply, next_id) {
                 ReadStep::Request(request) => Next::Asked(request),
@@ -288,9 +297,9 @@ impl GalleryRun {
             },
         };
         match next {
-            Next::Asked(request) => *outgoing = Some(request),
+            Next::Asked(request) => *dispatch = Dispatch::Ready(request),
             Next::Stalled => {
-                *stalled = true;
+                *dispatch = Dispatch::Stalled;
                 return ScanStep::Transport;
             }
             Next::OwnerFailed => self.items[index].stage = Stage::Dropped { faulted: true },
@@ -304,20 +313,13 @@ impl GalleryRun {
 
     /// Replays every read the last endpoint failed, from its first entrypoint.
     pub fn restart(&mut self) {
-        for index in 0..self.items.len() {
-            let id = self.next_id;
+        for item in &mut self.items {
             if let Stage::Reading {
                 read,
-                outgoing,
-                stalled: stalled @ true,
-                ..
-            } = &mut self.items[index].stage
+                dispatch: dispatch @ Dispatch::Stalled,
+            } = &mut item.stage
             {
-                *stalled = false;
-                *outgoing = Some(match read {
-                    Read::Owner(read) => read.start(id),
-                    Read::Uri(read) => read.start(id),
-                });
+                *dispatch = Dispatch::Ready(read.start(self.next_id));
                 self.next_id += 1;
             }
         }
@@ -326,10 +328,7 @@ impl GalleryRun {
     /// The run's answer. Anything unanswered fails closed (see the module docs).
     pub fn finish(mut self) -> Gallery {
         if matches!(self.phase, Phase::Discovering { .. }) {
-            self.merge(NftDiscovery {
-                coverage: NftCoverage::Unavailable,
-                nfts: Vec::new(),
-            });
+            self.merge(NftDiscovery::empty(NftCoverage::Unavailable));
         }
         let mut coverage = match self.phase {
             Phase::Reading(coverage) => coverage,
@@ -366,15 +365,10 @@ impl GalleryRun {
 
     fn begin(&mut self, index: usize, mut read: Read) {
         let id = self.take_id();
-        let request = match &mut read {
-            Read::Owner(read) => read.start(id),
-            Read::Uri(read) => read.start(id),
-        };
+        let request = read.start(id);
         self.items[index].stage = Stage::Reading {
             read,
-            outgoing: Some(request),
-            waiting: None,
-            stalled: false,
+            dispatch: Dispatch::Ready(request),
         };
     }
 
@@ -412,23 +406,23 @@ impl GalleryRun {
 
     // `mergeNftCandidates`, or in the indexed lane the source's candidates less watched ones.
     fn merge(&mut self, discovery: NftDiscovery) {
-        let candidates = candidates(
+        let (candidates, coverage) = candidates(
             self.lane,
             self.network,
             &self.watched,
-            discovery.nfts,
+            discovery,
             &self.limits,
         );
         self.items = candidates
             .into_iter()
-            .map(|(nft, key, watched)| Item {
+            .map(|Candidate { nft, key, watched }| Item {
                 nft,
                 key,
                 watched,
                 stage: Stage::Queued,
             })
             .collect();
-        self.phase = Phase::Reading(discovery.coverage);
+        self.phase = Phase::Reading(coverage);
     }
 }
 

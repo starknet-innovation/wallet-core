@@ -133,11 +133,18 @@ fn every_discover_case_through_the_gallery_export() {
 
 #[test]
 fn a_lock_voids_a_running_gallery() {
-    let (_dir, core) = wallet();
+    let (dir, core) = wallet();
+    std::fs::write(
+        dir.path().join("nfts.v1.json"),
+        json!({ "nftIndexerUrl": "https://indexer.example/api" }).to_string(),
+    )
+    .unwrap();
     let account = oz_id(&core, NetworkId::Mainnet, 0);
     let gallery = core.clone().nft_gallery(account, prefs(), true).unwrap();
     core.lock();
     core.unlock(PASSWORD.into()).unwrap();
+    assert!(gallery.http_requests().is_empty());
+    assert!(gallery.next_calls().is_empty());
     assert_eq!(
         gallery.finish().err().unwrap().to_string(),
         "wallet is locked"
