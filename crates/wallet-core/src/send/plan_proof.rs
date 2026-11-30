@@ -49,7 +49,7 @@ impl Plan {
     /// (`privacy::prepare`), so no other send on the scope can land between the proof's block and
     /// this write, as the extension's `submitAccepted` runs `prepare` and `broadcast` in one
     /// serialised turn. Used at `Confirm` in place of a new claim; a claim on another scope
-    /// refuses the send.
+    /// or another live-send registry refuses the send.
     pub fn with_scope_claim(mut self, claim: LiveClaim) -> Self {
         self.handed_claim = Some(claim);
         self
@@ -63,6 +63,7 @@ impl Plan {
 
     /// Ends the plan's claim on its scope: the write has its answer, or the plan stopped.
     pub(super) fn release_scope(&mut self) {
+        self.handed_claim = None;
         if let Some(work) = self.work.proof.as_mut() {
             work.claim = None;
         }
@@ -93,9 +94,8 @@ impl Plan {
         let (Some(scope), Some(m)) = (scope, host.maturity()) else {
             return Some(self.refuse_proof(MaturityRefusal::ServiceUnavailable));
         };
-        // A claim the proof was prepared under carries over; one on another scope is refused.
         let claim = match self.handed_claim.take() {
-            Some(claim) if claim.is_for(&scope) => Some(claim),
+            Some(claim) if claim.is_for(&scope) && claim.is_held_by(m.live) => Some(claim),
             Some(_) => return Some(self.refuse_proof(MaturityRefusal::ServiceUnavailable)),
             None => m.live.claim(&scope),
         };

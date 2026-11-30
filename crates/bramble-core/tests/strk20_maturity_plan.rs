@@ -249,6 +249,19 @@ fn a_plan_sends_under_the_claim_its_proof_was_prepared_under() {
     plan.close();
     assert!(!host.live.is_live(&scope));
 
+    let mut plan = reviewed(&host, &host, &line).with_scope_claim(host.live.claim(&scope).unwrap());
+    plan.close();
+    assert!(!host.live.is_live(&scope));
+
+    let other_host = Host::new();
+    let mut plan =
+        reviewed(&host, &host, &line).with_scope_claim(other_host.live.claim(&scope).unwrap());
+    refused_with(
+        &plan.advance(&host, StepReply::Confirm).unwrap(),
+        SERVICE_UNAVAILABLE,
+    );
+    assert!(!other_host.live.is_live(&scope));
+
     // A claim on another scope is refused.
     let other = MaturityScope::of(network(&line), &Felt::from(0xabcu64), scope.pool).unwrap();
     let mut plan = reviewed(&host, &host, &line).with_scope_claim(host.live.claim(&other).unwrap());

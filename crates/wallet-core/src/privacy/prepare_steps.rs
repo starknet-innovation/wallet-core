@@ -88,6 +88,9 @@ impl<E: Entropy> ProofPreparation<E> {
                 if read == MaturityRead::Wait(WaitRead::BlockNumber)
                     && rpc_throttled(answer.as_ref())
                 {
+                    if let Err(refusal) = wait.within_budget(&m) {
+                        return Ok(fail(PrepareRefusal::Maturity(refusal)));
+                    }
                     return Ok(self.retry_or(ProofRefusal::Throttled));
                 }
                 let step = wait.on_reply(&m, answer);
@@ -146,6 +149,13 @@ impl<E: Entropy> ProofPreparation<E> {
 
     /// A round from its start: the maturity wait, or for a resumed request the gate.
     fn start_round(&mut self, host: &dyn PrepareHost, m: &MaturityHost<'_>) -> PrepareStep {
+        if self
+            .claim
+            .as_ref()
+            .is_some_and(|claim| !claim.is_held_by(m.live))
+        {
+            return fail(PrepareRefusal::InvalidScope);
+        }
         if self.resume.is_some() {
             return self.gate_or_job(host, m);
         }

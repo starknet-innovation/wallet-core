@@ -208,6 +208,11 @@ impl LiveClaim {
     pub fn is_for(&self, scope: &MaturityScope) -> bool {
         self.key == scope.key()
     }
+
+    /// Whether the claim excludes other sends in the active host's registry.
+    pub(crate) fn is_held_by(&self, live: &Arc<LiveSends>) -> bool {
+        Arc::ptr_eq(&self.sends, live)
+    }
 }
 
 impl Drop for LiveClaim {

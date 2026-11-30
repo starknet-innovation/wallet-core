@@ -377,7 +377,14 @@ fn each_wait_ends_at_its_budget() {
         .unwrap();
     host.tick(300_000);
     let id = read(&first, ProofPurpose::Maturity, "starknet_blockNumber");
-    let failed = prep.advance(&host, rpc(id, "7010")).unwrap();
+    let throttled = PrivacyReply::Rpc {
+        id,
+        body: format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32005,"message":"busy"}}}}"#
+        ),
+        now_ms: NOW,
+    };
+    let failed = prep.advance(&host, throttled).unwrap();
     assert!(matches!(
         refusal(failed),
         PrepareRefusal::Maturity(MaturityRefusal::WaitExceeded { .. })
@@ -457,6 +464,14 @@ fn the_claim_must_be_the_scopes_and_is_freed_on_close() {
         Zeros,
     );
     assert_eq!(refused.err(), Some(PrepareRefusal::InvalidScope));
+
+    let other_host = Prep::new();
+    let mut prep = preparation(prep_inputs(send()), other_host.live.claim(&scope()));
+    let failed = prep
+        .advance(&host, PrivacyReply::Start { now_ms: NOW })
+        .unwrap();
+    assert_eq!(refusal(failed), PrepareRefusal::InvalidScope);
+    assert!(!other_host.live.is_live(&scope()));
 
     let mut prep = preparation(prep_inputs(send()), host.live.claim(&scope()));
     assert!(host.live.is_live(&scope()));

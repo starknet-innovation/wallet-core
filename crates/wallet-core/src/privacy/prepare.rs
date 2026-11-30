@@ -113,7 +113,7 @@ pub struct Progress {
 /// Why a preparation ended. Every variant is a fixed reason; nothing a service said is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrepareRefusal {
-    /// The scope could not be named, or the claim handed in is another scope's.
+    /// The scope could not be named, or the claim belongs to another scope or registry.
     InvalidScope,
     /// The maturity wait refused (its budget included).
     Maturity(MaturityRefusal),
