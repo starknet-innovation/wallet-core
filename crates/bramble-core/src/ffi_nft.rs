@@ -24,7 +24,7 @@ use crate::nft::{NFT_METADATA_LIMITS, NFT_POLICY};
 use crate::portfolio::tokens::TokenPreferences;
 use crate::portfolio::wire::{HttpOutcome, HttpRequest};
 use crate::send::types::SendError;
-use crate::send::wallet_ext::Use;
+use crate::send::wallet_ext::{PlanAccount, Use};
 use crate::wallet::WalletCore;
 use crate::{felt, ffi_nft_watched};
 
@@ -257,17 +257,8 @@ impl WalletCore {
     ) -> Result<NftDiscoveryStart, NftError> {
         let acting = self.plan_account_for(&account_id, Use::Read)?;
         let network = acting.network;
-        let (indexer_url, nfts_shown) = ffi_nft_watched::with_watched(&self.data_dir, |nfts| {
-            Ok::<_, wallet_core::Error>((nfts.indexer_url()?, nfts.shown()?))
-        })?;
-        let owner = felt::canonical(&acting.account.address);
-        let input = DiscoveryInput {
-            owner: &owner,
-            network,
-            indexer_url: indexer_url.as_deref(),
-            nfts_shown,
-            explorer_allowed: self.explorer_fallback_allowed(network, tokens),
-        };
+        let source = self.discovery_source(&acting, tokens)?;
+        let input = source.input(network);
         Ok(match PendingDiscovery::start(&input, &NFT_POLICY) {
             DiscoveryStart::Settled(settled) => NftDiscoveryStart::Settled {
                 discovery: NftDiscoveryView {
@@ -279,6 +270,46 @@ impl WalletCore {
                 request,
                 pending: Arc::new(NftDiscoveryRequest { network, pending }),
             },
+        })
+    }
+}
+
+/// What a discovery run knows before it starts: the owner, the person's indexer and switches.
+pub(crate) struct DiscoverySource {
+    owner: String,
+    indexer_url: Option<String>,
+    nfts_shown: bool,
+    explorer_allowed: bool,
+}
+
+impl DiscoverySource {
+    pub(crate) fn input(&self, network: NetworkId) -> DiscoveryInput<'_> {
+        DiscoveryInput {
+            owner: &self.owner,
+            network,
+            indexer_url: self.indexer_url.as_deref(),
+            nfts_shown: self.nfts_shown,
+            explorer_allowed: self.explorer_allowed,
+        }
+    }
+}
+
+impl WalletCore {
+    /// `acting`'s discovery source: the saved indexer and NFT switch, and whether the person's
+    /// explorer choice lets Starkscan serve its network.
+    pub(crate) fn discovery_source(
+        &self,
+        acting: &PlanAccount,
+        tokens: Arc<TokenPreferences>,
+    ) -> Result<DiscoverySource, NftError> {
+        let (indexer_url, nfts_shown) = ffi_nft_watched::with_watched(&self.data_dir, |nfts| {
+            Ok::<_, wallet_core::Error>((nfts.indexer_url()?, nfts.shown()?))
+        })?;
+        Ok(DiscoverySource {
+            owner: felt::canonical(&acting.account.address),
+            indexer_url,
+            nfts_shown,
+            explorer_allowed: self.explorer_fallback_allowed(acting.network, tokens),
         })
     }
 }

@@ -99,6 +99,7 @@ mod multisig_tx_refusals;
 mod multisig_tx_stale;
 mod nfts_core_parity;
 mod nfts_export;
+mod nfts_gallery;
 mod nfts_watched_parity;
 mod nostr_coordination_parity;
 mod nostr_multisig_parity;

@@ -47,6 +47,7 @@ mod dapp_watch;
 mod ffi_coordination;
 mod ffi_coordination_sync;
 mod ffi_nft;
+mod ffi_nft_gallery;
 mod ffi_nft_read;
 mod ffi_nft_send;
 mod ffi_nft_watched;
@@ -134,6 +135,7 @@ pub use ffi_nft::{
     NftDiscoveryStart, NftDiscoveryView, NftError, NftMetadata, NftMetadataSource,
     NftOwnershipView, NftStandard,
 };
+pub use ffi_nft_gallery::{NftDetails, NftGallery, NftGalleryItem, NftGalleryView, NftHttpCall};
 pub use ffi_nft_read::{NftOwnershipRead, NftTokenUriRead};
 pub use ffi_nft_send::NftTransfer;
 pub use ffi_nft_watched::WatchedNft;

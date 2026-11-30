@@ -212,7 +212,7 @@ Written 2026-11-23, against #990's table; updated 2026-11-27. With M15–M21 and
   (#223), unexported; the extension's rules around it, the export and the flows remain);
 - exported, screens waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the extension shipped
   them in v0.10.10, so #990's "parked" row was wrong; core and export #213–#218, #222; G-NFT is
-  Bramble #1077, open; two pieces not yet ported, see P17 in [Parity](#parity)).
+  Bramble #1077, open; the NFT `wallet_watchAsset` card not yet ported, see P17 in [Parity](#parity)).
 
 The porting is mostly done; what decides the pace now is P15's flows, the dapp cards and the NFT
 screens:
@@ -314,7 +314,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0` |
 | P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), the invoke, switch-chain and watch-asset cards remain (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
 | P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | activate, shield, unshield and private send; then shadow accounts and multisig STRK20 (`privacy/`, 9,279; `background/privacy/`, 5,872), over 2.4d's read plan. The core owns the policy, the review, the extension's own rules around the SDK and, since D3's amendment, the SDK's client itself: a proof is `privacy::job::ProofJob`, a sans-IO plan ported from the SDK at the extension's pin and replayed against its recorded jobs (S1–S7, merged through #186, and the SNIP-36 proof-bearing invoke through the send plan, #223, unexported; see "P15 port" under P15 in [Parity](#parity)). Left: the extension's rules around the SDK, the export, then activate, shield, private send and unshield, shadow accounts and multisig, each wrapping `ProofJob`; no app runs the SDK. As decided 2026-11-23 the SDK was an engine the core drove through a trait, run by each app in a sandboxed runtime, with the port later; the amendment dropped the runtime |
-| P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | core and export merged (#213–#218, #222; G-NFT is Bramble #1077, open; see P17 in [Parity](#parity)): the extension's discovery (Starkscan or a set indexer), `owner_of` re-proof, `token_uri` / `uri` metadata, ERC-721/1155 transfers under P9's review, and watched NFTs; then the gallery, detail and send screens, images only. G-NFT, then the core and its tag, then M-NFT |
+| P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | core and export merged (#213–#218, #222; G-NFT is Bramble #1077, open; see P17 in [Parity](#parity)): the extension's discovery (Starkscan or a set indexer), `owner_of` re-proof, `token_uri` / `uri` metadata, ERC-721/1155 transfers under P9's review, watched NFTs, and the gallery's merge of them (`nft_gallery`); then the gallery, detail and send screens, images only. G-NFT, then the core and its tag, then M-NFT |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
 generator. Phase 3 (the extension takes this crate) starts after that, and needs Extension Krusty
@@ -1500,18 +1500,24 @@ Features, smallest and least dependent first:
       bound to its session; a token URI read fails over on a non-array result; a metadata
       fetch is `https` only; and the two decisions below.
 
+    - The gallery (`wallet.discoverNfts`): the source, the merge of discovered and watched
+      NFTs, each re-proof (at most five at once), metadata for watched ones only and the coverage
+      downgrade, in the core (`nft::gallery::GalleryRun`) and exported as
+      `WalletCore::nft_gallery`; every `discover` fixture case runs through it
+      (`nfts_gallery.rs`). The pieces it composes stay exported.
+
     Not yet ported:
-    - The gallery's merge of discovered and watched NFTs, with its re-proof and coverage
-      downgrade (`wallet.discoverNfts`). The hosts compose it from the pieces until a core
-      function owns it.
     - A site's `wallet_watchAsset` for an NFT. Mobile still refuses it; it needs a card in
       `DappSession`.
+    - Discovery for a watched multisig (`multisigId`): mobile's gallery is an account's.
 
     Matched by decision (2026-11-27): the send names its recipient in decimal, as the
     extension's live send does, and art and metadata URLs are read as `new URL` reads them and
     shown as its `href` (`js::url`).
 
-    Known departures, both failing closed:
+    Known departures, all failing closed:
+    - An NFT whose only art is an HTML animation shows "art unavailable": no animation crosses
+      to mobile, where the extension shows its play control.
     - A host only IDNA can read (non-ASCII, or an `xn--` label) is dropped. The extension
       shows it in punycode.
     - A metadata URI that normalises to an image `data:` URI (a padded one) is no metadata

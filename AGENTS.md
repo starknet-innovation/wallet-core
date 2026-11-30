@@ -195,7 +195,10 @@ Grep first; extend in place rather than adding a sibling.
   numbers (`NftPolicy`; Bramble's `nft::NFT_POLICY`) in `mod.rs`; discovery's source choice,
   request and judged candidates (`discovery::PendingDiscovery`, `NftCandidate`, `NftCoverage`)
   and the indexer URL setting (`indexer_url_setting`) in `discovery.rs`, over `indexer.rs` and
-  `starkscan.rs`. Any Starkscan GET and its reply check are
+  `starkscan.rs`. The gallery (`wallet.discoverNfts`: source, merge with watched NFTs,
+  re-proofs, watched-only metadata, coverage) is `gallery::GalleryRun`, its candidate and
+  art rules `gallery_merge.rs`; mobile's export is `ffi_nft_gallery.rs`
+  (`WalletCore::nft_gallery`), never a merge in the apps. Any Starkscan GET and its reply check are
   `history::starkscan::{starkscan_get, starkscan_json}`. Mobile's export is `bramble-core`'s
   `ffi_nft.rs` (`WalletCore::nft_discovery`, `NftDiscoveryRequest`, `nft_metadata_judge`;
   `NFT_METADATA_LIMITS` in `nft.rs`), `ffi_nft_read.rs` (`NftOwnershipRead`, `NftTokenUriRead`),

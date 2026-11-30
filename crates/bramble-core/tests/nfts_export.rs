@@ -2,9 +2,9 @@
 //! (`fixtures/extension-nfts.jsonl`): discovery, each candidate's re-proof and a watched NFT's
 //! metadata (block `discover`), a fetched metadata document (block `metadata`), and an NFT send
 //! from its request to its plan's review, or the same refusal (block `transfer`). The host's
-//! work is the test's: it answers each request from the case's recorded exchanges. The gallery's
-//! merge of discovered and watched NFTs (`mergeNftCandidates`) is the host's too, so the test
-//! reads the merged reply's ids and art only.
+//! work is the test's: it answers each request from the case's recorded exchanges. Here the
+//! pieces are composed by hand; `nfts_gallery.rs` runs every `discover` case through the core's
+//! own merge (`WalletCore::nft_gallery`).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::send_support;
@@ -20,7 +20,7 @@ use bramble_core::{
 use send_support::*;
 use serde_json::{json, Value};
 
-fn case(block: &str, name: &str) -> Value {
+pub(crate) fn case(block: &str, name: &str) -> Value {
     include_str!("fixtures/extension-nfts.jsonl")
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
@@ -28,7 +28,7 @@ fn case(block: &str, name: &str) -> Value {
         .unwrap_or_else(|| panic!("{block}: {name}"))
 }
 
-fn prefs() -> Arc<TokenPreferences> {
+pub(crate) fn prefs() -> Arc<TokenPreferences> {
     TokenPreferences::new(None)
 }
 
@@ -43,7 +43,7 @@ fn spelled(value: &Value) -> Value {
 }
 
 /// The recorded reply to `request` among `exchanges`, matched by method and params.
-fn answer(exchanges: &Value, request: &RpcRequest) -> RpcReply {
+pub(crate) fn answer(exchanges: &Value, request: &RpcRequest) -> RpcReply {
     let body: Value = serde_json::from_str(&request.body).unwrap();
     let recorded = exchanges
         .as_array()
@@ -60,9 +60,9 @@ fn answer(exchanges: &Value, request: &RpcRequest) -> RpcReply {
     }
 }
 
-fn outcome(reply: &Value) -> HttpOutcome {
+pub(crate) fn outcome(reply: &Value) -> HttpOutcome {
     HttpOutcome {
-        status: 200,
+        status: reply["status"].as_u64().map_or(200, |status| status as u16),
         retry_after: None,
         body: Some(reply["body"].to_string().into_bytes()),
         timed_out: false,
