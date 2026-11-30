@@ -78,6 +78,13 @@ merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prep
 `prepareWith` with the production maturity runtime against a scripted node, and replaces the
 SDK's builder and prover at the seams `prepareWith` takes, so every node reply and every build and
 prove outcome is the generator's (failures as the SDK's own error text).
+
+The STRK20 relay transcript, generated routing, and wire fixture that embeds it come from Bramble companion commit
+`1019e110be21b992a5b0790fe8f335e94c3d4371`, on `feature/mobile-wallet`. The transcript records the
+extension's quote and execute codecs and ABI slot extraction for private send and unshield.
+The proof and relay replies are scripted. The wallet-core integration tests separately check the
+signed `CallSet` for both actions and the reviewed fee withdrawal.
+
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
@@ -93,7 +100,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `accounts.json` | `generate-mobile-assets.ts` (`mobile-assets/accounts.ts`) | `67bfdf2f70406e7e3f694ea97a66431d1d7e3ad33c153f86bf6780693eb259d3` |
 | `multisig.json` | `generate-mobile-assets.ts` | `70d6712f8cb5d7f3b09a87d7896919b835295f9c3e52a86cea9da85b4222676e` |
 | `networks.json` | `generate-mobile-assets.ts` | `7c143b575ddb42550bfe3e4caffaad3de22d9b1ae8b7acdfa71d5ee50744e296` |
-| `privacy.json` | `generate-mobile-assets.ts` | `0b006b43134c739688678d34c3f0327c7b2c4f4e735e3c3ab49af7bcd229262e` |
+| `privacy.json` | `generate-mobile-assets.ts` | `2f4dff4d8ff80923c08e5f6969b56bc1b1e133926792fe2f859ba24ad006f08a` |
 | `token-registry.json` | `generate-mobile-assets.ts` | `83b8a9a6ae6fe98650daa28969828e29936d1e2c8f1e6cd130cd7a3560a88255` |
 | `nostr-multisig-parity.json` | `mobile-assets/write-nostr-multisig-parity.ts` | `445cbbcbb0104350709ac3cfc93a74a6dc5af2286de674e0512ceb020ed6357e` |
 | `nostr-coordination-parity-rules.json` | `mobile-assets/write-nostr-coordination-parity.ts` | `961cebd8144d12397dcfda445b30708d63156e528d7b3c7edd3d71ef18bf4c4b` |
@@ -102,12 +109,13 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `portfolio-parity.jsonl` | `mobile-parity-portfolio/` | `dbfb6119814faba09197ef127c1f8e4e01413579d6624a4e2c2dcfcd15cb71ce` |
 | `extension-privacy-copy.json` | `generate-mobile-privacy-vectors.ts` | `62ef74e7e64fb79e01c00a5c95350d3ddd719340c5a50ee31e181ef7dff82838` |
 | `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `771a2b7c98f8bc699b530305f6996aec2b150f96aec4bd4c5fe20358c45c20cd` |
-| `extension-privacy-wire.json` | `generate-mobile-privacy-vectors.ts` | `6274911bb8d13c31815cb1f32cc4d158be634d47180aad9d77cbb01cac717171` |
+| `extension-privacy-wire.json` | `generate-mobile-privacy-vectors.ts` | `9ff8f46ea3f2f48e365bdc9164798843b255607662d3211b98b809cb7a553305` |
 | `extension-strk20-primitives.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-primitives.ts`) | `d375aaebaf5f9d065b75ef29092b21902a56ceb4a66be7daec3206655c9495b4` |
 | `extension-strk20-shadow.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow.ts`) | `fb4d030acc502f4270b0096ca760b7836737b8c178e5a148dd6e10957dab7b56` |
 | `extension-strk20-jobs.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-jobs.ts`) | `1fb30930c343a7ef57189c9de0f315f3659d9decbb2826300f24c55317f80b91` |
 | `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `1c446431064a307a0844be2d4e6d87d6c880e1cdda1e54214a8464f6ed92c41c` |
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
+| `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |
 | `extension-transactions-argent.json` | `generate-mobile-transaction-vectors.ts` | `854103a684d841a7ed2949ac238283d17a934cd7cba9a9d29b522868959edb5f` |

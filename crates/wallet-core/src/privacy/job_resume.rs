@@ -19,10 +19,15 @@ const PROOF_VALIDITY_BLOCKS: &str = "get_proof_validity_blocks";
 
 /// `strk20ProofSubmittable`: the pool accepts a proof made at `proving_block` only while
 /// `proving_block < current <= proving_block + validity` (so never with a zero window).
-pub(super) fn within_proof_window(proving_block: u64, current: u64, validity: &Felt) -> bool {
+pub fn within_proof_window(proving_block: u64, current: u64, validity: &Felt) -> bool {
     current
         .checked_sub(proving_block)
         .is_some_and(|age| age > 0 && Felt::from(age) <= *validity)
+}
+
+/// Reads the pool's current proof window.
+pub fn proof_validity_request(id: u64, pool: &Felt) -> String {
+    rpc_bodies::call(id, pool, &selector(PROOF_VALIDITY_BLOCKS), &[])
 }
 
 impl<E: Entropy> ProofJob<E> {
@@ -101,7 +106,7 @@ impl<E: Entropy> ProofJob<E> {
         };
         ProofStep::Rpc {
             id,
-            body: rpc_bodies::call(id, &pool, &selector(PROOF_VALIDITY_BLOCKS), &[]),
+            body: proof_validity_request(id, &pool),
             purpose: ProofPurpose::ProofValidity,
         }
     }

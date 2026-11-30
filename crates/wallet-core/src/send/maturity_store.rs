@@ -14,12 +14,10 @@
 //! the comparison holds only under `MaturityHost`'s contract that nothing else touches the key in
 //! between, the extension's one queued mutation.
 
-use std::sync::Arc;
-
 use serde_json::{json, Map, Value};
 
 use super::maturity::{
-    Claim, LiveSends, MaturityRecord, MaturityRefusal, MaturityScope, Route, SignedSubmission,
+    Claim, MaturityRecord, MaturityRefusal, MaturityScope, Route, SignedSubmission,
 };
 use crate::history::explorer::is_account_id_for_network;
 use crate::host::Storage;
@@ -38,9 +36,11 @@ const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 /// `Number.MAX_SAFE_INTEGER`: a block number past it is not one the extension stores.
 pub(super) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
-const KNOWN_KEYS: [&str; 11] = [
+const KNOWN_KEYS: [&str; 13] = [
     "acceptedBlock",
+    "attempt",
     "accountId",
+    "callHash",
     "networkId",
     "nonce",
     "poolAddress",
@@ -146,6 +146,21 @@ fn submitting(row: &Map<String, Value>) -> Option<Claim> {
     if has("acceptedBlock") {
         return None;
     }
+    if has("attempt") {
+        if row.get("route")?.as_str()? != "relay" || has("senderAddress") || has("nonce") {
+            return None;
+        }
+        return Some(Claim::Relay {
+            attempt: non_zero(row.get("attempt"))?,
+            call_hash: strict(row.get("callHash"))?,
+            slots: slots(row.get("writeOnceSlots")?)?,
+            transaction_hash: if has("transactionHash") {
+                Some(non_zero(row.get("transactionHash"))?)
+            } else {
+                None
+            },
+        });
+    }
     if !has("transactionHash") && !has("senderAddress") && !has("nonce") {
         let route = match row.get("route") {
             None => None,
@@ -181,7 +196,13 @@ fn record_of(row: &Map<String, Value>) -> Option<MaturityRecord> {
         return None;
     }
     let absent = |keys: &[&str]| keys.iter().all(|key| !row.contains_key(*key));
-    match row.get("state")?.as_str()? {
+    let state = row.get("state")?.as_str()?;
+    if row.contains_key("attempt") != row.contains_key("callHash")
+        || (row.contains_key("attempt") && state != "submitting")
+    {
+        return None;
+    }
+    match state {
         "submitting" => submitting(row).map(MaturityRecord::Submitting),
         "released"
             if absent(&[
@@ -231,6 +252,23 @@ fn encode(scope: &MaturityScope, record: &MaturityRecord) -> Value {
             "senderAddress": felt::canonical(&signed.sender),
             "nonce": felt::canonical(&signed.nonce),
         }),
+        MaturityRecord::Submitting(Claim::Relay {
+            attempt,
+            call_hash,
+            slots,
+            transaction_hash,
+        }) => {
+            let slots: Vec<String> = slots.iter().map(felt::canonical).collect();
+            let mut fields = json!({
+                "state": "submitting", "route": "relay",
+                "attempt": felt::canonical(attempt), "callHash": felt::canonical(call_hash),
+                "writeOnceSlots": slots,
+            });
+            if let Some(hash) = transaction_hash {
+                fields["transactionHash"] = json!(felt::canonical(hash));
+            }
+            fields
+        }
         MaturityRecord::Submitting(Claim::Unsigned {
             route,
             write_once_slots,
@@ -336,7 +374,7 @@ impl<'a> MaturityStore<'a> {
     /// Applies `next` to the scope when `decide` approves its current record (`writeScope`): the
     /// scope's row is moved to the end, and other scopes' settled rows past `MAX_RECORDS` are
     /// evicted, never the row written (#729). Returns whether it wrote.
-    fn mutate(
+    pub(super) fn mutate(
         &self,
         scope: &MaturityScope,
         decide: impl FnOnce(Option<&MaturityRecord>) -> bool,
@@ -377,6 +415,9 @@ impl<'a> MaturityStore<'a> {
             })
             .collect();
         let bytes = serde_json::to_vec(&values).map_err(|_| StoreError::Storage)?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(StoreError::Invalid);
+        }
         self.storage
             .write(MATURITY_FILE, &bytes)
             .map_err(|_| StoreError::Storage)
@@ -439,51 +480,11 @@ impl<'a> MaturityStore<'a> {
         }
         self.mutate(scope, |current| current == Some(expected), None)
     }
-
-    /// "Unlock anyway" over an unreadable scope: drops the scope's rows, or, when the file or a
-    /// row of unknown scope is what cannot be read, sets the whole file aside.
-    fn set_aside(&self, scope: &MaturityScope) -> Result<(), StoreError> {
-        match self.rows() {
-            Ok(rows)
-                if !rows
-                    .iter()
-                    .any(|row| matches!(row, Row::Malformed(None, _))) =>
-            {
-                let rows: Vec<Row> = rows.into_iter().filter(|row| !row.is_of(scope)).collect();
-                self.save(&rows)
-            }
-            Ok(_) | Err(StoreError::Unreadable) => self
-                .storage
-                .rename(MATURITY_FILE, UNREADABLE_FILE)
-                .map_err(|_| StoreError::Storage),
-            Err(error) => Err(error),
-        }
-    }
 }
 
-/// `releasePendingWrite`, the person's "Unlock anyway": clears the scope's `submitting` record,
-/// read now, and returns whether one was cleared. The earlier write may still land; call it only
-/// from an explicit, informed action. Refused (`Unresolved`) while a send holds the scope, so the
-/// marker a running send may still be signing is never cleared. A scope the store cannot read
-/// (see the module docs) is unlocked the same way: its rows are dropped, or the unreadable file is
-/// set aside under `UNREADABLE_FILE`, which reopens every scope it guarded.
-pub fn release_pending_write(
-    storage: &dyn Storage,
-    live: &Arc<LiveSends>,
-    scope: &MaturityScope,
-) -> Result<bool, MaturityRefusal> {
-    let Some(_claim) = live.claim(scope) else {
-        return Err(MaturityRefusal::Unresolved);
-    };
-    let store = MaturityStore::new(storage);
-    let cleared = match store.read(scope) {
-        Ok(Some(seen @ MaturityRecord::Submitting(_))) => store.release_submitting(scope, &seen),
-        Ok(_) => Ok(false),
-        Err(StoreError::Unreadable) => store.set_aside(scope).map(|()| true),
-        Err(error) => Err(error),
-    };
-    cleared.map_err(StoreError::refusal)
-}
+#[path = "maturity_unlock.rs"]
+mod unlock;
+pub use unlock::release_pending_write;
 
 #[cfg(test)]
 #[path = "maturity_store_tests.rs"]

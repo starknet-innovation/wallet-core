@@ -26,6 +26,13 @@ use crate::networks::NetworkId;
 
 const ROUTING_JSON: &str = include_str!("../../generated/privacy.json");
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Paymaster {
+    pub url: String,
+    pub fee_asset: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawNetwork {
@@ -33,6 +40,7 @@ struct RawNetwork {
     ohttp: bool,
     discovery_url: Option<String>,
     pool_address: Option<String>,
+    paymaster: Option<Paymaster>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +129,17 @@ pub fn parse(text: &str) -> Option<Routing> {
 pub fn routing() -> &'static Routing {
     static ROUTING: OnceLock<Routing> = OnceLock::new();
     ROUTING.get_or_init(|| parse(ROUTING_JSON).expect("bundled privacy routing parses"))
+}
+
+pub(super) fn paymaster_for(network: NetworkId) -> Option<Paymaster> {
+    let raw: RawRouting = serde_json::from_str(ROUTING_JSON).ok()?;
+    let paymaster = raw
+        .networks
+        .into_iter()
+        .find(|entry| network_for(&entry.id) == Some(network) && !entry.ohttp)?
+        .paymaster?;
+    felt::parse_non_zero(&paymaster.fee_asset)?;
+    is_service_url(&paymaster.url).then_some(paymaster)
 }
 
 fn overrides() -> &'static RwLock<Vec<(NetworkId, String)>> {

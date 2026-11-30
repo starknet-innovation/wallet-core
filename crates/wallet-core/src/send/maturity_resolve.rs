@@ -30,6 +30,9 @@ use super::rpc_bodies;
 use crate::js::felt::{canonical_felt, is_stark_field_element};
 use crate::{felt, Felt};
 
+#[path = "maturity_relay_receipt.rs"]
+mod relay_receipt;
+
 /// `MAX_FINALITY_PROBES`: the binary search for the latest L1-finalized block stops here, so a
 /// node cannot keep it searching.
 pub const MAX_FINALITY_PROBES: u32 = 64;
@@ -38,6 +41,8 @@ pub const MAX_FINALITY_PROBES: u32 = 64;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolveRead {
     Status(Felt),
+    RelayTrace(Felt),
+    RelayReceipt(Felt),
     BlockNumber,
     NonceAt {
         address: Felt,
@@ -57,6 +62,8 @@ impl ResolveRead {
     pub fn body(&self, id: u64) -> String {
         match self {
             Self::Status(hash) => rpc_bodies::transaction_status(id, hash),
+            Self::RelayTrace(hash) => rpc_bodies::transaction_trace(id, hash),
+            Self::RelayReceipt(hash) => rpc_bodies::transaction_receipt(id, hash),
             Self::BlockNumber => rpc_bodies::block_number(id),
             Self::NonceAt { address, block } => rpc_bodies::nonce_at_number(id, address, *block),
             Self::BlockAt(number) => rpc_bodies::block_at_number(id, *number),
@@ -80,7 +87,12 @@ pub enum Resolution {
     InFlight(Felt),
     /// An unsigned `account` claim no live send owns.
     Unsigned,
-    /// A relay claim one of whose slots is set at this L1-finalized block.
+    /// A relay attempt whose exact call succeeded, or whose slot was set at L1 finality.
+    RelayAttemptFloor {
+        attempt: Felt,
+        block: u64,
+    },
+    /// A finalized slot prevents this relay call from applying again.
     RelayFloor {
         slots: Vec<Felt>,
         block: u64,
@@ -169,6 +181,11 @@ enum Phase {
     SettledBlock,
     Nonce,
     SecondLookup,
+    RelayTrace,
+    RelayReceipt,
+    RelayReceiptSlot {
+        block: u64,
+    },
     Ceiling,
     Top(u64),
     /// `low`, `high` (signed: the search may end at `high = -1`), probes made, best so far.
@@ -230,7 +247,14 @@ impl Resolver {
                 let hash = signed.transaction_hash;
                 self.read(Phase::FirstLookup, ResolveRead::Status(hash))
             }
-            Claim::Unsigned { .. } if self.owned_by_live_send => Self::unresolved(),
+            Claim::Unsigned { .. } | Claim::Relay { .. } if self.owned_by_live_send => {
+                Self::unresolved()
+            }
+            Claim::Relay {
+                transaction_hash: Some(hash),
+                ..
+            } => self.read(Phase::RelayTrace, ResolveRead::RelayTrace(*hash)),
+            Claim::Relay { .. } => self.read(Phase::Ceiling, ResolveRead::BlockNumber),
             Claim::Unsigned {
                 route: Some(Route::Relay),
                 write_once_slots: Some(_),
@@ -277,6 +301,29 @@ impl Resolver {
                 },
                 phase,
             ) => self.on_relay_reply(&slots, phase, answer),
+            (
+                Claim::Relay {
+                    slots,
+                    transaction_hash,
+                    call_hash,
+                    attempt,
+                },
+                phase,
+            ) => {
+                if let Some(hash) = transaction_hash {
+                    return self.on_relay_hash_reply(
+                        relay_receipt::Evidence {
+                            hash,
+                            call_hash,
+                            attempt,
+                            slots: &slots,
+                        },
+                        phase,
+                        answer,
+                    );
+                }
+                self.on_relay_reply(&slots, phase, answer)
+            }
             (Claim::Unsigned { .. }, _) => Self::unresolved(),
         }
     }
@@ -328,9 +375,14 @@ impl Resolver {
                 }
             }
             Phase::Slots { hash, block, index } => match chain_felt(answer) {
-                Some(value) if value != Felt::ZERO => Self::done(Resolution::RelayFloor {
-                    slots: slots.to_vec(),
-                    block,
+                Some(value) if value != Felt::ZERO => Self::done(match self.claim {
+                    Claim::Relay { attempt, .. } => {
+                        Resolution::RelayAttemptFloor { attempt, block }
+                    }
+                    _ => Resolution::RelayFloor {
+                        slots: slots.to_vec(),
+                        block,
+                    },
                 }),
                 Some(_) => self.read_slot(slots, hash, block, index + 1),
                 None => Self::unresolved(),
@@ -419,6 +471,19 @@ pub fn settle(
         Resolution::Unsigned => store
             .release_unsigned(scope)
             .map(|done| done.then_some(None)),
+        Resolution::RelayAttemptFloor { attempt, block } => store
+            .mutate(
+                scope,
+                |current| {
+                    matches!(current, Some(MaturityRecord::Submitting(Claim::Relay {
+                    attempt: current, ..
+                })) if *current == attempt)
+                },
+                Some(&MaturityRecord::Released {
+                    accepted_block: block,
+                }),
+            )
+            .map(|done| done.then_some(Some(PriorWrite::Accepted(block)))),
         Resolution::RelayFloor { slots, block } => store
             .release_relay_claim(scope, &slots, block)
             .map(|done| done.then_some(Some(PriorWrite::Accepted(block)))),

@@ -14,12 +14,17 @@
 pub(crate) mod config;
 pub(crate) mod maturity;
 pub(crate) mod plan;
+mod proof_host;
 mod proof_open;
 pub(crate) mod proof_session;
 pub(crate) mod proof_steps;
 mod proof_submission;
 mod shield;
 pub(crate) mod shield_plan;
+pub(crate) mod spend;
+mod spend_checks;
+mod spend_quote;
+pub(crate) mod spend_types;
 pub(crate) mod types;
 mod wallet_ext;
 
