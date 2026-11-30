@@ -206,6 +206,9 @@ fn route_of(purpose: ProofPurpose) -> &'static str {
         ProofPurpose::BlockNumber => "blockNumber",
         ProofPurpose::ProofValidity => "call",
         ProofPurpose::Prove => "prover",
+        ProofPurpose::Maturity | ProofPurpose::Readiness => {
+            panic!("only a preparation reads these")
+        }
     }
 }
 

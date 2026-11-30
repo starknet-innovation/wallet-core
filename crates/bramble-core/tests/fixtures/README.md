@@ -72,6 +72,12 @@ and facts are fake felts. Sepolia's lines use the mainnet pool on the Sepolia ch
 cases run for an OpenZeppelin account, then (ids `argent-*`, `braavos-*`, appended after every
 other line, which are unchanged) for an Argent 0.4.0 and a Braavos account, whose live class and
 signer reads the node answers with the wallet's key as sole signer.
+A seventh exception: `extension-strk20-prepare.jsonl` (a proof's preparation, P15 1b) comes from
+Bramble `e3556deca7b1fb4febc194b860b1cf5834a86c53` (`mobile/strk20-prepare-fixtures`, not yet
+merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prepare.ts`, runs the extension's
+`prepareWith` with the production maturity runtime against a scripted node, and replaces the
+SDK's builder and prover at the seams `prepareWith` takes, so every node reply and every build and
+prove outcome is the generator's (failures as the SDK's own error text).
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
@@ -101,6 +107,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-shadow.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow.ts`) | `fb4d030acc502f4270b0096ca760b7836737b8c178e5a148dd6e10957dab7b56` |
 | `extension-strk20-jobs.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-jobs.ts`) | `1fb30930c343a7ef57189c9de0f315f3659d9decbb2826300f24c55317f80b91` |
 | `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `1c446431064a307a0844be2d4e6d87d6c880e1cdda1e54214a8464f6ed92c41c` |
+| `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |
 | `extension-transactions-argent.json` | `generate-mobile-transaction-vectors.ts` | `854103a684d841a7ed2949ac238283d17a934cd7cba9a9d29b522868959edb5f` |
