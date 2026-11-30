@@ -179,7 +179,10 @@ blocks, `gasless_reads_parity.rs` the rest; the lines the core departs from, its
 there with its reason and asserted as a departure), and `extension-nfts.jsonl`'s `watched` block,
 `addNft` and `watchAsset` (`nfts_watched_parity.rs`: the page's reader, then the store, with the
 recorded node replies as the ownership verdict; the
-`gallery candidates`' `indexed` and `merged` and its other blocks wait for the rest of P17).
+`gallery candidates`' `indexed` and `merged` wait for the rest of P17), and its `indexer`,
+`starkscan`, `ownership`, `tokenUri`, `metadata`, `image` and `calls` blocks (every line:
+`nfts_core_parity.rs`, the indexer's past-u256 token id asserted as a departure); `discover` and
+`transfer` are read in part by `nfts_export.rs`.
 `extension-privacy-copy.json` is the source of
 Bramble's generated Swift and Kotlin privacy copy; no Rust function returns those sentences, so
 no test here reads it. `extension-multisig-transactions.json` is read by
