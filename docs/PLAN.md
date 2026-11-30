@@ -213,7 +213,8 @@ Written 2026-11-23, against #990's table; updated 2026-11-27. With M15–M21 and
   are in place. The app journeys and remaining actions follow);
 - exported, screens waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the extension shipped
   them in v0.10.10, so #990's "parked" row was wrong; core and export #213–#218, #222; G-NFT is
-  Bramble #1077, open; the NFT `wallet_watchAsset` card not yet ported, see P17 in [Parity](#parity)).
+  Bramble #1077, open). Core also has the NFT `wallet_watchAsset` approval. See P17 in
+  [Parity](#parity).
 
 The porting is mostly done; what decides the pace now is P15's flows, the dapp cards and the NFT
 screens:
@@ -315,7 +316,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0` |
 | P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), the invoke, switch-chain and watch-asset cards remain (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
 | P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration and self-paid shield through `bramble-core`. Left: the activation and shield app journeys, sponsored shield, private send and unshield, shadow accounts and multisig. See "P15 port" under P15 in [Parity](#parity). |
-| P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | core and export merged (#213–#218, #222; G-NFT is Bramble #1077, open; see P17 in [Parity](#parity)): the extension's discovery (Starkscan or a set indexer), `owner_of` re-proof, `token_uri` / `uri` metadata, ERC-721/1155 transfers under P9's review, watched NFTs, and the gallery's merge of them (`nft_gallery`); then the gallery, detail and send screens, images only. G-NFT, then the core and its tag, then M-NFT |
+| P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | Discovery, ownership, metadata, transfers, watched NFTs and the gallery are merged (#213–#218, #222, #230, #231). NFT `wallet_watchAsset` is implemented in `DappSession` (#234). The core tag and M-NFT follow. See P17 in [Parity](#parity). |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
 generator. Phase 3 (the extension takes this crate) starts after that, and needs Extension Krusty
@@ -1403,9 +1404,9 @@ Features, smallest and least dependent first:
       `dappTokenIds`, and every review reads `TokenPreferences::trusted` (`portfolio::
       token_sources`), which leaves out a site's token unless it is exactly a curated one
       (audit 171). The person's own add now keeps one record per address, as `upsertToken`
-      does. Collectibles are refused (163) while mobile shows no NFTs, and a read whose endpoint
-      fails is refused (114) rather than retried on the next endpoint. Added tokens stop at 50
-      per network for the person and sites alike (`MAX_ADDED_TOKENS_PER_NETWORK`, the
+      does. Collectibles use P17's approval card. A token metadata read whose endpoint fails
+      returns 114. Added tokens stop at 50 per network for the person and sites alike
+      (`MAX_ADDED_TOKENS_PER_NETWORK`, the
       portfolio policy's `max_added_tokens`).
     - Merged (#181): `wallet_addInvokeTransaction` (`bramble-core`'s `dapp_invoke.rs`). The
       blocklist and queue room, the lock and the granted active account (a site granted
@@ -1518,8 +1519,6 @@ Features, smallest and least dependent first:
       (`nfts_gallery.rs`). The pieces it composes stay exported.
 
     Not yet ported:
-    - A site's `wallet_watchAsset` for an NFT. Mobile still refuses it; it needs a card in
-      `DappSession`.
     - Discovery for a watched multisig (`multisigId`): mobile's gallery is an account's.
 
     Matched by decision (2026-11-27): the send names its recipient in decimal, as the
@@ -1536,6 +1535,20 @@ Features, smallest and least dependent first:
       an `https` GET only.
 
     M-NFT waits on legal (3.1.1).
+
+  - *NFT `wallet_watchAsset` in `DappSession`.* `dapp_watch_nft.rs` queues `WatchNft` for
+    ERC-721 and ERC-1155 requests, with no RPC or account grant. The card is keyed by origin,
+    network, contract and decimal token ID. When NFTs are off, the card still queues and the
+    host offers only Close. `approve_watch_nft` binds an `OwnershipRead` to the active account
+    shown on the card and the live wallet session. It returns RPC steps through
+    `answer_watch_nft_read`, with a fresh ID when it restarts on the next endpoint.
+    The approval keeps its queue slot until settlement, so expiry, eviction and the last
+    waiter's withdrawal discard the read. A positive result goes through
+    `WatchedNfts::watch_from_site` after rechecking the account, session, origin and display
+    switch. The page gets `true` after the save, 113 on denial or expiry, or 163 on failed
+    approval. `dapp_watch_nft.rs` in the integration suite replays the extension's `watchAsset`
+    fixtures. See [the host contract](dapp-host.md) for the iOS and Android card loop and
+    gallery refresh after the core tag and the existing 3.1.1 gate.
 
 - **QR scan for recipients (mobile only).** No client scans a QR code, the extension included:
   it only draws one (`shared/qr.ts`; Receive, the wallet card, multisig funding). The extension

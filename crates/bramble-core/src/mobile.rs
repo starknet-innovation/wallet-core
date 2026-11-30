@@ -44,6 +44,7 @@ mod dapp_sign_device;
 mod dapp_sign_read;
 mod dapp_sites;
 mod dapp_watch;
+mod dapp_watch_nft;
 mod ffi_coordination;
 mod ffi_coordination_sync;
 mod ffi_nft;
@@ -123,10 +124,12 @@ pub use class_declared::ClassDeclaredRead;
 pub use clock::HostClock;
 pub use contact_card::{ContactCardParse, WalletContactCard};
 pub use contacts::Contact;
+pub use dapp_cards::{DappApproval, DappCard};
 pub use dapp_invoke::DappInvokeStart;
-pub use dapp_session::{DappApproval, DappCard, DappReply, DappSession, DappSettled};
+pub use dapp_session::{DappReply, DappSession, DappSettled};
 pub use dapp_sign::SignRow;
 pub use dapp_sign_read::DappSignStep;
+pub use dapp_watch_nft::DappWatchNftStep;
 pub use ffi_coordination::{
     CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, RelayPolicy,
 };

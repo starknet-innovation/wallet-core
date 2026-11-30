@@ -10,8 +10,9 @@ use crate::wallet::guard;
 #[uniffi::export]
 impl DappSession {
     /// The requests whose cards expired or were evicted since the last call, each answered as a
-    /// deny is (USER_REFUSED_OP, `DROPPED_APPROVAL_RESPONSE`): consent was never given. Call it
-    /// on a timer while any request is held, and after every other call.
+    /// deny is (USER_REFUSED_OP, `DROPPED_APPROVAL_RESPONSE`). This also discards any NFT
+    /// ownership read in progress. Call it on a timer while any request is held, and after
+    /// every other call.
     pub fn settle_expired(&self) -> Vec<DappSettled> {
         let mut state = guard(&self.state);
         let now = self.wallet.now().monotonic_ms;
@@ -29,7 +30,7 @@ impl DappSession {
 
     /// The page that made `request_ids` has gone (navigated away, reloaded or closed): those
     /// requests are dropped unanswered, and a card left with no request waiting on it is
-    /// withdrawn, so a late approval can neither grant nor sign for a page that no longer asks.
+    /// withdrawn along with any NFT ownership read.
     /// A card another page of the same site still waits on stays. Request ids must be unique
     /// across the host's pages.
     ///
