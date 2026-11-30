@@ -187,10 +187,11 @@ impl Doc {
             .iter()
             .enumerate()
             .all(|(i, nft)| nfts[..i].iter().all(|other| other.id != nft.id));
-        // An endpoint the grammar now refuses is dropped, as `normalizeStoredServiceUrl` drops
-        // one it cannot respell; anything but a string fails the document.
-        let indexer_url = optional(&value, "nftIndexerUrl", |v| v.as_str().map(str::to_string))?
-            .filter(|url| is_custom_rpc_url(url));
+        // An endpoint the grammar now refuses is kept as written, not dropped as
+        // `normalizeStoredServiceUrl` drops one: dropped, discovery would fall back to Starkscan
+        // and send the address the person's own indexer kept from it. Discovery refuses it
+        // (`Unavailable`) until the person sets another. Anything but a string fails the document.
+        let indexer_url = optional(&value, "nftIndexerUrl", |v| v.as_str().map(str::to_string))?;
         let shown = optional(&value, "collectiblesPreview", Value::as_bool)?;
         unique.then_some(Self {
             nfts,
@@ -343,7 +344,8 @@ impl<'a> WatchedNfts<'a> {
         })
     }
 
-    /// The person's indexer endpoint (`nftIndexerUrl`), if set.
+    /// The person's indexer endpoint (`nftIndexerUrl`), if set, as stored: it may be one the
+    /// grammar now refuses, which discovery reports as `Unavailable`.
     pub fn indexer_url(&self) -> Result<Option<String>, Error> {
         Ok(self.load()?.indexer_url)
     }

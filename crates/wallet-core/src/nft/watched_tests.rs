@@ -2,6 +2,9 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::host::testing::Memory;
+use crate::nft::discovery::{
+    DiscoveryInput, DiscoveryStart, NftCoverage, NftDiscovery, PendingDiscovery,
+};
 
 const KEY: &str = "nft-preferences";
 const CONTRACT: &str = "0x051a2b3c4d";
@@ -144,9 +147,30 @@ fn an_extension_preferences_record_reads_unchanged() {
         json!({ "collectiblesPreview": false, "nftIndexerUrl": "https://indexer.example/v1",
                 "nfts": [nft] })
     );
-    // An indexer URL the grammar refuses is dropped rather than failing the document.
+    // An indexer URL the grammar refuses neither fails the document nor is dropped: dropped,
+    // discovery would fall back to Starkscan. It survives a write, and discovery refuses it.
     stored(&memory, json!({ "nftIndexerUrl": "ftp://x" }));
-    assert_eq!(store.indexer_url().unwrap(), None);
+    assert_eq!(store.indexer_url().unwrap().as_deref(), Some("ftp://x"));
+    store.remove("absent").unwrap();
+    assert_eq!(
+        document(&memory),
+        json!({ "nftIndexerUrl": "ftp://x", "nfts": [] })
+    );
+    let saved = store.indexer_url().unwrap();
+    let input = DiscoveryInput {
+        owner: ACCOUNT,
+        network: NetworkId::Mainnet,
+        indexer_url: saved.as_deref(),
+        nfts_shown: true,
+        explorer_allowed: true,
+    };
+    assert_eq!(
+        PendingDiscovery::start(&input, &crate::nft::TEST_POLICY),
+        DiscoveryStart::Settled(NftDiscovery {
+            coverage: NftCoverage::Unavailable,
+            nfts: Vec::new()
+        })
+    );
     stored(&memory, json!({ "nftIndexerUrl": 1 }));
     assert!(store.indexer_url().is_err());
 }
