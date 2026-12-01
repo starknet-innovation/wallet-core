@@ -115,6 +115,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-jobs.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-jobs.ts`) | `1fb30930c343a7ef57189c9de0f315f3659d9decbb2826300f24c55317f80b91` |
 | `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `1c446431064a307a0844be2d4e6d87d6c880e1cdda1e54214a8464f6ed92c41c` |
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
+| `extension-strk20-sponsored-shield.jsonl` | Bramble `898879ff5`, `quoteSponsoredShield` and `submitSponsoredShield` from `sponsored-shield.ts`, scripted gateway | `fe27f2d147faac16aadef68679870984770693382161e4011f00b44ba27926a0` |
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |

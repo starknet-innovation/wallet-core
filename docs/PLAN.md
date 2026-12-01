@@ -315,7 +315,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | --- | --- | --- | --- |
 | P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0` |
 | P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), the invoke, switch-chain and watch-asset cards remain (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
-| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid shield, private send and unshield through `bramble-core`. The app journeys, deployed relay smoke, sponsored shield, shadow accounts and multisig remain. See "P15 port" under P15 in [Parity](#parity). |
+| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield through `bramble-core`. The app journeys, deployed relay smoke, shadow accounts and multisig remain. See "P15 port" under P15 in [Parity](#parity). |
 | P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | Discovery, ownership, metadata, transfers, watched NFTs and the gallery are merged (#213–#218, #222, #230, #231). NFT `wallet_watchAsset` is implemented in `DappSession` (#234). The core tag and M-NFT follow. See P17 in [Parity](#parity). |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
@@ -1217,6 +1217,13 @@ Features, smallest and least dependent first:
     disclosure, and fee review, then rechecks registration, recipient policy, fees, and balances
     before confirming through the journaled send plan. The STRK approval covers exactly the pool
     fee plus any STRK deposit. A non-STRK deposit has its own approval.
+  - *Sponsored shield.* A self-shield asks the bundled mainnet sponsor during preparation.
+    An unavailable or invalid quote leaves the self-paid route. A verified quote binds the
+    deposit approval, caller and SNIP-9 window. The host supplies Unix time when answering the
+    quote, then the core uses its monotonic clock. The sponsored review discloses the route,
+    registration and fee coverage. Confirmation rechecks registration, pool fee, balance and
+    the proof window and journals the proved deposit before releasing the combined relay write.
+    A reply without a usable hash leaves the maturity scope guarded for chain recovery.
   - *Private send and unshield.* For single-signer software accounts on mainnet,
     `WalletCore::prepare_strk20_private_send` and `prepare_strk20_unshield` open a
     `Strk20SpendSession`. The session freezes the recipient, amount, registered recipient key
@@ -1244,7 +1251,8 @@ Features, smallest and least dependent first:
     replies. Wallet-core tests drive both signed actions, the review and the journal. Release
     still requires a maintainer-authorized mainnet smoke of both submitted actions with explicit
     amount and fee caps, and the mobile app journeys before advertising capabilities.
-    Sponsored shield, shadow accounts, multisig and dapp approvals remain separate.
+    The sponsored route also needs a maintainer-authorized mainnet smoke. Shadow accounts,
+    multisig and dapp approvals remain separate.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).

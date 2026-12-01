@@ -50,7 +50,8 @@ impl WalletCore {
         Strk20ProofSession::open(&self, acting, route, &scope, None)
     }
 
-    /// Prepare a self-paid shield. A missing recipient credits this account.
+    /// Prepare a shield. A missing recipient credits this account. A self-shield can ask the
+    /// sponsor before review. Answer its quote through the proof session's `answer_sponsor_quote`.
     pub fn prepare_strk20_shield(
         self: Arc<Self>,
         account_id: String,

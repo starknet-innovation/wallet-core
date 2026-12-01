@@ -48,6 +48,7 @@ pub enum Strk20ProofPurpose {
     BlockNumber,
     ProofValidity,
     Prove,
+    SponsorQuote,
     Maturity,
     Readiness,
 }
@@ -94,6 +95,10 @@ pub enum Strk20ProofStep {
     /// Terminal. Run the standard send plan from `Start` and show its review before `Confirm`.
     Review {
         plan: Arc<TransferPlan>,
+    },
+    /// Terminal. Show the frozen sponsor authorization before confirming.
+    SponsoredShieldReview {
+        plan: Arc<super::sponsored_shield::Strk20SponsoredShieldPlan>,
     },
     /// Terminal. Drive the reviewed shield through its confirmation checks and send plan.
     ShieldReview {
@@ -170,6 +175,8 @@ pub enum Strk20ProofError {
     ShieldChanged,
     #[error(transparent)]
     Send { error: crate::SendError },
+    #[error("The sponsored shield authorization or proof expired. Review the shield again.")]
+    SponsoredShieldExpired,
     #[error("STRK20 proof preparation was refused")]
     Refused,
 }

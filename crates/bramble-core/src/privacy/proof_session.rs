@@ -49,6 +49,10 @@ enum Stage {
         checks: Box<ShieldChecks>,
         deadline: u64,
     },
+    SponsorQuote {
+        checks: Box<ShieldChecks>,
+        deadline: u64,
+    },
     Closed,
 }
 
@@ -56,6 +60,8 @@ struct State {
     preparation: Option<ProofPreparation>,
     claim: Option<LiveClaim>,
     checked: Option<CheckedShield>,
+    sponsor_asked: bool,
+    sponsorship: Option<super::sponsored_shield::Offer>,
     shield_read_id: u64,
     stage: Stage,
     pool_fee: u128,
@@ -65,6 +71,7 @@ impl State {
     fn close(&mut self) {
         self.stage = Stage::Closed;
         self.claim = None;
+        self.sponsorship = None;
         if let Some(mut preparation) = self.preparation.take() {
             preparation.close();
         }
@@ -87,7 +94,27 @@ pub struct Strk20ProofSession {
 impl Strk20ProofSession {
     /// Starts with `PrivacyReply::Start`, then takes the reply corresponding to each step.
     /// A terminal result or out-of-order reply closes the session.
-    pub fn advance(&self, mut reply: PrivacyReply) -> Result<Strk20ProofStep, Strk20ProofError> {
+    pub fn advance(&self, reply: PrivacyReply) -> Result<Strk20ProofStep, Strk20ProofError> {
+        self.advance_with_time(reply, None)
+    }
+
+    /// Answers the sponsor quote with the current Unix time in milliseconds. All later
+    /// expiration checks use the wallet's monotonic clock.
+    pub fn answer_sponsor_quote(
+        &self,
+        reply: PrivacyReply,
+        unix_ms: u64,
+    ) -> Result<Strk20ProofStep, Strk20ProofError> {
+        self.advance_with_time(reply, Some(unix_ms))
+    }
+}
+
+impl Strk20ProofSession {
+    fn advance_with_time(
+        &self,
+        mut reply: PrivacyReply,
+        unix_ms: Option<u64>,
+    ) -> Result<Strk20ProofStep, Strk20ProofError> {
         let _file = maturity::lock_file();
         let mut state = self.state.lock().unwrap_or_else(|poisoned| {
             let mut state = poisoned.into_inner();
@@ -101,7 +128,7 @@ impl Strk20ProofSession {
             (_, Some(core)) => {
                 let now = core.now().monotonic_ms;
                 return self
-                    .advance_current(&mut state, &core, reply, now)
+                    .advance_current(&mut state, &core, reply, now, unix_ms)
                     .inspect_err(|_| state.close());
             }
         };
@@ -111,7 +138,10 @@ impl Strk20ProofSession {
         state.close();
         result
     }
+}
 
+#[uniffi::export]
+impl Strk20ProofSession {
     /// Latest preparation phase and retry round, once the maturity check starts.
     pub fn progress(&self) -> Option<Strk20Progress> {
         self.state
@@ -174,6 +204,8 @@ impl Strk20ProofSession {
                 preparation,
                 claim,
                 checked: None,
+                sponsor_asked: false,
+                sponsorship: None,
                 shield_read_id: 0,
                 stage: Stage::Start,
                 pool_fee: 0,
@@ -209,7 +241,14 @@ impl Strk20ProofSession {
         core: &Arc<WalletCore>,
         mut reply: PrivacyReply,
         now: u64,
+        unix_ms: Option<u64>,
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
+        if unix_ms.is_some() && !matches!(state.stage, Stage::SponsorQuote { .. }) {
+            if let PrivacyReply::Http { body, .. } = &mut reply {
+                body.zeroize();
+            }
+            return Err(PrivacyError::OutOfOrder.into());
+        }
         let host = self.host(state.checked);
         let step = match (&state.stage, &reply) {
             (Stage::Start, PrivacyReply::Start { .. }) => {
@@ -307,6 +346,9 @@ impl Strk20ProofSession {
             ) => {
                 return Err(Strk20ProofError::ServiceUnavailable);
             }
+            (Stage::SponsorQuote { .. }, _) => {
+                return self.sponsor_reply(state, core, reply, now, unix_ms)
+            }
             (Stage::Shield { .. }, _) => return self.shield_reply(state, core, reply, now),
             (Stage::Preparing, _) => {
                 match &mut reply {
@@ -371,9 +413,23 @@ impl Strk20ProofSession {
                 proof_request(request, now, deadline)
             }
             PrepareStep::Proved(prepared) => {
+                let sponsorship = state.sponsorship.take();
                 state.close();
                 if let Some(shield) = &self.shield {
                     let checked = state.checked.ok_or(Strk20ProofError::Refused)?;
+                    if let Some(quote) = sponsorship {
+                        return Ok(Strk20ProofStep::SponsoredShieldReview {
+                            plan: super::sponsored_shield::Strk20SponsoredShieldPlan::new(
+                                core,
+                                &self.acting,
+                                &self.route,
+                                shield.clone(),
+                                checked,
+                                prepared,
+                                quote,
+                            )?,
+                        });
+                    }
                     Ok(Strk20ProofStep::ShieldReview {
                         plan: super::proof_submission::shield_plan(
                             core,

@@ -33,6 +33,9 @@ const STORAGE_BOUND: Felt =
 struct ServerActions<'a> {
     slots: Vec<Felt>,
     withdrawals: Vec<FeeWithdrawal>,
+    deposits: Vec<FeeWithdrawal>,
+    deposit_events: Vec<FeeWithdrawal>,
+    registrations: Vec<(Felt, Felt)>,
     other_value_actions: bool,
     screening: &'a [Felt],
 }
@@ -44,6 +47,9 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
     }
     let mut slots = BTreeMap::new();
     let mut withdrawals = Vec::new();
+    let mut deposits = Vec::new();
+    let mut deposit_events = Vec::new();
+    let mut registrations = Vec::new();
     let mut other_value_actions = false;
     for _ in 0..len {
         match count(&mut input)? {
@@ -65,7 +71,7 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
             1 => {
                 take(&mut input, 4)?;
             }
-            3 => {
+            kind @ (2 | 3 | 6) => {
                 let [recipient, token, amount] = take(&mut input, 3)? else {
                     return None;
                 };
@@ -73,22 +79,29 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
                 if *recipient == Felt::ZERO || *token == Felt::ZERO || amount == 0 {
                     return None;
                 }
-                withdrawals.push(FeeWithdrawal {
+                let transfers = match kind {
+                    2 => &mut deposits,
+                    3 => &mut withdrawals,
+                    _ => &mut deposit_events,
+                };
+                transfers.push(FeeWithdrawal {
                     token: *token,
                     recipient: *recipient,
                     amount,
                 });
-                if withdrawals.len() > 2 {
+                if transfers.len() > 2 {
                     other_value_actions = true;
                 }
             }
-            2 | 6 | 7 => {
+            7 => {
                 other_value_actions = true;
                 take(&mut input, 3)?;
             }
             4 => {
-                other_value_actions = true;
-                take(&mut input, 5)?;
+                let [account, key, ..] = take(&mut input, 5)? else {
+                    return None;
+                };
+                registrations.push((*account, *key));
             }
             5 => {
                 take(&mut input, 6)?;
@@ -111,6 +124,9 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
     (!slots.is_empty()).then(|| ServerActions {
         slots: slots.into_values().collect(),
         withdrawals,
+        deposits,
+        deposit_events,
+        registrations,
         other_value_actions,
         screening: input,
     })
@@ -124,7 +140,12 @@ pub(super) fn spend_claim_slots(
     unshield: Option<FeeWithdrawal>,
 ) -> Result<Vec<Felt>, SubmissionUnavailable> {
     let mut actions = actions(calldata).ok_or(SubmissionUnavailable)?;
-    if actions.other_value_actions || actions.screening != [Felt::ONE] {
+    if actions.other_value_actions
+        || !actions.deposits.is_empty()
+        || !actions.deposit_events.is_empty()
+        || !actions.registrations.is_empty()
+        || actions.screening != [Felt::ONE]
+    {
         return Err(SubmissionUnavailable);
     }
     for expected in std::iter::once(fee).chain(unshield) {
@@ -136,6 +157,30 @@ pub(super) fn spend_claim_slots(
         actions.withdrawals.swap_remove(position);
     }
     if !actions.withdrawals.is_empty() {
+        return Err(SubmissionUnavailable);
+    }
+    Ok(actions.slots)
+}
+
+/// Validates the public deposit that the proof authorizes and obtains the recovery slots.
+pub(super) fn deposit_claim_slots(
+    calldata: &[Felt],
+    expected: FeeWithdrawal,
+    registration_key: Option<Felt>,
+) -> Result<Vec<Felt>, SubmissionUnavailable> {
+    let actions = actions(calldata).ok_or(SubmissionUnavailable)?;
+    let registration = registration_key.map(|key| (expected.recipient, key));
+    if actions.other_value_actions
+        || actions.registrations.as_slice() != registration.as_slice()
+        || actions
+            .deposit_events
+            .iter()
+            .any(|event| *event != expected)
+        || actions.deposit_events.len() > 1
+        || !actions.withdrawals.is_empty()
+        || actions.deposits != [expected]
+        || actions.screening != [Felt::ONE]
+    {
         return Err(SubmissionUnavailable);
     }
     Ok(actions.slots)
