@@ -18,14 +18,17 @@ use crate::ffi_coordination::{
     not_found, CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, Stage,
 };
 use crate::multisig_rpc::MultisigStateRead;
+#[path = "ffi_coordination_authority.rs"]
+mod authority;
 use crate::multisig_store::Record;
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::privacy::callsets::Authorization;
-use crate::privacy::multisig_key::{is_key_offer, AUTHORITY_MAX_AGE_MS};
+use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_constants, multisig_intents, nostr, CoreError, WalletCore};
+use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
 
 /// A trusted package waiting for its read.
 struct Queued {
@@ -361,7 +364,8 @@ impl WalletCore {
                     if !importing.intent_ids.contains(&intent.id) {
                         importing.intent_ids.push(intent.id);
                     }
-                    Ok(true)
+                    Ok(!matches!(intent.state, IntentState::Ready)
+                        || intent.prepared.proof_facts.is_none())
                 }
                 Err(ImportRefusal::Wallet(CoreError::Locked)) => Err(CoreError::Locked),
                 Err(refusal) => Ok(is_final(&refusal)),
@@ -416,12 +420,24 @@ impl WalletCore {
                     importing.note(&next.event_id, next.created_at, false);
                     continue;
                 };
-                if removed || !has_update(current.as_ref(), intent) {
+                if removed
+                    || (!needs_proof_observation(intent) && !has_update(current.as_ref(), intent))
+                {
                     importing.note(&next.event_id, next.created_at, true);
                     continue;
                 }
             }
-            let read = MultisigStateRead::new(importing.network, importing.record.address.clone())?;
+            let read = match &next.package {
+                Package::Intent(package) if needs_proof_observation(&package.intent) => {
+                    proof_observation_read(
+                        importing.network,
+                        &importing.record.address,
+                        &package.intent,
+                        importing.now,
+                    )?
+                }
+                _ => MultisigStateRead::new(importing.network, importing.record.address.clone())?,
+            };
             importing.pending = Some((next, read.clone(), self.now()));
             return Ok(CoordinationSyncStep::Read { read });
         }
@@ -459,18 +475,4 @@ impl WalletCore {
         });
         Ok(CoordinationSyncStep::Done { outcome })
     }
-}
-
-fn fresh_authority(
-    wallet: &WalletCore,
-    read: &MultisigStateRead,
-    started: &ClockReading,
-) -> Option<(u32, Vec<wallet_core::Felt>)> {
-    let age = wallet
-        .now()
-        .elapsed_since(&started.boot_id, started.monotonic_ms)?;
-    if age >= AUTHORITY_MAX_AGE_MS {
-        return None;
-    }
-    read.finished()?.0.authority()
 }

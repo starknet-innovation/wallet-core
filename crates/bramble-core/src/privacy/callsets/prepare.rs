@@ -54,6 +54,7 @@ pub struct Strk20CallSetPreparation {
     record: Record,
     route: Route,
     config: ArgentMultisigConfig,
+    request: Request,
     authority: (u32, Vec<Felt>),
     maturity: MaturityAccess,
     resume: Option<Resume>,
@@ -163,6 +164,35 @@ impl Strk20CallSetPreparation {
 }
 
 impl Strk20CallSetPreparation {
+    fn registration_checked(
+        &self,
+        host: &Host<'_>,
+        registered: Felt,
+    ) -> Result<(), Strk20ProofError> {
+        if self.request.kind == Strk20CallSetKind::Register {
+            return if registered == Felt::ZERO {
+                Ok(())
+            } else {
+                Err(Strk20ProofError::AlreadyRegistered)
+            };
+        }
+        if registered == Felt::ZERO {
+            return Err(Strk20ProofError::ShieldSenderUnregistered);
+        }
+        let chain = felt::canonical(&self.route.network.chain_id());
+        let key = host
+            .viewing_key(&chain, &self.route.pool_address)
+            .ok_or(PrivacyError::Locked)?;
+        let expected = wallet_core::stark_public_key(&key)
+            .ok()
+            .and_then(|key| felt::parse_canonical_non_zero(&key))
+            .ok_or(Strk20ProofError::Refused)?;
+        if registered != expected {
+            return Err(Strk20ProofError::ForeignShieldRegistration);
+        }
+        Ok(())
+    }
+
     fn step(
         &self,
         running: &mut Running,
@@ -206,7 +236,8 @@ impl Strk20CallSetPreparation {
                 },
             ) if now < *expires => {
                 match judge::call_felts(judge::answer(body, REGISTRATION)).as_deref() {
-                    Ok([result]) if *result == Felt::ZERO => {
+                    Ok([result]) => {
+                        self.registration_checked(host, *result)?;
                         if self.resume.is_some() {
                             running.stage = Stage::ResumeNonce(deadline);
                             return Ok(public_rpc(
@@ -218,7 +249,6 @@ impl Strk20CallSetPreparation {
                         }
                         running.preparation.gate_passed(host)
                     }
-                    Ok([_]) => return Err(Strk20ProofError::AlreadyRegistered),
                     _ => return Err(Strk20ProofError::ServiceUnavailable),
                 }
             }
@@ -343,12 +373,7 @@ impl Strk20CallSetPreparation {
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
         let redacted = held.redact(&MARKER).ok_or(Strk20ProofError::Refused)?;
         let hash = felt::canonical(&redacted.digest);
-        let request = Request {
-            kind: Strk20CallSetKind::Register,
-            recipient: None,
-            amount: None,
-            token: None,
-        };
+        let request = self.request.clone();
         let auth = Authorization {
             id: format!("{}:{hash}", self.record.id),
             account_id: self.record.id.clone(),

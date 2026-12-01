@@ -87,9 +87,55 @@ impl WalletCore {
             trusted: &trusted,
             summary_length: summary_length(),
         };
-        let next = import_intent(parsed, &read, &nonce, &wallet).map_err(ImportRefusal::Import)?;
-        self.require_unlocked()?;
-        multisig_intents::upsert(self.data_dir(), &next)?;
+        let proof = parsed.intent.prepared.proof_facts.is_some();
+        let fully_signed =
+            parsed.intent.signatures.len() == parsed.intent.config_snapshot.threshold as usize;
+        let observed = proof
+            && fully_signed
+            && state
+                .intent()
+                .filter(|(id, ..)| *id == parsed.intent.id)
+                .is_some_and(|(_, _, lookups)| {
+                    use wallet_core::send::{judge::TxStatus, multisig_stale::SignedHash};
+                    matches!(
+                        lookups.result(&parsed.intent.prepared.transaction_hash),
+                        SignedHash::Found {
+                            status: TxStatus::Accepted | TxStatus::Pending | TxStatus::Preconfirmed,
+                            seen: true
+                        }
+                    )
+                });
+        let observed_nonce = felt::parse_canonical(&parsed.intent.prepared.nonce)
+            .ok_or(ImportRefusal::Import(ImportError::Invalid))?;
+        if proof && fully_signed && !observed && observed_nonce != nonce {
+            return Err(ImportRefusal::Import(ImportError::AuthorityUnavailable));
+        }
+        let use_nonce = if observed { observed_nonce } else { nonce };
+        let mut next =
+            import_intent(parsed, &read, &use_nonce, &wallet).map_err(ImportRefusal::Import)?;
+        if observed {
+            self.with_session(false, |session| {
+                crate::privacy::callsets::account_intent::review(
+                    &session.payload,
+                    &record,
+                    &next.prepared,
+                )?;
+                Ok(())
+            })?;
+            crate::privacy::callsets::account_intent::submit::observe(self, &record, &next)?;
+            next.broadcast_transaction_hash = Some(next.prepared.transaction_hash.clone());
+            next.state = wallet_core::send::multisig_intent::IntentState::Submitted;
+        }
+        self.with_session(false, |session| {
+            if let Some(privacy) = crate::privacy::callsets::account_intent::review(
+                &session.payload,
+                &record,
+                &next.prepared,
+            )? {
+                next.summary = privacy.summary();
+            }
+            multisig_intents::upsert(self.data_dir(), &next)
+        })?;
         Ok(next)
     }
 }

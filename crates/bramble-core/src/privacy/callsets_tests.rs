@@ -146,7 +146,24 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     let body = zeroize::Zeroizing::new(body);
     let request: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(request["params"]["block_id"]["block_number"], 7000);
-    let reply = proof_reply(request["id"].as_u64().unwrap());
+    let record = restarted.multisig_record(account).unwrap();
+    let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
+    let plan = restarted
+        .clone()
+        .prepare_multisig_privacy_read(account.clone(), pair.read_for(&restarted))
+        .unwrap();
+    let key = plan
+        .viewing_key(
+            &felt::canonical(&NetworkId::Mainnet.chain_id()),
+            &route.pool_address,
+        )
+        .unwrap();
+    let viewing_public_key = wallet_core::stark_public_key(&key).unwrap();
+    let reply = proof_reply(
+        request["id"].as_u64().unwrap(),
+        &record.address,
+        &viewing_public_key,
+    );
     let Strk20ProofStep::CallSetProved {
         id: proved,
         proving_block,
@@ -185,6 +202,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
             .unwrap()[0]
             .proof_ready
     );
+    account_approval(&pair, &next_boot, id);
 }
 
 fn advance_to_prove(
@@ -215,18 +233,213 @@ fn advance_to_prove(
     }
 }
 
-fn proof_reply(id: u64) -> Vec<u8> {
+fn proof_reply(id: u64, sender: &str, key: &str) -> Vec<u8> {
     use starknet_types_core::hash::{Poseidon, StarkHash};
     use wallet_core::Felt;
     let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
-    let class = Felt::from(0x5ca1ab1eu64);
-    let hash = Poseidon::hash_array(&[route.pool, Felt::ZERO, Felt::TWO, class, Felt::ZERO]);
+    let payload = [
+        "0x5ca1ab1e",
+        "0x2",
+        "0x0",
+        "0x1",
+        "0x1",
+        "0x1",
+        "0x4",
+        sender,
+        key,
+        "0x0",
+        "0x0",
+        "0x0",
+    ]
+    .map(|value| felt::parse(value).unwrap());
+    let message = [route.pool, Felt::ZERO, Felt::from(payload.len())]
+        .into_iter()
+        .chain(payload)
+        .collect::<Vec<_>>();
+    let hash = Poseidon::hash_array(&message);
     json!({
         "jsonrpc": "2.0", "id": id, "result": {
-            "l2_to_l1_messages": [{ "from_address": felt::canonical(&route.pool), "payload": [felt::canonical(&class), "0x0"], "to_address": "0x0" }],
+            "l2_to_l1_messages": [{ "from_address": felt::canonical(&route.pool), "payload": payload.iter().map(felt::canonical).collect::<Vec<_>>(), "to_address": "0x0" }],
             "proof": "cHJvb2Y=",
             "proof_facts": ["0x50524f4f4632","0x5649525455414c5f534e4f53","0x1","0x5649525455414c5f534e4f5330",
                 felt::canonical(&Felt::from(7000u64)), "0x1","0x1","0x1",felt::canonical(&hash)]
         }
     }).to_string().into_bytes()
+}
+
+fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
+    use crate::{MultisigTxStep as Step, RpcPurpose, StepReply};
+    let proposal = sender
+        .clone()
+        .propose_multisig_strk20_account(callset.into(), pair.read_for(sender))
+        .unwrap();
+    let mut step = proposal.advance(StepReply::Start).unwrap();
+    let mut fee_read = true;
+    let id = loop {
+        let Step::Rpc {
+            id, purpose, body, ..
+        } = step
+        else {
+            let Step::Proposed { intent_id } = step else {
+                panic!("expected a frozen proposal, got {step:?}")
+            };
+            break intent_id;
+        };
+        let result = match purpose {
+            RpcPurpose::EstimateFee if fee_read => {
+                fee_read = false;
+                json!(["0x0"])
+            }
+            RpcPurpose::ChainId => json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+            RpcPurpose::Nonce => json!("0x0"),
+            RpcPurpose::EstimateFee => {
+                let request: Value = serde_json::from_str(&body).unwrap();
+                assert!(request["params"]["request"][0]["proof_facts"].is_array());
+                estimates()
+            }
+            _ => panic!("unexpected proposal request"),
+        };
+        step = proposal.advance(tx_reply(id, result)).unwrap();
+    };
+    let first = sender.multisig_intent_read(id.clone(), NOW).unwrap();
+    finish_state(&first, &pair.guids, "0x0");
+    let signer = sender
+        .account_records(NetworkId::Mainnet)
+        .unwrap()
+        .remove(0);
+    sender
+        .sign_multisig_intent(id.clone(), signer.id, first)
+        .unwrap();
+
+    let recipient = &pair.wallets[1];
+    let import = |local: &WalletCore, remote: &WalletCore| {
+        let package = crate::multisig_intents::get(remote.data_dir(), &id)
+            .unwrap()
+            .unwrap()
+            .package();
+        let wire = serde_json::to_string(&package).unwrap();
+        assert!(!wire.contains("cHJvb2Y="));
+        let read =
+            crate::MultisigStateRead::new(NetworkId::Mainnet, pair.record.address.clone()).unwrap();
+        finish_state(&read, &pair.guids, "0x0");
+        local
+            .import_multisig_intent(wire, read, TokenPreferences::new(None))
+            .unwrap();
+    };
+    import(recipient, sender);
+    let read = recipient.multisig_intent_read(id.clone(), NOW).unwrap();
+    finish_state(&read, &pair.guids, "0x0");
+    let signer = recipient
+        .account_records(NetworkId::Mainnet)
+        .unwrap()
+        .remove(0);
+    recipient
+        .sign_multisig_intent(id.clone(), signer.id, read)
+        .unwrap();
+    let read = recipient.multisig_intent_read(id.clone(), NOW).unwrap();
+    finish_state(&read, &pair.guids, "0x0");
+    assert!(recipient
+        .clone()
+        .submit_multisig_intent(id.clone(), read)
+        .is_err());
+    import(sender, recipient);
+
+    let read = sender.multisig_intent_read(id.clone(), NOW).unwrap();
+    finish_state(&read, &pair.guids, "0x0");
+    let submit = sender
+        .clone()
+        .submit_multisig_intent(id.clone(), read)
+        .unwrap();
+    let mut step = submit.advance(StepReply::Start).unwrap();
+    loop {
+        let Step::Rpc {
+            id: rpc_id,
+            purpose,
+            is_write,
+            body,
+        } = step
+        else {
+            panic!("expected a proof submit request, got {step:?}");
+        };
+        if is_write {
+            let journal = sender
+                .data_dir()
+                .join(wallet_core::send::maturity_store::MATURITY_FILE);
+            assert!(journal.exists());
+            let request: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(request["params"]["invoke_transaction"]["proof"], "cHJvb2Y=");
+            assert!(matches!(
+                submit
+                    .advance(StepReply::TransportFailure {
+                        id: rpc_id,
+                        now_ms: NOW
+                    })
+                    .unwrap(),
+                Step::Failed {
+                    failure: crate::MultisigTxFailure::SubmissionIndeterminate
+                }
+            ));
+            break;
+        }
+        let result = match purpose {
+            RpcPurpose::AcceptedBlock if body.contains("starknet_blockNumber") => json!(7040),
+            RpcPurpose::AcceptedBlock => json!(["0x100"]),
+            RpcPurpose::EstimateFee => estimates(),
+            RpcPurpose::Nonce => json!("0x0"),
+            RpcPurpose::ChainId => json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+            _ => panic!("unexpected request"),
+        };
+        step = submit.advance(tx_reply(rpc_id, result)).unwrap();
+    }
+
+    let restarted = new_core(&pair.dirs[0]);
+    restarted.unlock(PASSWORD.into()).unwrap();
+    let read = restarted.multisig_intent_read(id.clone(), NOW).unwrap();
+    finish_state(&read, &pair.guids, "0x1");
+    let status = read.next_request().unwrap();
+    let crate::StepReply::Rpc { body, .. } = tx_reply(
+        status.id,
+        json!({"finality_status":"ACCEPTED_ON_L2","execution_status":"SUCCEEDED"}),
+    ) else {
+        unreachable!()
+    };
+    read.accept_response(status.id, body).unwrap();
+    assert!(restarted.clone().submit_multisig_intent(id, read).is_err());
+    let journal = restarted
+        .data_dir()
+        .join(wallet_core::send::maturity_store::MATURITY_FILE);
+    let journal: Value = serde_json::from_slice(&std::fs::read(journal).unwrap()).unwrap();
+    assert_eq!(journal[0]["state"], "submitted");
+}
+
+fn estimates() -> Value {
+    json!([{"l1_gas_consumed":"0x3","l1_gas_price":"0x1","l1_data_gas_consumed":"0x2",
+        "l1_data_gas_price":"0x1","l2_gas_consumed":"0x4","l2_gas_price":"0x1","overall_fee":"0x9","unit":"FRI"}])
+}
+
+fn tx_reply(id: u64, value: Value) -> crate::StepReply {
+    crate::StepReply::Rpc {
+        id,
+        body: json!({"jsonrpc":"2.0","id":id,"result":value}).to_string(),
+        now_ms: NOW,
+    }
+}
+
+fn finish_state(read: &crate::MultisigStateRead, guids: &[String], nonce: &str) {
+    let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
+    signers.extend(guids.iter().map(|guid| json!(guid)));
+    for result in [
+        json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+        json!({"block_hash":"0xabc","block_number":7040}),
+        json!(argent_multisig::class_hash()),
+        json!(["0x2"]),
+        Value::Array(signers),
+        json!(nonce),
+    ] {
+        let request = read.next_request().unwrap();
+        let crate::StepReply::Rpc { body, .. } = tx_reply(request.id, result) else {
+            unreachable!()
+        };
+        read.accept_response(request.id, body).unwrap();
+    }
 }

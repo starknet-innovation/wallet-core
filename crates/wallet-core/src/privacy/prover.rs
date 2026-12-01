@@ -273,6 +273,11 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
+/// The block a supported STRK20 proof committed to.
+pub fn proof_base_block(facts: &[Felt]) -> Option<u64> {
+    super::proof_facts::base_block(facts)
+}
+
 /// Rechecks the block and pool message carried by a local, previously judged proof.
 pub fn valid_stored_proof(
     pool: Felt,

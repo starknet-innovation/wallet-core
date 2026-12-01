@@ -23,7 +23,7 @@ use wallet_core::send::multisig_intent::{
     ConfigSnapshot, IntentPackage, IntentState, SigningIntent,
 };
 use wallet_core::send::multisig_invoke::{normalize_calls, MultisigSignature};
-use wallet_core::send::multisig_invoke_plan::{ProposePlan, SubmitPlan};
+use wallet_core::send::multisig_invoke_plan::ProposePlan;
 use wallet_core::send::multisig_review::review_calls;
 use wallet_core::Felt;
 
@@ -185,6 +185,13 @@ impl WalletCore {
         }
         let record = self.multisig_record(&intent.account_id)?;
         self.require_chain(&intent, &record, state)?;
+        self.with_session(false, |session| {
+            crate::privacy::callsets::account_intent::review(
+                &session.payload,
+                &record,
+                &intent.prepared,
+            )
+        })?;
         Ok((intent, record))
     }
 
@@ -381,6 +388,11 @@ impl WalletCore {
     ) -> Result<MultisigIntent, CoreError> {
         let (intent, record) = self.collecting_intent(&intent_id, &state)?;
         let (signature, _claim) = self.with_session(true, |session| {
+            crate::privacy::callsets::account_intent::review(
+                &session.payload,
+                &record,
+                &intent.prepared,
+            )?;
             let (signer, guid) = cosigner(&session.payload, &intent, &record, &signer_account_id)?;
             let claim = self.claim_signing(&intent.id, &guid)?;
             let signature = sign_for(&session.payload, signer, &intent.prepared.transaction_hash)?;
@@ -419,13 +431,14 @@ impl WalletCore {
                 .map(|signed| signed.public_key.clone())
                 .collect(),
         };
-        let plan = SubmitPlan::new(&intent, &config, class(), summary_length())
-            .map_err(|error| refused(&error.to_string()))?;
+        let (plan, private) = crate::privacy::callsets::account_intent::submit::plans(
+            &self, &record, &intent, &config,
+        )?;
         let generation = self.session_generation().ok_or(CoreError::Locked)?;
         let claim = OperationClaim::submit(self.data_dir(), &intent.id)
             .ok_or_else(|| refused("Argent multisig submission claim exists"))?;
         Ok(MultisigSubmission::new(
-            &self, generation, plan, intent, record, claim,
+            &self, generation, plan, intent, record, claim, private,
         ))
     }
 

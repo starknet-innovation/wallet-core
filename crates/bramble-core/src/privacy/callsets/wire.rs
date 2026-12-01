@@ -30,7 +30,7 @@ pub enum Strk20CallSetKind {
 }
 
 impl Request {
-    fn action(&self) -> Option<ReviewedAction> {
+    pub(super) fn action(&self) -> Option<ReviewedAction> {
         if self.kind == Strk20CallSetKind::Register {
             return (self.token.is_none() && self.recipient.is_none() && self.amount.is_none())
                 .then_some(ReviewedAction::Register);

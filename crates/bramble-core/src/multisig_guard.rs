@@ -284,6 +284,11 @@ impl WalletCore {
                 {
                     let seen = lookups.result(&intent.prepared.transaction_hash);
                     let recovered = recover_stale(&stale, seen, Some(&nonce));
+                    if recovered.resolution == Resolution::Submitted {
+                        crate::privacy::callsets::account_intent::submit::observe(
+                            self, record, intent,
+                        )?;
+                    }
                     if apply(dir, record, &stale, recovered, now_ms) == Resolution::Submitted {
                         return Err(refused(ALREADY_SENT));
                     }

@@ -14,6 +14,7 @@ use crate::multisig_store::Record;
 use crate::wallet_accounts::{sign_for, signing_record};
 use crate::{contacts, coordination, felt, nostr, CoreError, NetworkId, WalletCore};
 
+pub(crate) mod account_intent;
 mod prepare;
 pub(crate) mod proof_record;
 mod store;
