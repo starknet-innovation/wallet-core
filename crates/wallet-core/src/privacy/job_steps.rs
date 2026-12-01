@@ -14,7 +14,7 @@ use super::job::{fail, ProofHost, ProofJob, ProofPurpose, ProofStep, Stage};
 use super::outgoing::{OutgoingChannels, OutgoingWalk, OUTGOING_PATH};
 use super::pool_actions::bound_sign_request;
 use super::proof::{ProofRefusal, ProofSigner};
-use super::prover::{judge_prove_reply, prove_body, ProveOutcome};
+use super::prover::{judge_job_reply, prove_body, ProveOutcome};
 use super::types::PrivacyFailure;
 use crate::{Felt, SecretFelt};
 
@@ -273,7 +273,14 @@ impl<E: Entropy> ProofJob<E> {
         body: &[u8],
     ) -> ProofStep {
         let pool = self.inputs.route.pool;
-        match judge_prove_reply(status, body, rpc_id, &pool, &self.inputs.limits) {
+        match judge_job_reply(
+            status,
+            body,
+            rpc_id,
+            &pool,
+            &self.inputs.limits,
+            self.inputs.proving_block,
+        ) {
             ProveOutcome::Proved(proof) => ProofStep::Finished { proof },
             ProveOutcome::Refused(refusal) => fail(refusal),
             ProveOutcome::Busy { throttled } => match self.inputs.retry.delay_ms(attempt) {

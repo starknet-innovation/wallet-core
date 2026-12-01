@@ -75,6 +75,7 @@ mod pool_actions;
 pub mod prepare;
 mod prepare_steps;
 pub mod proof;
+mod proof_facts;
 pub mod prover;
 pub mod readiness;
 pub mod shadow;

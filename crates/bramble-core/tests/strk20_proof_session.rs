@@ -112,13 +112,17 @@ fn registration_hands_the_proof_and_live_claim_to_the_journaled_send_plan() {
     assert_eq!(url, "https://wallet.nodes.starknet.org/api/strk20/prover");
     assert_eq!(deadline_ms, 1_030_000);
     let request: Value = serde_json::from_slice(&body).unwrap();
-    let response = json!({
+    let block = request["params"]["block_id"]["block_number"]
+        .as_u64()
+        .unwrap();
+    let mut response = json!({
         "jsonrpc": "2.0", "id": request["id"],
         "result": {
             "l2_to_l1_messages": [{ "from_address": pool, "payload": ["0x5ca1ab1e", "0x0"], "to_address": "0x0" }],
-            "proof": "cHJvb2Y=", "proof_facts": ["0x1"]
+            "proof": "cHJvb2Y="
         }
     });
+    crate::strk20_support::bind_scripted_reply(&mut response, block);
     let Strk20ProofStep::Review { plan } = session
         .advance(PrivacyReply::Http {
             id,
