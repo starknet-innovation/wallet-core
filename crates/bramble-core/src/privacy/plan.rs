@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use wallet_core::privacy::plan::{PrivacyHost, PrivacyReadPlan as Plan};
 use wallet_core::SecretFelt;
 
+use super::multisig_key::KeyBinding;
 use super::types::{PrivacyError, PrivacyReply, PrivacyStep};
 use crate::wallet::WalletCore;
 
@@ -20,12 +21,16 @@ use crate::wallet::WalletCore;
 #[derive(uniffi::Object)]
 pub struct PrivacyReadPlan {
     core: Weak<WalletCore>,
-    /// The vault record id; the viewing key is derived from this record only.
-    account_id: String,
+    account: Account,
     /// The session generation (`lock_epoch`) the plan was prepared in.
     generation: u64,
     plan: Mutex<Plan>,
     pub(crate) dapp_origin: Option<String>,
+}
+
+enum Account {
+    Software(String),
+    Multisig(KeyBinding),
 }
 
 impl PrivacyReadPlan {
@@ -37,7 +42,22 @@ impl PrivacyReadPlan {
     ) -> Arc<Self> {
         Arc::new(Self {
             core: Arc::downgrade(core),
-            account_id,
+            account: Account::Software(account_id),
+            generation,
+            plan: Mutex::new(plan),
+            dapp_origin: None,
+        })
+    }
+
+    pub(super) fn for_multisig(
+        core: &Arc<WalletCore>,
+        generation: u64,
+        plan: Plan,
+        binding: KeyBinding,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            core: Arc::downgrade(core),
+            account: Account::Multisig(binding),
             generation,
             plan: Mutex::new(plan),
             dapp_origin: None,
@@ -49,11 +69,30 @@ impl PrivacyReadPlan {
         reply: PrivacyReply,
     ) -> Result<wallet_core::privacy::types::PrivacyStep, PrivacyError> {
         let mut plan = self.lock_plan();
-        if self.core.upgrade().is_none() {
+        let Some(core) = self.core.upgrade() else {
             plan.close();
             return Err(PrivacyError::PlanClosed);
+        };
+        if let Account::Multisig(binding) = &self.account {
+            if core
+                .multisig_viewing_key(self.generation, binding)
+                .is_none()
+            {
+                plan.close();
+                return Err(PrivacyError::Locked);
+            }
         }
-        plan.advance(self, reply).map_err(PrivacyError::from)
+        let result = plan.advance(self, reply).map_err(PrivacyError::from)?;
+        if let Account::Multisig(binding) = &self.account {
+            if core
+                .multisig_viewing_key(self.generation, binding)
+                .is_none()
+            {
+                plan.close();
+                return Err(PrivacyError::Locked);
+            }
+        }
+        Ok(result)
     }
 
     fn lock_plan(&self) -> MutexGuard<'_, Plan> {
@@ -89,15 +128,21 @@ impl PrivacyReadPlan {
 /// dropped wallet is a moved session, and the plan fails `Locked`.
 impl PrivacyHost for PrivacyReadPlan {
     fn viewing_key(&self, chain_id: &str, pool_address: &str) -> Option<SecretFelt> {
-        self.core
-            .upgrade()?
-            .plan_viewing_key_bound(
-                self.generation,
-                &self.account_id,
-                chain_id,
-                pool_address,
-                self.dapp_origin.as_deref(),
-            )
-            .ok()
+        let core = self.core.upgrade()?;
+        match &self.account {
+            Account::Software(account_id) => core
+                .plan_viewing_key_bound(
+                    self.generation,
+                    account_id,
+                    chain_id,
+                    pool_address,
+                    self.dapp_origin.as_deref(),
+                )
+                .ok(),
+            Account::Multisig(binding) if binding.matches_route(chain_id, pool_address) => {
+                core.multisig_viewing_key(self.generation, binding)
+            }
+            Account::Multisig(_) => None,
+        }
     }
 }

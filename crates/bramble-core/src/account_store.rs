@@ -29,7 +29,7 @@ use crate::ledger::LedgerScheme;
 use crate::networks::NetworkId;
 use crate::vault_provenance::{Origin, Provenance};
 use crate::vault_v13::NEW_VAULT_SCHEMA;
-use crate::vault_wire::{Kept, OriginGrant};
+use crate::vault_wire::Kept;
 use crate::{felt, kms, CoreError};
 
 /// Records mobile operates across networks (mobile policy; bounds unlock work, since each is
@@ -162,19 +162,8 @@ pub(crate) struct VaultPayload {
     pub explorer_fallback_off: BTreeSet<String>,
 }
 
-/// The non-secret state a mutation may change, captured so a failed write can be rolled back.
-pub(crate) struct PublicState {
-    accounts: Vec<StoredAccount>,
-    account_provenance: Option<Provenance>,
-    active_account_id: Option<String>,
-    backup_pending: bool,
-    groups: Vec<StoredGroup>,
-    hidden_account_ids: Vec<String>,
-    labels: BTreeMap<String, String>,
-    origin_grants: Vec<OriginGrant>,
-    shadow_account_scopes: Vec<crate::vault_wire::ShadowScope>,
-    rpc_overrides: BTreeMap<String, String>,
-}
+mod snapshot;
+pub(crate) use snapshot::PayloadSnapshot;
 
 impl VaultPayload {
     /// A new vault: OZ index 0 on `network` for a created wallet, or nothing yet (discovery
@@ -341,57 +330,6 @@ impl VaultPayload {
     /// Every account record the vault holds, operated or kept.
     pub(crate) fn record_count(&self) -> usize {
         self.accounts.len() + self.kept.accounts.len()
-    }
-
-    pub(crate) fn snapshot(&self) -> PublicState {
-        PublicState {
-            accounts: self.accounts.clone(),
-            account_provenance: self.account_provenance.clone(),
-            active_account_id: self.active_account_id.clone(),
-            backup_pending: self.backup_pending,
-            groups: self.groups.clone(),
-            hidden_account_ids: self.hidden_account_ids.clone(),
-            labels: self.labels.clone(),
-            origin_grants: self.kept.origin_grants.clone(),
-            shadow_account_scopes: self.kept.shadow_account_scopes.clone(),
-            rpc_overrides: self.rpc_overrides.clone(),
-        }
-    }
-
-    /// Whether the sealed part (accounts, active account, the sites granted access) moved since
-    /// `before`. An origin is only ever recorded beside a new account.
-    pub(crate) fn vault_changed(&self, before: &PublicState) -> bool {
-        self.accounts != before.accounts
-            || self.active_account_id != before.active_account_id
-            || self.kept.origin_grants != before.origin_grants
-            || self.kept.shadow_account_scopes != before.shadow_account_scopes
-    }
-
-    /// Whether the preferences (labels, groups, hidden accounts, RPC overrides, backup flag) moved
-    /// since `before`.
-    pub(crate) fn preferences_changed(&self, before: &PublicState) -> bool {
-        self.labels != before.labels
-            || self.groups != before.groups
-            || self.hidden_account_ids != before.hidden_account_ids
-            || self.rpc_overrides != before.rpc_overrides
-            || self.backup_pending != before.backup_pending
-    }
-
-    pub(crate) fn restore(&mut self, state: PublicState) {
-        self.accounts = state.accounts;
-        self.account_provenance = state.account_provenance;
-        self.active_account_id = state.active_account_id;
-        self.backup_pending = state.backup_pending;
-        self.groups = state.groups;
-        self.hidden_account_ids = state.hidden_account_ids;
-        self.labels = state.labels;
-        // A key sealed for a record the rollback removed goes with it.
-        let accounts = &self.accounts;
-        self.held_keys
-            .retain(|id, _| accounts.iter().any(|record| &record.id == id));
-        self.kept.origin_grants = state.origin_grants;
-        self.kept.shadow_account_scopes = state.shadow_account_scopes;
-        self.rpc_overrides = state.rpc_overrides;
     }
 }
 

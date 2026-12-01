@@ -142,7 +142,7 @@ pub(crate) struct ShadowScope {
 }
 
 /// `MultisigStrk20ViewingKeyRef` (`vault/src/accounts/multisig-strk20-key.ts`).
-#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct MultisigKey {
     pub(crate) chain_id: String,
@@ -153,7 +153,7 @@ pub(crate) struct MultisigKey {
 }
 
 /// `MultisigStrk20KeyConflict`.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct MultisigConflict {
     pub(crate) chain_id: String,

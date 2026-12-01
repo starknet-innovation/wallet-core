@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use zeroize::Zeroizing;
 
 use crate::account_catalog::AccountFamily;
-use crate::account_store::{self, PublicState, VaultPayload};
+use crate::account_store::{self, PayloadSnapshot, VaultPayload};
 use crate::clock::{ClockReading, HostClock};
 use crate::container::{self, Dek, Randomness, StoredVault, VaultFile};
 use crate::files::{storage, Directory};
@@ -219,7 +219,7 @@ impl WalletCore {
     pub(crate) fn persist_payload(
         &self,
         session: &mut Session,
-        before: &PublicState,
+        before: &PayloadSnapshot,
     ) -> Result<(), CoreError> {
         account_store::check_consistent(&session.payload)?;
         if session.payload.preferences_changed(before) {

@@ -13,6 +13,7 @@
 
 pub(crate) mod config;
 pub(crate) mod maturity;
+pub(crate) mod multisig_key;
 pub(crate) mod plan;
 pub(crate) mod private_invoke;
 mod proof_host;
