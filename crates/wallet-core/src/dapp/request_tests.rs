@@ -33,6 +33,7 @@ pub(crate) const POLICY: RequestPolicy = RequestPolicy {
     },
     reserved_network_names: &["Starknet Mainnet", "Starknet Sepolia", "Local Devnet"],
     max_chain_urls: 4,
+    max_strk20_tokens: 64,
 };
 
 fn read(method: &str, params: Option<&str>) -> Result<Request, WalletRpcError> {
@@ -157,6 +158,33 @@ fn api_version_only_methods() {
         assert!(invalid(method, Some(r#"{"other":1}"#)));
         assert!(invalid(method, Some(r#"{"api_version":"not-a-version"}"#)));
     }
+}
+
+#[test]
+fn strk20_balance_params_check_the_token_list_and_optional_fields() {
+    let method = "wallet_strk20Balances";
+    assert_eq!(
+        read(
+            method,
+            Some(r#"{"tokens":["0x000a"],"valid_until":25,"api_version":"0.10.5"}"#)
+        ),
+        Ok(Request::Strk20Balances {
+            tokens: vec!["0x000a".into()]
+        })
+    );
+    for params in [
+        "{}",
+        r#"{"tokens":[5]}"#,
+        r#"{"tokens":["0x0"]}"#,
+        r#"{"tokens":[],"valid_until":0.25}"#,
+        r#"{"tokens":[],"valid_until":"25"}"#,
+        r#"{"tokens":[],"api_version":null}"#,
+        r#"{"tokens":[],"origin":"https://example.com"}"#,
+    ] {
+        assert!(invalid(method, Some(params)), "{params}");
+    }
+    let too_many = format!(r#"{{"tokens":[{}]}}"#, [r#""0x1""#; 65].join(","));
+    assert!(invalid(method, Some(&too_many)));
 }
 
 // `provider-add-chain-declare-bridge.test.ts`'s well-formed and malformed versions.
@@ -285,7 +313,6 @@ fn params_are_held_to_the_method_budget() {
 #[test]
 fn methods_not_read_yet_are_refused_as_unknown() {
     for name in [
-        "wallet_strk20Balances",
         "wallet_strk20InvokeTransaction",
         "wallet_strk20PrepareInvoke",
         "wallet_strk20ShadowAccountCommitment",

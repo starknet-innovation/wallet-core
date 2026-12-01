@@ -64,6 +64,12 @@ impl DappSession {
             }
             !flight.waiters.is_empty()
         });
+        state.strk20.retain(|_, flight| {
+            flight
+                .waiters
+                .retain(|waiter| !request_ids.contains(&waiter.request_id));
+            !flight.waiters.is_empty()
+        });
         let mut emptied = Vec::new();
         for (id, waiters) in state.waiters.iter_mut() {
             waiters.retain(|waiter| !request_ids.contains(&waiter.request_id));

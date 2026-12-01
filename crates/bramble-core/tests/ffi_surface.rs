@@ -471,7 +471,7 @@ fn the_dapp_session_signs_only_an_approved_card() {
          withdraw approve_invoke settle_invoke new request approve_connect \
          answer_sign_device sign_device_transport_failure retry_sign_device cancel_sign_device \
          approve_sign_typed_data answer_sign_read refresh_phishing_feed \
-         answer_phishing_feed is_blocked_site approve_watch_asset approve_watch_nft \
+         answer_phishing_feed is_blocked_site approve_strk20 advance_strk20 cancel_strk20 approve_watch_asset approve_watch_nft \
          answer_watch_nft_read"
     );
     let signing = [

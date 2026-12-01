@@ -345,6 +345,7 @@ impl Strk20SpendSession {
             core: &self.core,
             acting: &self.acting,
             maturity: &self.maturity,
+            dapp_origin: None,
             keys: [
                 Some((self.acting.account.address, self.spend.sender_key)),
                 frozen

@@ -3,42 +3,37 @@
 //! step order is the extension's recorded wire order; `mobile/docs/transactions.md` §3.
 //!
 //! The wrapper holds what ties a plan to this wallet: the vault record it signs for, the session
-//! generation it was prepared in, and the plan's `PlanHost` (`impl PlanHost for TransferPlan`
-//! below), which maps the core's session check, signing, pending records, observations and
-//! explorer links onto `WalletCore`, the activity store and the explorer catalog.
+//! generation it was prepared in. Its `PlanHost` (`plan_host.rs`) connects session checks,
+//! signing, activity observation and explorer links to Bramble.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use wallet_core::activity::detail::submitted_price;
-use wallet_core::allowances::calls::record_changes;
 use wallet_core::allowances::retention::Ranking;
 use wallet_core::gasless::CheckedQuote;
 use wallet_core::history::activity::{RelayExecution, UserFee};
 use wallet_core::history::activity_rules::{price_json, relay_json, user_fee_json};
-use wallet_core::send::fees::TransactionFee;
-use wallet_core::send::judge::{Observation, TxStatus};
-use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal};
+use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, Plan, PlanHost};
 use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
-use wallet_core::{Felt, StarkSignature};
+use wallet_core::Felt;
 
 use super::types::{
     ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
     StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
-use crate::allowances::with_allowance_log;
 use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::history::activity::TransferDirection;
 use wallet_core::history::activity_rules::direction_text;
 
 use crate::activity::with_log;
+use crate::felt;
 use crate::networks::NetworkId;
 use crate::portfolio::model::DisplayCurrency;
 use crate::portfolio::prices::{PriceBook, PricePlan};
 use crate::privacy::maturity::{self, MaturityAccess};
 use crate::wallet::WalletCore;
-use crate::{felt, CoreError};
 
 /// Bramble's send numbers, until 2.7 moves them to `bramble-core`: the same values as its
 /// `FEE_MARGIN_PERCENT`, `REVIEWED_FEE_HEADROOM` and `CONFIRMATION_DELAYS_MS`, each checked
@@ -77,6 +72,7 @@ pub struct TransferPlan {
     /// What a batch's allowance changes are evicted by (`allowances::ranking`).
     ranking: Ranking,
     maturity: Option<MaturityAccess>,
+    pub(crate) dapp_origin: Option<String>,
 }
 
 impl TransferPlan {
@@ -118,6 +114,7 @@ impl TransferPlan {
             prices: Mutex::new(None),
             ranking,
             maturity,
+            dapp_origin: None,
         })
     }
 
@@ -357,75 +354,8 @@ fn row(kind: PendingKind) -> (ActivityKind, Text, Text, Text, Text, bool) {
 
 type Text = Option<String>;
 
-/// The wallet behind the plan. Every call re-reads the wallet through the weak reference; a
-/// dropped wallet is a moved session.
-impl PlanHost for TransferPlan {
-    fn maturity(&self) -> Option<wallet_core::send::maturity::MaturityHost<'_>> {
-        self.maturity.as_ref().map(MaturityAccess::host)
-    }
-
-    fn session_current(&self) -> bool {
-        self.core
-            .upgrade()
-            .is_some_and(|core| core.session_generation() == Some(self.generation))
-    }
-
-    /// `plan_sign` checks the generation under the session mutex on every call, so a lock after
-    /// Confirm refuses the deployment, the invoke after a deployment wait, and Braavos's review
-    /// estimate alike, not only Confirm.
-    fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal> {
-        let core = self.core.upgrade().ok_or(SignRefusal::Locked)?;
-        core.plan_sign(self.generation, &self.account_id, hash, renew)
-            .map_err(|error| match error {
-                CoreError::Locked | CoreError::NoWallet => SignRefusal::Locked,
-                _ => SignRefusal::Failed,
-            })
-    }
-
-    /// Best effort, as the extension's `recordSubmittedActivity`: a storage failure never blocks
-    /// or rewrites a send.
-    fn record_pending(&self, record: PendingRecord) {
-        let Some(core) = self.core.upgrade() else {
-            return;
-        };
-        // A batch's grants first, as the extension's `recordRevoke` files them: the log is what
-        // keeps a residual grant listed and revokable, so it never waits on the row's write.
-        if let PendingKind::Invoke { allowances, .. } = &record.kind {
-            if !allowances.is_empty() {
-                let hash = felt::canonical(&record.hash);
-                with_allowance_log(&core.data_dir, |log| {
-                    record_changes(log, allowances, &hash, &self.ranking)
-                });
-            }
-        }
-        self.record_row(&core, record, None, None);
-    }
-
-    fn wants_fee(&self, hash: &Felt) -> bool {
-        self.core.upgrade().is_some_and(|core| {
-            with_log(&core.data_dir, |log| log.wants_fee(&self.account_id, hash))
-        })
-    }
-
-    fn record_fee(&self, hash: &Felt, fee: &TransactionFee) {
-        if let Some(core) = self.core.upgrade() {
-            with_log(&core.data_dir, |log| {
-                log.record_fee(&self.account_id, hash, fee)
-            });
-        }
-    }
-
-    fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus> {
-        let core = self.core.upgrade()?;
-        with_log(&core.data_dir, |log| {
-            log.observe(&self.account_id, hash, observation)
-        })
-    }
-
-    fn explorer_url(&self, hash: &str) -> Option<String> {
-        crate::history::explorer::explorer_transaction_url(self.network, hash.into())
-    }
-}
+#[path = "plan_host.rs"]
+mod plan_host;
 
 #[cfg(test)]
 mod tests {

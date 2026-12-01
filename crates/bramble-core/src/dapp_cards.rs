@@ -73,6 +73,18 @@ pub enum DappCard {
         call_summaries: Vec<String>,
         flags: Vec<RiskFlag>,
     },
+    Strk20Register {
+        account_id: String,
+        address: String,
+        network: NetworkId,
+    },
+    Strk20Balances {
+        account_id: String,
+        address: String,
+        network: NetworkId,
+        /// Empty means every nonzero private balance.
+        tokens: Vec<String>,
+    },
     /// Watch a collectible. `standard` is the site's claim, and ownership is read on approval.
     WatchNft {
         contract: String,
@@ -100,6 +112,7 @@ impl DappSession {
                         Card::Sign(sign) => sign.card(),
                         Card::SwitchChain(network) => DappCard::SwitchChain { network: *network },
                         Card::Invoke(card) => card.card(),
+                        Card::Strk20(card) => card.card(),
                         Card::WatchNft(card) => card.review()?,
                         Card::WatchAsset(card) => DappCard::WatchAsset {
                             token: card.token.clone(),

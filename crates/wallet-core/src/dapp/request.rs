@@ -115,6 +115,8 @@ pub struct RequestPolicy {
     pub reserved_network_names: &'static [&'static str],
     /// The most URLs in each of `wallet_addStarknetChain`'s lists (`MAX_CHAIN_URLS`).
     pub max_chain_urls: usize,
+    /// The largest token list the wallet accepts for one STRK20 disclosure.
+    pub max_strk20_tokens: usize,
 }
 
 impl RequestPolicy {
@@ -172,6 +174,9 @@ pub enum Request {
     AddChain(ChainRequest),
     /// `wallet_watchAsset`'s asset.
     WatchAsset(WatchAsset),
+    Strk20Balances {
+        tokens: Vec<String>,
+    },
 }
 
 /// Reads a page's request: `method` as named, `params` as the JSON text of its params, or `None`
@@ -225,11 +230,44 @@ pub fn read_request(
         Method::WatchAsset => watch_asset(params)
             .map(Request::WatchAsset)
             .ok_or_else(invalid),
-        Method::Strk20Balances
-        | Method::Strk20InvokeTransaction
+        Method::Strk20Balances => strk20_balance_tokens(params, policy.max_strk20_tokens)
+            .map(|tokens| Request::Strk20Balances { tokens })
+            .ok_or_else(invalid),
+        Method::Strk20InvokeTransaction
         | Method::Strk20PrepareInvoke
         | Method::Strk20ShadowAccountCommitment => Err(WalletRpcError::unknown_error()),
     }
+}
+
+fn strk20_balance_tokens(params: Option<&JsValue>, max_tokens: usize) -> Option<Vec<String>> {
+    let params = params?;
+    if !params
+        .as_object()?
+        .iter()
+        .all(|(key, _)| matches!(key.as_str(), "tokens" | "api_version" | "valid_until"))
+        || !optional_api_version(params.get("api_version"))
+    {
+        return None;
+    }
+    if params.get("valid_until").is_some_and(|value| {
+        !value.as_f64().is_some_and(|seconds| {
+            (0.0..=9_007_199_254_740_991.0).contains(&seconds) && seconds.fract() == 0.0
+        })
+    }) {
+        return None;
+    }
+    let tokens = params.get("tokens")?.as_array()?;
+    if tokens.len() > max_tokens {
+        return None;
+    }
+    tokens
+        .iter()
+        .map(|token| {
+            let token = token.as_str()?;
+            crate::felt::parse_non_zero(token)?;
+            (token.len() <= 66).then(|| token.to_owned())
+        })
+        .collect()
 }
 
 /// `API_VERSION_PATTERN`: `X.Y` or `X.Y.Z`, ASCII digits, no pre-release suffix. Shape only;

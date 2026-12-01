@@ -64,7 +64,12 @@ pub fn core() -> (tempfile::TempDir, Arc<WalletCore>) {
 /// An unlocked wallet on the parity phrase with OpenZeppelin account 0 restored on Mainnet
 /// (active) and projected onto Sepolia.
 pub fn wallet() -> (tempfile::TempDir, Arc<WalletCore>) {
-    let (dir, core) = core();
+    wallet_with_clock(Arc::new(StillClock))
+}
+
+pub fn wallet_with_clock(clock: Arc<dyn HostClock>) -> (tempfile::TempDir, Arc<WalletCore>) {
+    let dir = tempfile::tempdir().unwrap();
+    let core = WalletCore::new(dir.path().to_string_lossy().into(), clock).unwrap();
     core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
     core.restore_recovered_accounts(
         NetworkId::Mainnet,

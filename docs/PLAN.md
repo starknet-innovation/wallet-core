@@ -1260,6 +1260,12 @@ Features, smallest and least dependent first:
     and an unchanged fixture over a changed SDK is still a review item. One known trap: the
     SDK's randomness depends on `@noble/curves` 1.7.0 reading 48 bytes little-endian in
     `mapHashToField` (`privacy::entropy`), so a noble bump can change every compiled random.
+  - *Dapp registration and balance disclosure.* `DappSession` queues `mc_strk20Register` and
+    `wallet_strk20Balances` under the site's current grant and unlock generation. A balance read
+    begins after consent and returns only the approved token scope. Registration holds the
+    original waiter through proof preparation and a second transaction fee review. See
+    [the dapp host contract](dapp-host.md). The remaining STRK20 provider methods follow the
+    shadow account and private invoke work.
 - **P16 Dapp connect, approvals and anti-phishing.** The core takes request validation, grants
   (the vault's `originGrants`, P7), typed-data and invoke review (P9), add-chain and watch-asset,
   and the blocklist and phishing feed: `background/provider/` (2,453), `background/approvals/`

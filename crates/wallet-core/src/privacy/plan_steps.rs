@@ -16,7 +16,8 @@ use super::judge::{self, FeeAnswer};
 use super::notes::cursor_complete;
 use super::plan::{PrivacyHost, PrivacyReadPlan, Read, Stage, MAX_DISCOVERY_PAGES};
 use super::types::{
-    PrivacyFailure, PrivacyPurpose, PrivacyRegistration, PrivacyState, PrivacyStep, PrivateBalance,
+    DisclosedBalance, PrivacyFailure, PrivacyPurpose, PrivacyRegistration, PrivacyState,
+    PrivacyStep, PrivateBalance,
 };
 use crate::catalog::TokenInfo;
 use crate::send::judge::{answer, chain, ChainAnswer};
@@ -45,7 +46,7 @@ pub fn requested_token_keys(tokens: &[TokenInfo], limits: &Limits) -> Option<BTr
 
 /// The numeric key a token's totals are read under: its canonical address as a JavaScript
 /// `BigInt`.
-fn token_key(address: &Felt) -> Option<U256> {
+pub(super) fn token_key(address: &Felt) -> Option<U256> {
     super::json::js_bigint(&super::json::Ordered::Str(felt::canonical(address)))
 }
 
@@ -139,6 +140,9 @@ impl PrivacyReadPlan {
                     self.registered = true;
                     self.begin(host, Read::Discovery, now_ms)
                 }
+                Some(false) if self.disclosure.is_some() => {
+                    self.fail(PrivacyFailure::NotConfigured)
+                }
                 Some(false) => self.begin(host, Read::PoolFee, now_ms),
                 None => self.fail(PrivacyFailure::InvalidResponse),
             },
@@ -167,12 +171,13 @@ impl PrivacyReadPlan {
         let Some(requested) = self.requested.as_ref() else {
             return self.fail(PrivacyFailure::NotConfigured);
         };
-        if self
-            .discovery
-            .totals
-            .fold_page(&reply, &self.limits, requested)
-            .is_none()
-        {
+        let totals = &mut self.discovery.totals;
+        let folded = if self.disclosure.as_ref().is_some_and(Vec::is_empty) {
+            totals.fold_selected(&reply, &self.limits, None)
+        } else {
+            totals.fold_page(&reply, &self.limits, requested)
+        };
+        if folded.is_none() {
             return self.fail(PrivacyFailure::InvalidResponse);
         }
         let Some(cursor) = reply.get("cursor").cloned() else {
@@ -184,6 +189,9 @@ impl PrivacyReadPlan {
         self.discovery.pages += 1;
         self.discovery.block = Some(block);
         if complete {
+            if self.disclosure.is_some() {
+                return self.finish_disclosure();
+            }
             return self.begin(host, Read::PoolFee, now_ms);
         }
         if self.discovery.pages >= MAX_DISCOVERY_PAGES {
@@ -247,6 +255,38 @@ impl PrivacyReadPlan {
             });
         }
         Some(balances)
+    }
+
+    fn finish_disclosure(&mut self) -> PrivacyStep {
+        let Some(requested) = &self.disclosure else {
+            return self.fail(PrivacyFailure::NotConfigured);
+        };
+        let balances = if requested.is_empty() {
+            self.discovery
+                .totals
+                .tokens()
+                .map(|key| DisclosedBalance {
+                    token: key.to_hex(),
+                    balance: self.discovery.totals.total(&key).to_hex(),
+                })
+                .collect()
+        } else {
+            let balances = requested
+                .iter()
+                .map(|token| {
+                    let key = token_key(&felt::parse_non_zero(token)?)?;
+                    Some(DisclosedBalance {
+                        token: token.clone(),
+                        balance: self.discovery.totals.total(&key).to_hex(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>();
+            let Some(balances) = balances else {
+                return self.fail(PrivacyFailure::NotConfigured);
+            };
+            balances
+        };
+        PrivacyStep::Disclosed { balances }
     }
 
     fn finish(&mut self, fee: u128) -> PrivacyStep {

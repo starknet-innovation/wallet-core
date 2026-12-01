@@ -79,6 +79,7 @@ pub struct Strk20ProofSession {
     acting: PlanAccount,
     route: Route,
     maturity: MaturityAccess,
+    pub(crate) dapp_origin: Option<String>,
     shield: Option<Arc<Shield>>,
     state: Mutex<State>,
 }
@@ -169,6 +170,7 @@ impl Strk20ProofSession {
             acting,
             route,
             maturity,
+            dapp_origin: None,
             shield: shield.map(Arc::new),
             state: Mutex::new(State {
                 preparation,
@@ -195,6 +197,7 @@ impl Strk20ProofSession {
             core: &self.core,
             acting: &self.acting,
             maturity: &self.maturity,
+            dapp_origin: self.dapp_origin.as_deref(),
             keys: [own, recipient],
         }
     }

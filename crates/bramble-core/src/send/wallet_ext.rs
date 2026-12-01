@@ -251,8 +251,21 @@ impl WalletCore {
         hash: &Felt,
         renew: bool,
     ) -> Result<kms::Signature, CoreError> {
+        self.plan_sign_bound(generation, account_id, hash, renew, None)
+    }
+
+    pub(crate) fn plan_sign_bound(
+        &self,
+        generation: u64,
+        account_id: &str,
+        hash: &Felt,
+        renew: bool,
+        origin: Option<&str>,
+    ) -> Result<kms::Signature, CoreError> {
         self.with_session(renew, |session| {
-            if self.lock_epoch.load(Ordering::SeqCst) != generation {
+            if self.lock_epoch.load(Ordering::SeqCst) != generation
+                || !crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin)
+            {
                 return Err(CoreError::Locked);
             }
             let payload = &session.payload;
