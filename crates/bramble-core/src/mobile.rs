@@ -208,8 +208,9 @@ pub use send::revoke::{AllowanceRevoke, RevokeError};
 pub use send::swap::{SwapError, SwapQuoteView, SwapReview, TokenSwap};
 pub use send::types::{
     ActivityKind, CallKind, DeploymentState, FeeAffordability, FeeAmount, FeeUnit, ReviewFlag,
-    ReviewedCall, RiskFlag, RiskFlagCode, RpcPurpose, SendAmountError, SendError, SendFailure,
-    SendFailureCode, SendStep, StepReply, TransferRequest, TransferReview, TxStatus,
+    ReviewedCall, RiskFlag, RiskFlagCode, RpcPurpose, SendAmountError, SendCancelOutcome,
+    SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferRequest, TransferReview,
+    TxStatus,
 };
 pub use send::{
     activity_needs_observation, activity_observation_period_for, activity_observation_period_ms,

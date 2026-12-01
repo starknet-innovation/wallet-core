@@ -145,7 +145,7 @@ pub struct Plan {
     pub(crate) signatures: u32,
     review: Option<TransferReview>,
     /// The device a Ledger account signs on; `None` signs through `PlanHost::sign`.
-    pub(super) device: Option<super::plan_device::DeviceKey>,
+    pub(super) device: Option<(super::plan_device::DeviceKey, u32)>,
     /// A scope claim taken before the plan was built (`with_scope_claim`), used at `Confirm`.
     pub(super) handed_claim: Option<super::maturity::LiveClaim>,
 }
@@ -257,6 +257,22 @@ impl Plan {
     pub fn close(&mut self) {
         self.stage = Stage::Closed;
         self.release_scope();
+    }
+
+    /// Stops the plan and reports whether it had already handed out a write.
+    pub fn cancel(&mut self) -> super::types::SendCancelOutcome {
+        use super::types::SendCancelOutcome;
+        let outcome = match self.stage {
+            Stage::Closed => SendCancelOutcome::Inactive,
+            Stage::Finished(status) if status != TxStatus::Pending => SendCancelOutcome::Inactive,
+            _ => self
+                .interrupted_failure()
+                .map_or(SendCancelOutcome::Cancelled, |failure| {
+                    SendCancelOutcome::Interrupted { failure }
+                }),
+        };
+        self.close();
+        outcome
     }
 
     fn step(&mut self, host: &dyn PlanHost, reply: StepReply) -> Result<SendStep, SendError> {

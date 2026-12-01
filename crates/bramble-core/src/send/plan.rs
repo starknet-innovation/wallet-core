@@ -23,8 +23,8 @@ use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::{Felt, StarkSignature};
 
 use super::types::{
-    ActivityKind, ReviewedCall, RiskFlag, SendError, SendFailure, SendStep, StepReply,
-    TransferReview,
+    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
+    StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
 use crate::allowances::with_allowance_log;
@@ -102,7 +102,7 @@ impl TransferPlan {
         // A Ledger account signs on its device, never through `sign_for_plan`, whoever built the
         // plan (a multisig deployment's deployer too).
         let plan = match acting.device {
-            Some(device) => plan.with_device(device),
+            Some((device, index)) => plan.with_device(device, index),
             None => plan,
         };
         let maturity = plan
@@ -121,7 +121,7 @@ impl TransferPlan {
         })
     }
 
-    fn lock_plan(&self) -> MutexGuard<'_, Plan> {
+    pub(super) fn lock_plan(&self) -> MutexGuard<'_, Plan> {
         // A poisoned lock means a panic mid-step: close the plan rather than continue.
         self.plan.lock().unwrap_or_else(|poisoned| {
             let mut guard = poisoned.into_inner();
@@ -146,8 +146,8 @@ impl TransferPlan {
     }
 
     /// Whether the relay signature is the device's, still to come (`Plan::relaying`).
-    pub(crate) fn relaying(&self) -> bool {
-        self.lock_plan().relaying()
+    pub(crate) fn relay_device_pending(&self) -> bool {
+        self.lock_plan().relay_device_pending()
     }
 
     /// Starts the device's signature over a checked outside execution (`Plan::sign_relay`).
@@ -174,6 +174,11 @@ impl TransferPlan {
     #[doc(hidden)]
     pub fn signatures_made(&self) -> u32 {
         self.lock_plan().signatures_made()
+    }
+
+    /// Closes the plan for internal cleanup.
+    pub fn close(&self) {
+        self.lock_plan().close();
     }
 }
 
@@ -212,15 +217,9 @@ impl TransferPlan {
         self.lock_plan().interrupted_failure()
     }
 
-    /// Stops the plan: no further step, and so no further signing point, can be reached.
-    /// Idempotent. It never erases the pending activity record of a write the plan already
-    /// handed out; that record is settled by status reconciliation.
-    ///
-    /// Exported as `cancel`: Kotlin's generated `AutoCloseable.close()` (which frees the handle)
-    /// would otherwise clash with it.
-    #[uniffi::method(name = "cancel")]
-    pub fn close(&self) {
-        self.lock_plan().close();
+    /// Stops the plan and reports any write already handed out for reconciliation.
+    pub fn cancel(&self) -> SendCancelOutcome {
+        self.lock_plan().cancel()
     }
 
     /// Prices the send's activity record as it is written, as the extension's

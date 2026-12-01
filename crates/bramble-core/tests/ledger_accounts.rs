@@ -12,7 +12,8 @@ use std::sync::Arc;
 use bramble_core::ledger::ledger_account_path;
 use bramble_core::testing::{open_vault, seal_container_vault};
 use bramble_core::{
-    CoreError, NetworkId, PrivacyError, SendStep, StepReply, UnusableReason, WalletCore,
+    CoreError, NetworkId, PrivacyError, SendCancelOutcome, SendError, SendStep, StepReply,
+    UnusableReason, WalletCore,
 };
 use send_support::{empty_core, reviewed, run_until, sepolia, ACCOUNT_1, PASSWORD};
 use serde_json::{json, Value};
@@ -100,10 +101,22 @@ fn a_send_from_a_ledger_record_asks_its_device() {
     let step = run_until(&plan, &core, &mut node, step, send_support::never);
     // The Starknet app's version, then the key at the record's own path: Bramble's scheme at
     // index 0, so the device asked is the one that owns the address.
-    let SendStep::Device { apdu } = step else {
+    let SendStep::Device {
+        apdu,
+        signing_hash,
+        account_address,
+        ledger_index,
+    } = step
+    else {
         panic!("expected the device's first APDU, got {step:?}");
     };
     assert_eq!(apdu, app_version_request());
+    assert_eq!(signing_hash.len(), 66);
+    assert_eq!(
+        account_address,
+        starknet_wallet_core::js::felt::address_text(send_support::ACCOUNT_0)
+    );
+    assert_eq!(ledger_index, 0);
     let step = plan
         .advance(StepReply::Device {
             reply: vec![2, 4, 0, 0x90, 0x00],
@@ -113,8 +126,17 @@ fn a_send_from_a_ledger_record_asks_its_device() {
     assert_eq!(
         step,
         SendStep::Device {
-            apdu: public_key_request(&path)
+            apdu: public_key_request(&path),
+            signing_hash,
+            account_address,
+            ledger_index,
         }
+    );
+    assert_eq!(plan.cancel(), SendCancelOutcome::Cancelled);
+    assert_eq!(plan.cancel(), SendCancelOutcome::Inactive);
+    assert_eq!(
+        plan.advance(StepReply::RetryDevice),
+        Err(SendError::PlanClosed)
     );
     // Nothing was written or recorded before the device signs.
     let id = format!("SN_SEPOLIA:{}", send_support::ACCOUNT_0);

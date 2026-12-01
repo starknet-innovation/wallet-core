@@ -4,12 +4,12 @@
 
 use crate::send_support;
 
-use bramble_core::{SendError, SendFailureCode, SendStep, StepReply, TxStatus};
+use bramble_core::{SendCancelOutcome, SendError, SendFailureCode, SendStep, StepReply, TxStatus};
 use send_support::*;
 use serde_json::json;
 
 #[test]
-fn close_between_invoke_write_and_reply_keeps_the_pending_record() {
+fn cancel_between_invoke_write_and_reply_reports_and_keeps_the_pending_record() {
     let (_dir, core) = wallet();
     let mut node = sepolia(true);
     let plan = reviewed(&core, &mut node, ACCOUNT_1);
@@ -18,7 +18,10 @@ fn close_between_invoke_write_and_reply_keeps_the_pending_record() {
     let (id, method, params, _) = rpc_parts(&write);
     assert_eq!(method, "starknet_addInvokeTransaction");
     let hash = latest_hash(&core);
-    plan.close(); // the app is backgrounded or locked while the write is in flight
+    let SendCancelOutcome::Interrupted { failure } = plan.cancel() else {
+        panic!("the write was already handed out");
+    };
+    assert_eq!(plan.interrupted_failure(), Some(failure));
     let reply = node.reply(&method, &params, Some(&hash));
     assert_eq!(
         plan.advance(rpc_reply(id, &reply)),

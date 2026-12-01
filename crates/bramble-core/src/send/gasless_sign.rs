@@ -21,7 +21,7 @@ use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
 use super::gasless::{GaslessFee, GaslessFeeError, GaslessSubmitStep, Stage};
-use super::types::{SendStep, StepReply};
+use super::types::{SendCancelOutcome, SendStep, StepReply};
 use crate::activity::with_log;
 use crate::felt;
 use crate::wallet::WalletCore;
@@ -140,9 +140,17 @@ impl GaslessFee {
     ) -> Result<Result<Vec<Felt>, GaslessSubmitStep>, GaslessFeeError> {
         match step.map_err(|_| GaslessFeeError::NotFound)? {
             RelayStep::Signed(signature) => Ok(Ok(signature)),
-            RelayStep::Step(SendStep::Device { apdu }) => {
-                Ok(Err(GaslessSubmitStep::Device { apdu }))
-            }
+            RelayStep::Step(SendStep::Device {
+                apdu,
+                signing_hash,
+                account_address,
+                ledger_index,
+            }) => Ok(Err(GaslessSubmitStep::Device {
+                apdu,
+                signing_hash,
+                account_address,
+                ledger_index,
+            })),
             RelayStep::Step(SendStep::DeviceRetry { reason }) => {
                 Ok(Err(GaslessSubmitStep::DeviceRetry { reason }))
             }
@@ -161,6 +169,21 @@ impl GaslessFee {
 
 #[uniffi::export]
 impl GaslessFee {
+    /// Cancels a Ledger submission before its signature is accepted. Once accepted, the
+    /// submission stays available to settle the relay's answer.
+    pub fn cancel(&self) -> SendCancelOutcome {
+        let mut stage = self.stage();
+        if !matches!(*stage, Stage::Submitting(..)) {
+            return SendCancelOutcome::Inactive;
+        }
+        let mut plan = self.plan.lock_plan();
+        if !plan.relaying() {
+            return SendCancelOutcome::Inactive;
+        }
+        *stage = Stage::Spent;
+        plan.cancel()
+    }
+
     /// A Ledger account's device answer to the last `Device` step (`StepReply::Device` or
     /// `DeviceFailure`), or `RetryDevice` after `DeviceRetry`, at `now_ms` (the host's wall
     /// clock). Once the device's signature verified on the account's key, the execute to post.
@@ -170,15 +193,16 @@ impl GaslessFee {
         reply: StepReply,
         now_ms: u64,
     ) -> Result<GaslessSubmitStep, GaslessFeeError> {
-        // Only while the device's signature is outstanding: a stray reply leaves the rest be.
-        if !self.plan.relaying() {
-            return Err(GaslessFeeError::NotFound);
-        }
         let step = {
             let mut stage = self.stage();
             let Stage::Submitting(round, chosen) = &mut *stage else {
                 return Err(GaslessFeeError::NotFound);
             };
+            // Check under the submission lock so a duplicate final reply cannot close a
+            // submission whose signature another caller just completed.
+            if !self.plan.relay_device_pending() {
+                return Err(GaslessFeeError::NotFound);
+            }
             let next =
                 self.relay(self.plan.advance_relay(reply))
                     .and_then(|relayed| match relayed {

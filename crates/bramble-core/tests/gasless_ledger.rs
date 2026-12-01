@@ -16,10 +16,14 @@ use bramble_core::{
 };
 use gasless_export_support::*;
 use serde_json::{json, Value};
+use starknet_wallet_core::js::felt::address_text;
 use starknet_wallet_core::ledger::TransportFailure;
 use starknet_wallet_core::{felt, kms, sign_stark_hash, Felt, SecretFelt};
 
+mod cancel;
+
 const OK: [u8; 2] = [0x90, 0x00];
+const LEDGER_INDEX: u32 = 7;
 
 /// A scripted Starknet app holding `key`.
 struct Device {
@@ -104,7 +108,7 @@ fn ledger() -> Ledger {
                 network: NetworkId::Mainnet,
                 family: AccountFamily::OpenZeppelin,
                 scheme: LedgerScheme::Bramble,
-                account_index: 0,
+                account_index: LEDGER_INDEX,
                 public_key_x: felt::canonical(&Device::holding(KEY).public_key()),
             },
             Vec::new(),
@@ -154,7 +158,7 @@ fn run(
     device: &mut Device,
     mut step: GaslessSubmitStep,
 ) -> Result<GaslessSubmitStep, GaslessFeeError> {
-    while let GaslessSubmitStep::Device { apdu } = &step {
+    while let GaslessSubmitStep::Device { apdu, .. } = &step {
         let reply = device.answer(apdu);
         step = fee.advance_device(StepReply::Device { reply }, NOW)?;
     }
@@ -165,6 +169,16 @@ fn run(
 fn a_ledger_account_pays_in_usdc_signed_on_its_device_and_journaled_first() {
     let ledger = ledger();
     let (fee, step) = chosen(&ledger);
+    let hash = kms::typed_data_message_hash(&typed().to_string(), &ledger.address).unwrap();
+    assert_eq!(
+        step,
+        GaslessSubmitStep::Device {
+            apdu: starknet_wallet_core::ledger::app_version_request(),
+            signing_hash: address_text(&felt::canonical(&hash)),
+            account_address: address_text(&felt::canonical(&ledger.address)),
+            ledger_index: LEDGER_INDEX,
+        }
+    );
     let mut device = Device::holding(KEY);
     let execute = post(run(&fee, &mut device, step).unwrap());
     let body: Value = serde_json::from_str(execute.body.as_deref().unwrap()).unwrap();
@@ -172,7 +186,6 @@ fn a_ledger_account_pays_in_usdc_signed_on_its_device_and_journaled_first() {
     let invoke = &body["params"]["transaction"]["invoke"];
     assert_eq!(invoke["typed_data"], typed());
     // The device signed the checked execution's hash, once, and the relay gets that signature.
-    let hash = kms::typed_data_message_hash(&typed().to_string(), &ledger.address).unwrap();
     assert_eq!(device.signed, [hash]);
     assert_eq!(ledger.plan.signatures_made(), 1);
     let signature: Vec<Felt> = invoke["signature"]
@@ -193,6 +206,7 @@ fn a_ledger_account_pays_in_usdc_signed_on_its_device_and_journaled_first() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].hash, felt::canonical(&hash));
     assert!(rows[0].relay.is_some());
+    assert_eq!(fee.cancel(), bramble_core::SendCancelOutcome::Inactive);
     let submitted = fee
         .accept_submit_reply(result(json!({"transaction_hash": "0x7a1ce5"})), NOW)
         .unwrap();
@@ -228,17 +242,17 @@ fn another_device_parks_the_signature_until_the_right_one_signs() {
 #[test]
 fn a_refusal_on_the_device_or_a_lost_link_parks_it_and_a_retry_signs() {
     let ledger = ledger();
-    let (fee, step) = chosen(&ledger);
+    let (fee, first) = chosen(&ledger);
     let mut device = Device::holding(KEY);
     device.refuse = Some([0x6e, 0x04]);
     assert_eq!(
-        run(&fee, &mut device, step),
+        run(&fee, &mut device, first.clone()),
         Ok(GaslessSubmitStep::DeviceRetry {
             reason: "rejected-on-device".into()
         })
     );
     let step = fee.advance_device(StepReply::RetryDevice, NOW).unwrap();
-    assert!(matches!(step, GaslessSubmitStep::Device { .. }));
+    assert_eq!(step, first);
     let step = fee
         .advance_device(
             StepReply::DeviceFailure {
@@ -263,7 +277,7 @@ fn a_lock_mid_signing_stops_the_device_and_nothing_is_journaled() {
     let ledger = ledger();
     let (fee, step) = chosen(&ledger);
     let mut device = Device::holding(KEY);
-    let GaslessSubmitStep::Device { apdu } = step else {
+    let GaslessSubmitStep::Device { apdu, .. } = step else {
         panic!("expected the device's first APDU, got {step:?}");
     };
     ledger.core.lock();
@@ -339,7 +353,7 @@ fn a_software_account_takes_no_device_reply() {
 fn the_plans_own_advance_cannot_drive_the_relay_signature() {
     let ledger = ledger();
     let (fee, step) = chosen(&ledger);
-    let GaslessSubmitStep::Device { apdu } = step else {
+    let GaslessSubmitStep::Device { apdu, .. } = step else {
         panic!("expected the device's first APDU, got {step:?}");
     };
     let reply = Device::holding(KEY).answer(&apdu);
@@ -360,7 +374,7 @@ fn the_plans_own_advance_cannot_drive_the_relay_signature() {
 /// Answers every APDU but the device's signature, which it returns unsent.
 fn until_signature(fee: &GaslessFee, device: &mut Device, mut step: GaslessSubmitStep) -> Vec<u8> {
     loop {
-        let GaslessSubmitStep::Device { apdu } = &step else {
+        let GaslessSubmitStep::Device { apdu, .. } = &step else {
             panic!("expected an APDU, got {step:?}");
         };
         let reply = device.answer(apdu);
