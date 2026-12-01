@@ -12,6 +12,7 @@ use wallet_core::send::multisig_import::ImportError;
 use wallet_core::send::multisig_intent::{IntentPackage, IntentState, SigningIntent};
 use wallet_core::send::multisig_review::CallReviewError;
 
+use crate::clock::ClockReading;
 use crate::coordination::{self, Checkpoint};
 use crate::ffi_coordination::{
     not_found, CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, Stage,
@@ -22,7 +23,7 @@ use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::multisig_key::is_key_offer;
+use crate::privacy::multisig_key::{is_key_offer, AUTHORITY_MAX_AGE_MS};
 use crate::{contacts, multisig_constants, multisig_intents, nostr, CoreError, WalletCore};
 
 /// A trusted package waiting for its read.
@@ -39,7 +40,7 @@ pub(crate) struct Importing {
     network: NetworkId,
     tokens: Arc<TokenPreferences>,
     queue: VecDeque<Queued>,
-    pending: Option<(Queued, Arc<MultisigStateRead>)>,
+    pending: Option<(Queued, Arc<MultisigStateRead>, ClockReading)>,
     receipted: Vec<String>,
     intent_ids: Vec<String>,
     oldest_retryable: Option<u64>,
@@ -244,11 +245,11 @@ impl WalletCore {
         let Stage::Importing(importing) = &mut *stage else {
             return Err(sync_refused("this sync is not importing"));
         };
-        let Some((next, pending)) = importing.pending.take() else {
+        let Some((next, pending, started)) = importing.pending.take() else {
             return Err(sync_refused("this sync is not waiting for a read"));
         };
         if !Arc::ptr_eq(&pending, &read) {
-            importing.pending = Some((next, pending));
+            importing.pending = Some((next, pending, started));
             return Err(sync_refused("not the read this sync asked for"));
         }
         if let Err(error) = self.require_session(importing.generation) {
@@ -257,7 +258,7 @@ impl WalletCore {
         }
         let settled = match &next.package {
             Package::Intent(package) => self.sync_intent(importing, package, &read),
-            Package::Key(offer) => self.sync_key(importing, offer, &read),
+            Package::Key(event) => self.sync_key(importing, event, &read, &started),
         };
         match settled {
             Ok(is_final) => importing.note(&next.event_id, next.created_at, is_final),
@@ -331,7 +332,15 @@ impl WalletCore {
         importing: &Importing,
         event: &nostr::NostrEvent,
         read: &MultisigStateRead,
+        started: &ClockReading,
     ) -> Result<bool, CoreError> {
+        if !self
+            .now()
+            .elapsed_since(&started.boot_id, started.monotonic_ms)
+            .is_some_and(|age| age < AUTHORITY_MAX_AGE_MS)
+        {
+            return Ok(false);
+        }
         let Some((authority, _)) = read.finished() else {
             return Ok(false);
         };
@@ -381,7 +390,7 @@ impl WalletCore {
                 }
             }
             let read = MultisigStateRead::new(importing.network, importing.record.address.clone())?;
-            importing.pending = Some((next, read.clone()));
+            importing.pending = Some((next, read.clone(), self.now()));
             return Ok(CoordinationSyncStep::Read { read });
         }
         let Stage::Importing(importing) = std::mem::replace(stage, Stage::Over) else {

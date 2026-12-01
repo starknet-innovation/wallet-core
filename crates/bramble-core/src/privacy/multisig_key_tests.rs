@@ -49,6 +49,15 @@ impl Pair {
         }
     }
 
+    fn read_for(&self, core: &Arc<WalletCore>) -> Arc<MultisigAuthorityRead> {
+        let read = core
+            .clone()
+            .multisig_strk20_authority_read(self.record.id.clone())
+            .unwrap();
+        finish_authority(&read, NetworkId::Mainnet, 2, &self.guids);
+        read
+    }
+
     fn import(&self, event: &Value, guids: &[String]) -> CoordinationSyncOutcome {
         let recipient = &self.wallets[1];
         let plan = recipient
@@ -87,7 +96,7 @@ impl Pair {
 
     fn share(&self) -> Value {
         let key = self.wallets[0]
-            .share_multisig_strk20_key(self.record.id.clone(), self.read.clone(), NOW)
+            .share_multisig_strk20_key(self.record.id.clone(), self.read_for(&self.wallets[0]), NOW)
             .unwrap();
         assert_eq!(key.events.len(), 1);
         serde_json::from_str(&key.events[0]).unwrap()
@@ -101,7 +110,7 @@ fn two_wallets_share_only_with_live_signers_and_keep_the_key_across_unlock() {
     let id = &pair.record.id;
     assert_eq!(
         sender
-            .create_multisig_strk20_key(id.clone(), pair.read.clone())
+            .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
             .unwrap(),
         Held
     );
@@ -134,7 +143,7 @@ fn two_wallets_share_only_with_live_signers_and_keep_the_key_across_unlock() {
     let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
     let open = |core: &Arc<WalletCore>| {
         core.clone()
-            .prepare_multisig_privacy_read(id.clone(), pair.read.clone())
+            .prepare_multisig_privacy_read(id.clone(), pair.read_for(core))
             .unwrap()
     };
     let (sender_plan, recipient_plan) = (open(sender), open(recipient));
@@ -148,7 +157,7 @@ fn two_wallets_share_only_with_live_signers_and_keep_the_key_across_unlock() {
     assert!(recipient_plan.viewing_key(&chain, "0x1").is_none());
     recipient.forget_multisig_strk20_key(id.clone()).unwrap();
     recipient
-        .create_multisig_strk20_key(id.clone(), pair.read.clone())
+        .create_multisig_strk20_key(id.clone(), pair.read_for(recipient))
         .unwrap();
     assert!(recipient_plan
         .viewing_key(&chain, &route.pool_address)
@@ -168,7 +177,7 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
     let moved = pair.dirs[0].path().join("vault-test.json");
     std::fs::rename(&vault, &moved).unwrap();
     assert!(sender
-        .create_multisig_strk20_key(id.clone(), pair.read.clone())
+        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
         .is_err());
     assert_eq!(
         sender.multisig_strk20_key_status(id.clone()).unwrap(),
@@ -179,7 +188,7 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
     for wallet in [sender, recipient] {
         assert_eq!(
             wallet
-                .create_multisig_strk20_key(id.clone(), pair.read.clone())
+                .create_multisig_strk20_key(id.clone(), pair.read_for(wallet))
                 .unwrap(),
             Held
         );
@@ -188,7 +197,7 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
     let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
     let original = recipient
         .clone()
-        .prepare_multisig_privacy_read(id.clone(), pair.read.clone())
+        .prepare_multisig_privacy_read(id.clone(), pair.read_for(recipient))
         .unwrap();
     assert!(original.viewing_key(&chain, &route.pool_address).is_some());
 
@@ -217,4 +226,41 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
         recipient.multisig_strk20_key_status(id.clone()).unwrap(),
         Absent
     );
+}
+
+#[test]
+fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
+    let pair = Pair::new();
+    let [sender, recipient] = &pair.wallets;
+    let id = &pair.record.id;
+    let old = pair.read_for(sender);
+    sender
+        .create_multisig_strk20_key(id.clone(), old.clone())
+        .unwrap();
+    assert!(sender
+        .share_multisig_strk20_key(id.clone(), pair.read_for(recipient), NOW)
+        .is_err());
+    assert!(sender
+        .share_multisig_strk20_key(id.clone(), pair.read.clone(), NOW)
+        .is_err());
+    sender.lock();
+    sender.unlock(PASSWORD.into()).unwrap();
+    assert!(sender
+        .share_multisig_strk20_key(id.clone(), old, NOW)
+        .is_err());
+    let mut stale = sender.now();
+    stale.monotonic_ms -= crate::privacy::multisig_key::AUTHORITY_MAX_AGE_MS;
+    let read = MultisigAuthorityRead::for_wallet(
+        sender,
+        sender.session_generation().unwrap(),
+        stale,
+        NetworkId::Mainnet,
+        &pair.record.address,
+    )
+    .unwrap();
+    finish_authority(&read, NetworkId::Mainnet, 2, &pair.guids);
+    assert!(sender
+        .share_multisig_strk20_key(id.clone(), read, NOW)
+        .is_err());
+    assert_eq!(pair.share()["kind"], 1059);
 }

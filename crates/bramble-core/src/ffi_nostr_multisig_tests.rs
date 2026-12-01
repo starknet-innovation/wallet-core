@@ -93,15 +93,24 @@ fn available_read_on(
     guids: &[String],
 ) -> Arc<MultisigAuthorityRead> {
     let read = MultisigAuthorityRead::new(network, address.into()).unwrap();
-    respond(&read, json!(felt::canonical(&network.chain_id())));
-    respond(&read, json!({"block_hash":"0xabc","block_number":7}));
-    respond(&read, json!(argent_multisig::class_hash()));
-    respond(&read, json!([format!("0x{threshold:x}")]));
+    finish_authority(&read, network, threshold, guids);
+    read
+}
+
+fn finish_authority(
+    read: &MultisigAuthorityRead,
+    network: NetworkId,
+    threshold: u32,
+    guids: &[String],
+) {
+    respond(read, json!(felt::canonical(&network.chain_id())));
+    respond(read, json!({"block_hash":"0xabc","block_number":7}));
+    respond(read, json!(argent_multisig::class_hash()));
+    respond(read, json!([format!("0x{threshold:x}")]));
     let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
     signers.extend(guids.iter().map(|g| json!(g)));
-    respond(&read, Value::Array(signers));
+    respond(read, Value::Array(signers));
     assert_eq!(read.status(), Some(MultisigAuthorityStatus::Available));
-    read
 }
 
 fn stored_record(dir: &tempfile::TempDir) -> Value {

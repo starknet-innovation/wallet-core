@@ -3,7 +3,6 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use wallet_core::{Felt, SecretFelt};
 use zeroize::Zeroizing;
 
@@ -11,8 +10,6 @@ use super::{config, plan::PrivacyReadPlan, types::PrivacyError};
 use crate::account_store::VaultPayload;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
-use crate::vault_rules::{scope_id, MAX_MULTISIG_KEYS, MULTISIG_VIEWING_KEY_SCHEME};
-use crate::vault_wire::{MultisigConflict, MultisigKey};
 use crate::WalletCore;
 use crate::{argent_multisig, contacts, coordination, felt, networks, nostr, CoreError, NetworkId};
 
@@ -30,150 +27,16 @@ pub struct MultisigStrk20KeyShare {
     pub events: Vec<String>,
 }
 
-#[derive(Clone)]
-struct Scope {
-    chain_id: String,
-    multisig_id: String,
-    pool_address: String,
-}
-
-pub(super) struct KeyBinding {
-    scope: Scope,
-    identity: SecretFelt,
-}
-
-impl KeyBinding {
-    pub(super) fn matches_route(&self, chain_id: &str, pool_address: &str) -> bool {
-        felt::parse_non_zero(chain_id)
-            .is_some_and(|chain| felt::canonical(&chain) == self.scope.chain_id)
-            && felt::parse_non_zero(pool_address)
-                .is_some_and(|pool| felt::canonical(&pool) == self.scope.pool_address)
-    }
-}
-
-impl Scope {
-    fn identity(&self, key: &SecretFelt) -> Option<SecretFelt> {
-        let (_, address) = self.multisig_id.split_once(':')?;
-        let address = felt::parse_non_zero(address)?;
-        let pool = felt::parse_non_zero(&self.pool_address)?;
-        Some(wallet_core::compute_identity_key(&address, key, &pool))
-    }
-
-    fn usable_key(&self, vault: &VaultPayload) -> Option<SecretFelt> {
-        if self.status(vault) != MultisigStrk20KeyStatus::Held {
-            return None;
-        }
-        felt::parse_sealed_private_key(&self.find(vault)?.viewing_key)
-    }
-
-    fn new(record: &Record, route: &config::Route) -> Self {
-        Self {
-            chain_id: felt::canonical(&route.network.chain_id()),
-            multisig_id: record.id.clone(),
-            pool_address: felt::canonical(&route.pool),
-        }
-    }
-
-    fn names(&self, id: &str, chain: &str, pool: &str) -> bool {
-        self.multisig_id == id && self.chain_id == chain && self.pool_address == pool
-    }
-
-    fn find<'a>(&self, vault: &'a VaultPayload) -> Option<&'a MultisigKey> {
-        vault
-            .kept
-            .multisig_strk20_viewing_keys
-            .iter()
-            .find(|row| self.names(&row.multisig_id, &row.chain_id, &row.pool_address))
-    }
-
-    fn status(&self, vault: &VaultPayload) -> MultisigStrk20KeyStatus {
-        if vault
-            .kept
-            .multisig_strk20_key_conflicts
-            .iter()
-            .any(|row| self.names(&row.multisig_id, &row.chain_id, &row.pool_address))
-        {
-            MultisigStrk20KeyStatus::Conflict
-        } else if self.find(vault).is_some() {
-            MultisigStrk20KeyStatus::Held
-        } else {
-            MultisigStrk20KeyStatus::Absent
-        }
-    }
-
-    fn forget(&self, vault: &mut VaultPayload) {
-        vault
-            .kept
-            .multisig_strk20_viewing_keys
-            .retain(|row| !self.names(&row.multisig_id, &row.chain_id, &row.pool_address));
-        vault
-            .kept
-            .multisig_strk20_key_conflicts
-            .retain(|row| !self.names(&row.multisig_id, &row.chain_id, &row.pool_address));
-    }
-
-    fn store(&self, vault: &mut VaultPayload, key: &str) -> Result<(), CoreError> {
-        if let Some(existing) = self.find(vault) {
-            if existing.viewing_key == key
-                || self.status(vault) == MultisigStrk20KeyStatus::Conflict
-            {
-                return Ok(());
-            }
-            let rows = &mut vault.kept.multisig_strk20_key_conflicts;
-            rows.push(MultisigConflict {
-                chain_id: self.chain_id.clone(),
-                multisig_id: self.multisig_id.clone(),
-                pool_address: self.pool_address.clone(),
-            });
-            rows.sort_by_cached_key(|row| {
-                scope_id(&row.multisig_id, &row.chain_id, &row.pool_address)
-            });
-            return Ok(());
-        }
-        let rows = &mut vault.kept.multisig_strk20_viewing_keys;
-        if rows.len() >= MAX_MULTISIG_KEYS {
-            return Err(refused("multisig viewing key store is full"));
-        }
-        rows.push(MultisigKey {
-            chain_id: self.chain_id.clone(),
-            multisig_id: self.multisig_id.clone(),
-            pool_address: self.pool_address.clone(),
-            scheme: MULTISIG_VIEWING_KEY_SCHEME.into(),
-            viewing_key: key.to_string(),
-        });
-        rows.sort_by_cached_key(|row| scope_id(&row.multisig_id, &row.chain_id, &row.pool_address));
-        Ok(())
-    }
-}
-
-/// The extension's version 1 key package. Parse by reference into the wiped rumor buffer.
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Package<'a> {
-    chain_id: &'a str,
-    multisig_id: &'a str,
-    pool_address: &'a str,
-    version: u8,
-    viewing_key: &'a str,
-}
-
-fn read_offer<'a>(record: &Record, content: &'a str) -> Option<Package<'a>> {
-    // All canonical version 1 packages fit well within this budget.
-    if content.len() > 1024 {
-        return None;
-    }
-    let package: Package<'_> = serde_json::from_str(content).ok()?;
-    (package.version == 1
-        && package.multisig_id == record.id
-        && crate::vault_rules::chain_id(&record.network_id).as_deref() == Some(package.chain_id)
-        && felt::parse_canonical_non_zero(package.pool_address).is_some()
-        && felt::parse_sealed_private_key(package.viewing_key).is_some())
-    .then_some(package)
-}
+mod record;
+pub(super) use record::KeyBinding;
+use record::{read_offer, Package, Scope};
 
 pub(crate) fn is_key_offer(record: &Record, content: &str) -> bool {
     read_offer(record, content).is_some()
 }
+
+// Limit how long a completed read can authorize disclosure of a key to its signer set.
+pub(crate) const AUTHORITY_MAX_AGE_MS: u64 = 120_000;
 
 fn refused(reason: &str) -> CoreError {
     CoreError::InvalidInput {
@@ -193,7 +56,19 @@ fn random_key() -> Result<Zeroizing<String>, CoreError> {
     }
 }
 
-fn signer_guids(record: &Record, read: &MultisigAuthorityRead) -> Result<Vec<String>, CoreError> {
+fn signer_guids(
+    core: &WalletCore,
+    record: &Record,
+    read: &MultisigAuthorityRead,
+) -> Result<Vec<String>, CoreError> {
+    if !read.in_session(
+        core,
+        core.lock_epoch.load(Ordering::SeqCst),
+        &core.now(),
+        AUTHORITY_MAX_AGE_MS,
+    ) {
+        return Err(refused("a fresh multisig authority read is required"));
+    }
     if read.network().catalog_id() != record.network_id || read.address() != record.address {
         return Err(refused(
             "multisig authority read belongs to a different account",
@@ -322,6 +197,24 @@ impl WalletCore {
 
 #[uniffi::export]
 impl WalletCore {
+    /// Pins the authority for private actions to this wallet and its current unlock session.
+    pub fn multisig_strk20_authority_read(
+        self: Arc<Self>,
+        multisig_id: String,
+    ) -> Result<Arc<MultisigAuthorityRead>, CoreError> {
+        self.with_session(false, |_| {
+            let record = self.multisig_record(&multisig_id)?;
+            let (_, route) = scope_for(&record)?;
+            MultisigAuthorityRead::for_wallet(
+                &self,
+                self.lock_epoch.load(Ordering::SeqCst),
+                self.now(),
+                route.network,
+                &record.address,
+            )
+        })
+    }
+
     /// Returns the local key status for the shared account’s configured pool.
     pub fn multisig_strk20_key_status(
         &self,
@@ -345,7 +238,7 @@ impl WalletCore {
             require_local(
                 &session.payload,
                 route.network,
-                &signer_guids(&record, &read)?,
+                &signer_guids(self, &record, &read)?,
             )?;
             let status = scope.status(&session.payload);
             if status != MultisigStrk20KeyStatus::Absent {
@@ -378,7 +271,7 @@ impl WalletCore {
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let (scope, route) = scope_for(&record)?;
-            let guids = signer_guids(&record, &read)?;
+            let guids = signer_guids(self, &record, &read)?;
             let vault = &session.payload;
             require_local(vault, route.network, &guids)?;
             if scope.status(vault) != MultisigStrk20KeyStatus::Held {
@@ -452,8 +345,8 @@ impl WalletCore {
                         .map_err(|_| PrivacyError::UnknownAccount)?;
                     let (scope, route) =
                         scope_for(&record).map_err(|_| PrivacyError::NotConfigured)?;
-                    let guids =
-                        signer_guids(&record, &read).map_err(|_| PrivacyError::UnknownAccount)?;
+                    let guids = signer_guids(&self, &record, &read)
+                        .map_err(|_| PrivacyError::UnknownAccount)?;
                     require_local(&session.payload, route.network, &guids)
                         .map_err(|_| PrivacyError::UnknownAccount)?;
                     let identity = scope
