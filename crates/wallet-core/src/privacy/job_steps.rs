@@ -281,7 +281,12 @@ impl<E: Entropy> ProofJob<E> {
             &self.inputs.limits,
             self.inputs.proving_block,
         ) {
-            ProveOutcome::Proved(proof) => ProofStep::Finished { proof },
+            ProveOutcome::Proved(proof)
+                if !self.bind_relay_invoke || super::relay_invoke::matches(&invocation, &proof) =>
+            {
+                ProofStep::Finished { proof }
+            }
+            ProveOutcome::Proved(_) => fail(ProofRefusal::UnboundCallOrProof),
             ProveOutcome::Refused(refusal) => fail(refusal),
             ProveOutcome::Busy { throttled } => match self.inputs.retry.delay_ms(attempt) {
                 Some(delay_ms) => {

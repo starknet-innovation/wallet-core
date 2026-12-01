@@ -11,20 +11,28 @@ use starknet_wallet_core::js::json::JsValue;
 use wallet_core::privacy::types::{DisclosedBalance, PrivacyStep as CorePrivacyStep};
 use zeroize::Zeroize;
 
+use crate::dapp::strk20_invoke_request::InvokeRequest;
 use crate::dapp_cards::DappCard;
 use crate::dapp_chain::refused;
 use crate::dapp_session::{
     error, result, settled, Card, DappReply, DappSession, DappSettled, Shape, Waiter,
 };
+use crate::privacy::private_invoke::{
+    self, InvokeStep, PrivateInvoke, Strk20InvokeFee, Strk20RelayRequest,
+};
+use crate::privacy::shadow::{CommitmentRead, CommitmentStep};
 use crate::wallet::guard;
 use crate::{
     felt, NetworkId, PrivacyReadPlan, PrivacyReply, PrivacyStep, SendStep, StepReply,
     Strk20ProofSession, Strk20ProofStep, TransferPlan, TransferReview,
 };
+use wallet_core::Felt;
 
 pub(crate) enum Strk20Request {
     Register,
+    Invoke(InvokeRequest),
     Balances(Vec<String>),
+    ShadowCommitment { label: String, nonce: Option<Felt> },
 }
 
 pub(crate) struct Strk20Card {
@@ -33,6 +41,7 @@ pub(crate) struct Strk20Card {
     address: String,
     network: NetworkId,
     generation: u64,
+    address_poisoning: bool,
 }
 
 impl Strk20Card {
@@ -41,10 +50,25 @@ impl Strk20Card {
         let address = self.address.clone();
         let network = self.network;
         match &self.request {
+            Strk20Request::Invoke(request) => DappCard::Strk20Invoke {
+                account_id,
+                address,
+                network,
+                actions: private_invoke::summaries(request),
+                address_poisoning: self.address_poisoning,
+            },
             Strk20Request::Register => DappCard::Strk20Register {
                 account_id,
                 address,
                 network,
+            },
+            Strk20Request::ShadowCommitment { label, nonce } => DappCard::Strk20ShadowCommitment {
+                account_id,
+                address,
+                network,
+                label: label.clone(),
+                nonce: nonce.as_ref().map(felt::canonical),
+                anonymizer: felt::canonical(&crate::strk20::MAINNET_ANONYMIZER),
             },
             Strk20Request::Balances(tokens) => DappCard::Strk20Balances {
                 account_id,
@@ -73,6 +97,8 @@ pub(crate) fn origin_still_granted(
 
 enum Work {
     Read(Arc<PrivacyReadPlan>),
+    Invoke(Box<PrivateInvoke>),
+    Commitment(Box<CommitmentRead>),
     Prove(Arc<Strk20ProofSession>),
     Send(Arc<TransferPlan>),
 }
@@ -88,6 +114,7 @@ pub(crate) struct PendingStrk20 {
 pub enum DappStrk20Reply {
     Privacy { reply: PrivacyReply },
     Send { reply: StepReply },
+    ConfirmInvoke,
 }
 
 #[derive(uniffi::Enum)]
@@ -108,6 +135,20 @@ pub enum DappStrk20Step {
         review: TransferReview,
     },
     Settled {
+        replies: Vec<DappSettled>,
+    },
+    InvokeQuote {
+        request: Strk20RelayRequest,
+    },
+    InvokeFeeReview {
+        fee: Strk20InvokeFee,
+    },
+    /// POST at most once. The claim is durable and a lost reply has an unknown outcome.
+    InvokeExecute {
+        request: Strk20RelayRequest,
+    },
+    /// A relay handoff was recorded, but the transaction hash is unavailable.
+    InvokeOutcomeUnknown {
         replies: Vec<DappSettled>,
     },
 }
@@ -146,11 +187,21 @@ impl DappSession {
                     address: account.address.clone(),
                     network,
                     generation: self.wallet.lock_epoch.load(Ordering::SeqCst),
+                    address_poisoning: false,
                 }))
         });
-        let Ok(Some(card)) = card else {
+        let Ok(Some(mut card)) = card else {
             return refused();
         };
+        if let Strk20Request::Invoke(request) = &card.request {
+            let Some(address) = felt::parse_non_zero(&card.address) else {
+                return refused();
+            };
+            let Ok(trusted) = self.wallet.trusted_recipients(card.network) else {
+                return refused();
+            };
+            card.address_poisoning = private_invoke::poisoned(&request.actions, &address, &trusted);
+        }
         self.queue(origin, Card::Strk20(card), request_id, Shape::Strk20)
     }
 
@@ -173,7 +224,24 @@ impl DappSession {
     ) -> Result<DappStrk20Step, DappReply> {
         let network = flight.card.network;
         let now_ms = self.wallet.now().monotonic_ms;
-        match (&flight.work, reply) {
+        match (&mut flight.work, reply) {
+            (Work::Invoke(plan), DappStrk20Reply::Privacy { reply }) => {
+                invoke_step(plan.advance(&self.wallet, &flight.origin, reply), network)
+            }
+            (Work::Invoke(plan), DappStrk20Reply::ConfirmInvoke) => {
+                invoke_step(plan.confirm(&self.wallet), network)
+            }
+            (Work::Commitment(read), DappStrk20Reply::Privacy { reply }) => {
+                match read
+                    .advance(&self.wallet, &flight.origin, reply)
+                    .ok_or_else(refused)?
+                {
+                    CommitmentStep::Request(step) => Ok(DappStrk20Step::Prepare { network, step }),
+                    CommitmentStep::Shared(commitment) => {
+                        Err(result(&JsValue::String(felt::canonical(&commitment))))
+                    }
+                }
+            }
             (Work::Read(plan), DappStrk20Reply::Privacy { mut reply }) => {
                 match &mut reply {
                     PrivacyReply::Start { now_ms: at }
@@ -222,6 +290,16 @@ impl DappSession {
     }
 }
 
+fn invoke_step(step: Option<InvokeStep>, network: NetworkId) -> Result<DappStrk20Step, DappReply> {
+    match step.ok_or_else(refused)? {
+        InvokeStep::Proof(step) => Ok(DappStrk20Step::Prepare { network, step }),
+        InvokeStep::Quote(request) => Ok(DappStrk20Step::InvokeQuote { request }),
+        InvokeStep::Review(fee) => Ok(DappStrk20Step::InvokeFeeReview { fee }),
+        InvokeStep::Execute(request) => Ok(DappStrk20Step::InvokeExecute { request }),
+        InvokeStep::Submitted(hash) => Err(result(&invoke_result(&hash))),
+    }
+}
+
 // A terminal outcome settles the original waiter, including a successful broadcast.
 fn advance_registration(
     plan: &TransferPlan,
@@ -258,6 +336,15 @@ fn finish(waiters: Vec<Waiter>, reply: DappReply) -> DappStrk20Step {
     }
 }
 
+fn finish_advance(waiters: Vec<Waiter>, reply: DappReply, dispatched: bool) -> DappStrk20Step {
+    if dispatched && !matches!(reply, DappReply::Result { .. }) {
+        return DappStrk20Step::InvokeOutcomeUnknown {
+            replies: settled(waiters, |_| reply.clone()),
+        };
+    }
+    finish(waiters, reply)
+}
+
 #[uniffi::export]
 impl DappSession {
     /// Approves the queued disclosure or registration. The page remains held through the fee review.
@@ -277,6 +364,11 @@ impl DappSession {
             return finish(waiters, refused());
         }
         let work = match &card.request {
+            Strk20Request::Invoke(request) if !card.address_poisoning => {
+                PrivateInvoke::new(&self.wallet, &card.account_id, &origin, request.clone())
+                    .map(|plan| Work::Invoke(Box::new(plan)))
+            }
+            Strk20Request::Invoke(_) => None,
             Strk20Request::Register => self
                 .wallet
                 .clone()
@@ -286,6 +378,14 @@ impl DappSession {
                     Arc::get_mut(&mut plan)?.dapp_origin = Some(origin.clone());
                     Some(Work::Prove(plan))
                 }),
+            Strk20Request::ShadowCommitment { label, nonce } => CommitmentRead::new(
+                &self.wallet,
+                &card.account_id,
+                &origin,
+                label.clone(),
+                *nonce,
+            )
+            .map(|read| Work::Commitment(Box::new(read))),
             Strk20Request::Balances(tokens) => self
                 .wallet
                 .prepare_privacy_disclosure(card.account_id.clone(), Some(tokens.clone()))
@@ -318,23 +418,25 @@ impl DappSession {
         }
     }
 
-    /// Advances the approved flow. Only `Send::Confirm` after `FeeReview` authorizes submission.
+    /// Advances the approved flow. Confirm registration through `Send::Confirm` after
+    /// `FeeReview`, and a private invoke through `ConfirmInvoke` after `InvokeFeeReview`.
     pub fn advance_strk20(&self, approval_id: String, reply: DappStrk20Reply) -> DappStrk20Step {
         let mut state = guard(&self.state);
         let Some(mut flight) = state.strk20.remove(&approval_id) else {
             wipe(reply);
             return finish(Vec::new(), refused());
         };
+        let dispatched = matches!(&flight.work, Work::Invoke(plan) if plan.dispatched());
         if !self.strk20_authorized(&flight.origin, &flight.card, false) {
             wipe(reply);
-            return finish(flight.waiters, refused());
+            return finish_advance(flight.waiters, refused(), dispatched);
         }
         match self.advance_strk20_work(&mut flight, reply) {
             Ok(step) => {
                 state.strk20.insert(approval_id, flight);
                 step
             }
-            Err(reply) => finish(flight.waiters, reply),
+            Err(reply) => finish_advance(flight.waiters, reply, dispatched),
         }
     }
 
@@ -345,6 +447,9 @@ impl DappSession {
         };
         let reply = match &flight.work {
             Work::Send(plan) if plan.signatures_made() > 0 => refused(),
+            Work::Invoke(plan) if plan.dispatched() => {
+                return finish_advance(flight.waiters, refused(), true);
+            }
             _ => error(WalletRpcError::user_refused_op()),
         };
         finish(flight.waiters, reply)

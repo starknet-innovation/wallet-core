@@ -323,3 +323,6 @@ fn expiry_and_account_changes_stop_strk20_work() {
     assert!(matches!(rpc(&dapp, &card, id, json!(MAINNET_CHAIN)),
         DappStrk20Step::Settled { replies } if replies[0].request_id == 2 && code(&replies[0].reply) == 163));
 }
+
+#[path = "dapp_strk20/shadow.rs"]
+mod shadow;

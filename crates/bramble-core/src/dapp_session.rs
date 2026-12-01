@@ -371,8 +371,28 @@ impl DappSession {
             Err(refusal) => return Ok(error(refusal)),
         };
         match &page {
+            PageRequest::Strk20Invoke(request) => {
+                return Ok(self.request_strk20(
+                    &origin,
+                    Strk20Request::Invoke(request.clone()),
+                    request_id,
+                ));
+            }
             PageRequest::Strk20Register => {
                 return Ok(self.request_strk20(&origin, Strk20Request::Register, request_id));
+            }
+            PageRequest::Spec(Request::Strk20ShadowAccountCommitment { label, nonce }) => {
+                if nonce.is_some_and(|nonce| !crate::strk20::listable_shadow_nonce(nonce)) {
+                    return Ok(error(WalletRpcError::invalid_request_payload()));
+                }
+                return Ok(self.request_strk20(
+                    &origin,
+                    Strk20Request::ShadowCommitment {
+                        label: label.clone(),
+                        nonce: *nonce,
+                    },
+                    request_id,
+                ));
             }
             PageRequest::Spec(Request::Strk20Balances { tokens }) => {
                 return Ok(self.request_strk20(
@@ -399,7 +419,7 @@ impl DappSession {
         }
         let outcome = self.with_site(&origin, shown, false, |site, _| {
             Ok(match &page {
-                PageRequest::Strk20Register => {
+                PageRequest::Strk20Register | PageRequest::Strk20Invoke(_) => {
                     Outcome::Reply(error(WalletRpcError::unknown_error()))
                 }
                 PageRequest::GrantedAccounts => Outcome::Reply(shaped(Shape::View, site.granted())),

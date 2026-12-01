@@ -73,6 +73,8 @@ fn kind(card: &DappCard) -> &'static str {
         DappCard::WatchNft { .. } => "watch-nft",
         DappCard::Strk20Register { .. } => "strk20-register",
         DappCard::Strk20Balances { .. } => "strk20-balances",
+        DappCard::Strk20ShadowCommitment { .. } => "strk20-shadow-commitment",
+        DappCard::Strk20Invoke { .. } => "strk20-invoke",
     }
 }
 

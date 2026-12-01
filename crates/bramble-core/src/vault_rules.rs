@@ -34,8 +34,8 @@ const MAX_MNEMONIC_LENGTH: usize = 512;
 const MAX_LEDGER_VIEWING_KEYS: usize = 8;
 const LEDGER_VIEWING_KEY_SCHEME: &str = "ledger-strk20-typed-data-v1";
 /// `MAX_SHADOW_ACCOUNT_SCOPES` and `MAX_SHADOW_ACCOUNT_NONCES` (`shadow-account-scopes.ts`).
-const MAX_SHADOW_SCOPES: usize = 128;
-const MAX_SHADOW_NONCES: usize = 64;
+pub(crate) const MAX_SHADOW_SCOPES: usize = 128;
+pub(crate) const MAX_SHADOW_NONCES: usize = 64;
 /// `MAX_MULTISIG_STRK20_VIEWING_KEYS` (`multisig-strk20-key.ts`), for each list.
 const MAX_MULTISIG_KEYS: usize = 32;
 const MULTISIG_VIEWING_KEY_SCHEME: &str = "multisig-strk20-shared-v1";
@@ -268,9 +268,6 @@ fn has_seed_bindings(accounts: &[Account], seeds: &[ImportedSeed]) -> bool {
 /// `hasValidShadowAccountScopes`: canonical records, nonces strictly ascending (so unique), each
 /// on a retained account's own chain, every scope once.
 fn has_shadow_scopes(accounts: &[Account], scopes: &[ShadowScope]) -> bool {
-    let is_label = |label: &str| {
-        (1..=66).contains(&label.len()) && label.bytes().all(|b| (0x20..=0x7e).contains(&b))
-    };
     let ascending = |nonces: &[String]| {
         let parsed: Option<Vec<Felt>> = nonces.iter().map(|n| felt::parse_canonical(n)).collect();
         parsed.is_some_and(|nonces| nonces.windows(2).all(|pair| pair[0] < pair[1]))
@@ -286,7 +283,7 @@ fn has_shadow_scopes(accounts: &[Account], scopes: &[ShadowScope]) -> bool {
         && scopes.iter().all(|scope| {
             is_canonical_non_zero(&scope.anonymizer)
                 && is_canonical_non_zero(&scope.chain_id)
-                && is_label(&scope.label)
+                && starknet_wallet_core::dapp::request::is_shadow_label(&scope.label)
                 && is_wallet_origin(&scope.origin)
                 && is_canonical_non_zero(&scope.pool_address)
                 && scope.nonces.len() <= MAX_SHADOW_NONCES

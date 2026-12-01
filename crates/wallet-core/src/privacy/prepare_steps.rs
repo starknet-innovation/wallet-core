@@ -283,6 +283,7 @@ impl<E: Entropy> ProofPreparation<E> {
                 MaturityRefusal::ServiceUnavailable,
             ));
         };
+        job.bind_relay_invoke = self.bind_relay_invoke;
         let step = job.advance(host, PrivacyReply::Start { now_ms });
         self.stage = Stage::Job { phase, started };
         match step {

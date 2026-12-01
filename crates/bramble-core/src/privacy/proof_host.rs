@@ -27,7 +27,7 @@ pub(super) struct WalletProofHost<'a> {
     pub acting: &'a PlanAccount,
     pub maturity: &'a MaturityAccess,
     pub dapp_origin: Option<&'a str>,
-    pub keys: [Option<(Felt, Felt)>; 2],
+    pub keys: Vec<(Felt, Felt)>,
 }
 
 impl PrivacyHost for WalletProofHost<'_> {
@@ -49,7 +49,6 @@ impl ProofHost for WalletProofHost<'_> {
     fn recipient_key(&self, recipient: &Felt) -> Option<Felt> {
         self.keys
             .iter()
-            .flatten()
             .find_map(|(address, key)| (address == recipient).then_some(*key))
     }
 
@@ -137,6 +136,11 @@ pub(super) fn preparation(
     claim: LiveClaim,
 ) -> Result<ProofPreparation, Strk20ProofError> {
     let limits = &config::routing().limits;
+    let anonymizer = actions
+        .iter()
+        .any(|action| matches!(action, ReviewedAction::ShadowInvoke { .. }))
+        .then_some(crate::strk20::MAINNET_ANONYMIZER)
+        .filter(|_| acting.network == crate::NetworkId::Mainnet);
     let inputs = PrepareInputs {
         job: ProofInputs {
             account: acting.account.address,
@@ -145,7 +149,7 @@ pub(super) fn preparation(
             proving_block: 0,
             route: route.clone(),
             prover_url: MAINNET_PROVER.into(),
-            anonymizer: None,
+            anonymizer,
             limits: ProofLimits::CEILING,
             max_notes: limits.discovered_notes,
             retry: STRK20_PROVER_RETRY,

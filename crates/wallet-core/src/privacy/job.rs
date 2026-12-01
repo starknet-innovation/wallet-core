@@ -185,6 +185,7 @@ pub struct ProofJob<E: Entropy = OsEntropy> {
     pub(super) walks: WalkInputs,
     /// Whether the one reorg restart has been used.
     pub(super) restarted: bool,
+    pub(super) bind_relay_invoke: bool,
     pub(super) stage: Stage,
     pub(super) next_id: u64,
 }
@@ -248,6 +249,7 @@ impl<E: Entropy> ProofJob<E> {
                 tokens: Vec::new(),
             },
             restarted: false,
+            bind_relay_invoke: false,
             stage: Stage::Fresh,
             next_id: 0,
         })

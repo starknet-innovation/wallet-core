@@ -8,7 +8,9 @@ use super::super::maturity::{
 };
 use super::super::maturity_store::MaturityStore;
 use super::super::proof_invoke::{check_shape, Proof};
-use super::super::proof_relay_slots::{call_hash, deposit_claim_slots, spend_claim_slots};
+use super::super::proof_relay_slots::{
+    call_hash, deposit_claim_slots, relay_slots, spend_claim_slots,
+};
 use super::{execute_body, FeeWithdrawal};
 use crate::{envelope, selector, Felt};
 
@@ -45,6 +47,24 @@ impl PendingRelay {
         let body = execute_body(id, &scope.pool, &fee.token, call, proof)
             .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
         let slots = spend_claim_slots(&call.calldata, fee, unshield)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        Ok((Self::journal(host, scope, claim, call, slots)?, body))
+    }
+
+    /// Journals a single invoke whose payload the proof preparation bound to its signed actions.
+    pub fn begin_invoke(
+        host: &MaturityHost<'_>,
+        scope: &MaturityScope,
+        claim: LiveClaim,
+        id: u64,
+        (call, proof): (&Call, &Proof),
+        fee: FeeWithdrawal,
+        withdrawals: &[FeeWithdrawal],
+    ) -> Result<(Self, Zeroizing<Vec<u8>>), MaturityRefusal> {
+        Self::match_output(call, proof)?;
+        let slots = relay_slots(&call.calldata, fee, withdrawals.iter().copied(), true)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        let body = execute_body(id, &scope.pool, &fee.token, call, proof)
             .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
         Ok((Self::journal(host, scope, claim, call, slots)?, body))
     }

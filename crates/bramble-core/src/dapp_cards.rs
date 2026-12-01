@@ -92,6 +92,21 @@ pub enum DappCard {
         token_id: String,
         standard: NftStandard,
     },
+    Strk20ShadowCommitment {
+        account_id: String,
+        address: String,
+        network: NetworkId,
+        label: String,
+        nonce: Option<String>,
+        anonymizer: String,
+    },
+    Strk20Invoke {
+        account_id: String,
+        address: String,
+        network: NetworkId,
+        actions: Vec<String>,
+        address_poisoning: bool,
+    },
 }
 
 #[uniffi::export]

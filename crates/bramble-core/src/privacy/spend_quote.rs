@@ -17,7 +17,7 @@ use super::spend_types::{Strk20SpendKind, Strk20SpendReview};
 use crate::clock::ClockReading;
 use crate::{felt, NetworkId, PORTFOLIO_POLICY};
 
-const REVIEW_MS: u64 = 300_000;
+pub(super) const REVIEW_MS: u64 = 300_000;
 const CONVERSION_CEILING_MULTIPLIER: u64 = 2;
 
 pub(super) struct Frozen {

@@ -351,7 +351,10 @@ impl Strk20SpendSession {
                 frozen
                     .and_then(|terms| terms.recipient_key)
                     .map(|key| (self.spend.recipient, key)),
-            ],
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         }
     }
 

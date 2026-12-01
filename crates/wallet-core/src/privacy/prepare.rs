@@ -201,6 +201,7 @@ pub struct ProofPreparation<E: Entropy = OsEntropy> {
     pub(super) claim: Option<LiveClaim>,
     pub(super) resume: Option<(RedactedHeldProof, Felt)>,
     pub(super) historical: Option<HistoricalState>,
+    pub(super) bind_relay_invoke: bool,
     /// The current round's job, built before it is needed so a route it refuses ends the
     /// preparation at once; `None` while a finished job's entropy is being carried over.
     pub(super) job: Option<ProofJob<E>>,
@@ -256,11 +257,19 @@ impl<E: Entropy> ProofPreparation<E> {
             claim,
             resume: None,
             historical,
+            bind_relay_invoke: false,
             job: Some(job),
             stage: Stage::Fresh,
             round: 1,
             next_id: 0,
         })
+    }
+
+    /// Require the proof output to carry the exact invoke signed by this preparation.
+    /// The wallet enables this on its relay invoke route.
+    pub fn require_relay_invoke_binding(mut self) -> Self {
+        self.bind_relay_invoke = true;
+        self
     }
 
     /// This new preparation, made to resume `held` (`ProofJob::resumed`): no maturity wait; the

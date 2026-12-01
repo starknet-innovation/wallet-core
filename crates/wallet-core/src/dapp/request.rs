@@ -177,14 +177,18 @@ pub enum Request {
     Strk20Balances {
         tokens: Vec<String>,
     },
+    Strk20ShadowAccountCommitment {
+        label: String,
+        nonce: Option<Felt>,
+    },
 }
 
 /// Reads a page's request: `method` as named, `params` as the JSON text of its params, or `None`
 /// where the page passed none (`params: undefined` included).
 ///
-/// The STRK20 methods, whose params are P15's to read, are refused with UNKNOWN_ERROR (163)
-/// until their readers land, so nothing acts on params no grammar has checked. So is an invoke
-/// that carries a STRK20 proof, once its calls have parsed.
+/// Wallet policy can supply the STRK20 invoke action reader. This default reader refuses
+/// invoke and preparation requests with UNKNOWN_ERROR (163), including the ordinary
+/// invoke method when its params carry a proof.
 pub fn read_request(
     method: &str,
     params: Option<&str>,
@@ -233,10 +237,51 @@ pub fn read_request(
         Method::Strk20Balances => strk20_balance_tokens(params, policy.max_strk20_tokens)
             .map(|tokens| Request::Strk20Balances { tokens })
             .ok_or_else(invalid),
-        Method::Strk20InvokeTransaction
-        | Method::Strk20PrepareInvoke
-        | Method::Strk20ShadowAccountCommitment => Err(WalletRpcError::unknown_error()),
+        Method::Strk20ShadowAccountCommitment => shadow_commitment(params).ok_or_else(invalid),
+        Method::Strk20InvokeTransaction | Method::Strk20PrepareInvoke => {
+            Err(WalletRpcError::unknown_error())
+        }
     }
+}
+
+/// The wire and vault both use printable ASCII shadow account labels.
+pub fn is_shadow_label(label: &str) -> bool {
+    (1..=66).contains(&label.len()) && label.bytes().all(|b| (0x20..=0x7e).contains(&b))
+}
+
+/// The provider accepts a felt or a Cairo short-string label.
+pub fn is_shadow_dapp_name(label: &str) -> bool {
+    is_shadow_label(label) && (label.len() <= 31 || crate::felt::parse(label).is_some())
+}
+
+fn shadow_commitment(params: Option<&JsValue>) -> Option<Request> {
+    let params = params?;
+    if !params
+        .as_object()?
+        .iter()
+        .all(|(key, _)| matches!(key.as_str(), "dapp_name" | "nonce" | "api_version"))
+        || !optional_api_version(params.get("api_version"))
+    {
+        return None;
+    }
+    let label = params.get("dapp_name")?.as_str()?;
+    if !is_shadow_dapp_name(label) {
+        return None;
+    }
+    let nonce = match params.get("nonce") {
+        Some(value) => {
+            let value = value.as_str()?;
+            if value.len() > 66 {
+                return None;
+            }
+            Some(crate::felt::parse(value)?)
+        }
+        None => None,
+    };
+    Some(Request::Strk20ShadowAccountCommitment {
+        label: label.to_owned(),
+        nonce,
+    })
 }
 
 fn strk20_balance_tokens(params: Option<&JsValue>, max_tokens: usize) -> Option<Vec<String>> {

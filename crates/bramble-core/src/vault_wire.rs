@@ -129,7 +129,7 @@ pub(crate) struct AccountSecret {
 }
 
 /// `ShadowAccountScopeRef` (`vault/src/accounts/shadow-account-scopes.ts`).
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ShadowScope {
     pub(crate) account_id: String,

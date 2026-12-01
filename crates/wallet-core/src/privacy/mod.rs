@@ -78,6 +78,7 @@ pub mod proof;
 mod proof_facts;
 pub mod prover;
 pub mod readiness;
+mod relay_invoke;
 pub mod shadow;
 pub mod shadow_reads;
 mod simulator;
