@@ -11,8 +11,8 @@ pub use wallet_core::send::calls::{ReviewFlag, SendAmountError};
 pub use wallet_core::send::fees::{FeeAmount, FeeUnit};
 pub use wallet_core::send::judge::TxStatus;
 pub use wallet_core::send::types::{
-    DeploymentState, FeeAffordability, RpcPurpose, SendFailure, SendFailureCode, SendStep,
-    StepReply, TransferReview,
+    DeploymentState, FeeAffordability, RpcPurpose, SendCancelOutcome, SendFailure, SendFailureCode,
+    SendStep, StepReply, TransferReview,
 };
 
 use crate::networks::NetworkId;
@@ -148,7 +148,13 @@ pub enum SendStep {
     Wait { delay_ms: u32 },
     /// A Ledger account: send `apdu` to the account's device and reply `Device` with its answer,
     /// or `DeviceFailure` with what the transport reported.
-    Device { apdu: Vec<u8> },
+    /// The signing hash and account address are padded hex, available from the first APDU.
+    Device {
+        apdu: Vec<u8>,
+        signing_hash: String,
+        account_address: String,
+        ledger_index: u32,
+    },
     /// The device refused (`reason` is the extension's rejection code: `device-locked`,
     /// `wrong-device`, ...). Nothing was signed. Reply `RetryDevice` once the person has fixed
     /// it, to sign the same transaction again, or close the plan.
@@ -165,6 +171,14 @@ pub enum SendStep {
     },
     /// Terminal. The plan is closed.
     Failed { failure: SendFailure },
+}
+
+/// The result of asking to stop a send.
+#[uniffi::remote(Enum)]
+pub enum SendCancelOutcome {
+    Cancelled,
+    Interrupted { failure: SendFailure },
+    Inactive,
 }
 
 /// What the host reports back.

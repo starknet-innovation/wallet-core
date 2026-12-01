@@ -8,6 +8,7 @@ use bramble_core::ledger::{ledger_account_path, LEDGER_APP_MIN};
 use plan_support::node::*;
 use plan_support::*;
 use serde_json::Value;
+use starknet_wallet_core::js::felt::address_text;
 use starknet_wallet_core::ledger::{
     app_version_request, check_app_version, parse_app_version, parse_public_key,
     public_key_request, DeviceSigning, DeviceStep, EnumerationStep, KeyEnumeration,
@@ -334,7 +335,7 @@ fn ledger_plan(host: &Host, node: &mut Node, deploy: bool) -> Plan {
         path: ledger_account_path("LedgerW", 0).unwrap(),
         app_minimum: LEDGER_APP_MIN,
     };
-    let mut plan = Plan::new(account, kind, bramble_core::SEND_POLICY).with_device(device);
+    let mut plan = Plan::new(account, kind, bramble_core::SEND_POLICY).with_device(device, 0);
     let first = plan.advance(host, StepReply::Start).unwrap();
     assert_eq!(
         run_until(&mut plan, host, node, first, never),
@@ -354,7 +355,10 @@ fn signs_on_the_recorded_device(deploy: bool, name: &str) {
     let mut step = plan.advance(&host, StepReply::Confirm).unwrap();
     let write = loop {
         step = match run_until(&mut plan, &host, &mut node, step, |_, w| w) {
-            SendStep::Device { apdu } => {
+            SendStep::Device {
+                apdu, signing_hash, ..
+            } => {
+                assert_eq!(signing_hash, address_text(line["hash"].as_str().unwrap()));
                 let reply = replay.answer(&apdu);
                 plan.advance(&host, StepReply::Device { reply }).unwrap()
             }
@@ -416,9 +420,18 @@ fn a_braavos_ledger_deployment_signs_as_the_extension_on_the_device() {
         path: path(&line),
         app_minimum: LEDGER_APP_MIN,
     };
-    let mut plan = plan(scenario, account).with_device(device);
+    let mut plan = plan(scenario, account).with_device(device, 0);
     let mut replay = Replay::of(&line);
-    let mut answer = |apdu: &[u8]| Some(replay.answer(apdu));
+    let signed = scenario["signed"].as_array().unwrap();
+    let mut hashes = signed.iter();
+    let mut expected_hash = String::new();
+    let mut answer = |apdu: &[u8], signing_hash: &str| {
+        if apdu == app_version_request() {
+            expected_hash = address_text(hashes.next().unwrap()["hash"].as_str().unwrap());
+        }
+        assert_eq!(signing_hash, expected_hash);
+        Some(replay.answer(apdu))
+    };
     let step = plan.advance(&host, StepReply::Start).unwrap();
     let reads = review_calls(scenario);
     let step = drive_on(&mut plan, &host, step, &reads, scenario, &mut answer);
@@ -433,7 +446,7 @@ fn a_braavos_ledger_deployment_signs_as_the_extension_on_the_device() {
         host.signed.borrow().is_empty(),
         "the host's key never signs"
     );
-    let signed = scenario["signed"].as_array().unwrap();
+    assert!(hashes.next().is_none());
     assert_eq!(plan.signatures_made() as usize, signed.len());
 }
 
@@ -449,7 +462,7 @@ fn print_plan_hashes() {
         let mut step = plan.advance(&host, StepReply::Confirm).unwrap();
         let key = line("publicKey", "LedgerW 0")["exchanges"][0]["reply"].clone();
         loop {
-            let SendStep::Device { apdu } = run_until(&mut plan, &host, &mut node, step, never)
+            let SendStep::Device { apdu, .. } = run_until(&mut plan, &host, &mut node, step, never)
             else {
                 panic!()
             };

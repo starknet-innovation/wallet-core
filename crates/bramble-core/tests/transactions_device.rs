@@ -83,7 +83,7 @@ fn device_key() -> DeviceKey {
 
 /// A reviewed transfer from account 0, signed on a device.
 fn reviewed_on_device(host: &Host, node: &mut Node) -> Plan {
-    let mut plan = transfer_plan(host, ACCOUNT_1).with_device(device_key());
+    let mut plan = transfer_plan(host, ACCOUNT_1).with_device(device_key(), 0);
     let first = plan.advance(host, StepReply::Start).unwrap();
     assert_eq!(
         run_until(&mut plan, host, node, first, never),
@@ -104,7 +104,7 @@ fn run_to(
 ) -> SendStep {
     loop {
         step = match run_until(plan, host, node, step, stop) {
-            SendStep::Device { apdu } => plan
+            SendStep::Device { apdu, .. } => plan
                 .advance(
                     host,
                     StepReply::Device {
@@ -246,7 +246,7 @@ fn a_transport_failure_parks_the_send_and_a_retry_signs_from_the_start() {
     );
     assert!(host.records.borrow().is_empty());
     let step = plan.advance(&host, StepReply::RetryDevice).unwrap();
-    let SendStep::Device { apdu } = &step else {
+    let SendStep::Device { apdu, .. } = &step else {
         panic!("expected the first APDU again, got {step:?}");
     };
     assert_eq!(apdu[1], 0x00, "a retry starts at the app version");
@@ -295,7 +295,7 @@ fn a_lock_stops_the_device_before_it_asks_the_person() {
     let mut device = Device::same_as_host();
     let mut plan = reviewed_on_device(&host, &mut node);
     let step = plan.advance(&host, StepReply::Confirm).unwrap();
-    let SendStep::Device { apdu } = run_until(&mut plan, &host, &mut node, step, never) else {
+    let SendStep::Device { apdu, .. } = run_until(&mut plan, &host, &mut node, step, never) else {
         panic!("expected the device's first APDU");
     };
     host.session.set(false);
@@ -342,7 +342,7 @@ fn a_ledger_send_is_offered_gasless_as_any_other() {
             bramble_core::SEND_POLICY,
         );
         if device {
-            plan = plan.with_device(device_key());
+            plan = plan.with_device(device_key(), 0);
         }
         let mut node = Node::sepolia(true);
         let first = plan.advance(&host, StepReply::Start).unwrap();
@@ -366,7 +366,7 @@ fn a_signature_returned_after_a_lock_is_dropped() {
     // Answer every APDU but the last, lock, then hand back the signature.
     step = run_until(&mut plan, &host, &mut node, step, never);
     loop {
-        let SendStep::Device { apdu } = &step else {
+        let SendStep::Device { apdu, .. } = &step else {
             panic!("expected an APDU, got {step:?}");
         };
         let reply = device.answer(apdu);
@@ -425,9 +425,9 @@ fn a_braavos_ledger_account_deploys_on_its_device() {
         .unwrap();
     let host = Host::new();
     let account = account(scenario, "braavos", host.public_key());
-    let mut plan = plan(scenario, account).with_device(device_key());
+    let mut plan = plan(scenario, account).with_device(device_key(), 0);
     let mut device = Device::same_as_host();
-    let mut answer = |apdu: &[u8]| Some(device.answer(apdu));
+    let mut answer = |apdu: &[u8], _: &str| Some(device.answer(apdu));
     let step = plan.advance(&host, StepReply::Start).unwrap();
     let step = drive_on(
         &mut plan,
@@ -469,10 +469,10 @@ fn a_braavos_device_refusal_parks_and_retries_the_parameters() {
         .unwrap();
     let host = Host::new();
     let account = account(scenario, "braavos", host.public_key());
-    let mut plan = plan(scenario, account).with_device(device_key());
+    let mut plan = plan(scenario, account).with_device(device_key(), 0);
     let mut device = Device::same_as_host();
     let mut refused = false;
-    let mut answer = |apdu: &[u8]| {
+    let mut answer = |apdu: &[u8], _: &str| {
         // The first signHash data APDU is declined on the device (0x6985).
         if !refused && apdu[1] == 0x02 && apdu[2] == 1 {
             refused = true;

@@ -99,7 +99,7 @@ pub(crate) struct PlanAccount {
     pub(crate) network: NetworkId,
     pub(crate) generation: u64,
     /// The device a Ledger account signs on (`Plan::with_device`); `None` for any other.
-    pub(crate) device: Option<DeviceKey>,
+    pub(crate) device: Option<(DeviceKey, u32)>,
 }
 
 fn plan_account(record: &StoredAccount) -> Result<Account, SendError> {
@@ -195,7 +195,8 @@ impl WalletCore {
                     account_id: record.id.clone(),
                     network: record.network(),
                     generation: self.lock_epoch.load(Ordering::SeqCst),
-                    device: crate::ledger::record_device(record),
+                    device: crate::ledger::record_device(record)
+                        .map(|device| (device, record.account_index)),
                 })
             }))
         });

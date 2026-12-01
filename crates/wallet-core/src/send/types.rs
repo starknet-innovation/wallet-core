@@ -86,7 +86,13 @@ pub enum SendStep {
     Wait { delay_ms: u32 },
     /// A Ledger account (`Plan::with_device`): send `apdu` to the account's device and reply
     /// `Device` with its answer, or `DeviceFailure` with what the transport reported.
-    Device { apdu: Vec<u8> },
+    /// The signing hash and account address are padded hex, available from the first APDU.
+    Device {
+        apdu: Vec<u8>,
+        signing_hash: String,
+        account_address: String,
+        ledger_index: u32,
+    },
     /// The device refused (`reason` is the extension's rejection code: `device-locked`,
     /// `wrong-device`, ...). Nothing was signed. Reply `RetryDevice` once the person has fixed
     /// it, to sign the same transaction again, or close the plan.
@@ -209,6 +215,17 @@ pub struct SendFailure {
     /// e.g. "argent 0.3.1"), or the device's rejection code when the device ended the plan;
     /// catalog text, never node text.
     pub detail: Option<String>,
+}
+
+/// The result of asking to stop a send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendCancelOutcome {
+    /// The user stopped the send before a write was handed out.
+    Cancelled,
+    /// A write was already handed out. Its activity remains available for reconciliation.
+    Interrupted { failure: SendFailure },
+    /// There is no cancellable send in progress.
+    Inactive,
 }
 
 /// A wallet's send numbers.

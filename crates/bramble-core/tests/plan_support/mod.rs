@@ -298,7 +298,7 @@ pub fn drive(
     expected: &[Value],
     scenario: &Value,
 ) -> SendStep {
-    drive_on(plan, host, step, expected, scenario, &mut |_| None)
+    drive_on(plan, host, step, expected, scenario, |_, _| None)
 }
 
 /// `drive`, answering each device step with `device`'s reply; `None` stops there.
@@ -308,7 +308,7 @@ pub fn drive_on(
     mut step: SendStep,
     expected: &[Value],
     scenario: &Value,
-    device: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    mut device: impl FnMut(&[u8], &str) -> Option<Vec<u8>>,
 ) -> SendStep {
     let name = &scenario["name"];
     let mut next = 0;
@@ -343,7 +343,9 @@ pub fn drive_on(
                 step = plan.advance(host, reply(*id, &recorded)).unwrap();
             }
             SendStep::Wait { .. } => step = plan.advance(host, StepReply::WaitElapsed).unwrap(),
-            SendStep::Device { apdu } if let Some(reply) = device(apdu) => {
+            SendStep::Device {
+                apdu, signing_hash, ..
+            } if let Some(reply) = device(apdu, signing_hash) => {
                 step = plan.advance(host, StepReply::Device { reply }).unwrap();
             }
             _ => {

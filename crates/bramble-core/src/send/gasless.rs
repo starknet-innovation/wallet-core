@@ -111,8 +111,12 @@ pub enum GaslessSubmitStep {
         delay_ms: u64,
     },
     /// A Ledger account: send `apdu` to its device and pass the answer to `advance_device`.
+    /// The signing hash and account address are padded hex, available from the first APDU.
     Device {
         apdu: Vec<u8>,
+        signing_hash: String,
+        account_address: String,
+        ledger_index: u32,
     },
     /// The device refused (`reason` is the extension's rejection code); nothing was signed.
     /// `advance_device` with `RetryDevice` signs the same execution again from the start.

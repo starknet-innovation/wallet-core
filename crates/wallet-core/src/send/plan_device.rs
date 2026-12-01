@@ -24,6 +24,7 @@ use super::fees::Bounds;
 use super::plan::{DeploymentFor, Expect, Plan, PlanHost, Stage};
 use super::sign::Deployment;
 use super::types::{SendFailureCode as Code, SendStep};
+use crate::js::felt::address_text;
 pub use crate::ledger::DeviceKey;
 use crate::ledger::{HashFailure, HashSigning, HashStep, Reply};
 use crate::Felt;
@@ -71,6 +72,7 @@ pub(crate) enum SignFor {
 /// A signature in progress on the device.
 pub(crate) struct DeviceWait {
     signing: HashSigning,
+    ledger_index: u32,
     then: SignFor,
 }
 
@@ -82,16 +84,17 @@ impl DeviceWait {
 
 impl Plan {
     /// Signs this plan's account on `device` rather than through `PlanHost::sign`: a Ledger
-    /// account. The account's `public_key` is the key the device must hold.
-    pub fn with_device(mut self, device: DeviceKey) -> Self {
-        self.device = Some(device);
+    /// account. The index is the account index used to build the device path.
+    /// The account's `public_key` is the key the device must hold.
+    pub fn with_device(mut self, device: DeviceKey, ledger_index: u32) -> Self {
+        self.device = Some((device, ledger_index));
         self
     }
 
     /// Signs `hash` for `then`, through the host's key custody or the account's device, and
     /// sends the write once signed.
     pub(super) fn sign_for(&mut self, host: &dyn PlanHost, hash: Felt, then: SignFor) -> SendStep {
-        let Some(device) = self.device else {
+        let Some((device, ledger_index)) = self.device else {
             return match self.sign(host, &hash) {
                 Ok(signature) => self.send_signed(host, hash, then, signature),
                 Err(code) => self.sign_failed(&then, code, None),
@@ -100,7 +103,15 @@ impl Plan {
         let (signing, step) = HashSigning::start(device, hash, self.account.public_key, &|| {
             host.session_current()
         });
-        self.on_device_step(host, DeviceWait { signing, then }, step)
+        self.on_device_step(
+            host,
+            DeviceWait {
+                signing,
+                ledger_index,
+                then,
+            },
+            step,
+        )
     }
 
     /// Feeds the device's answer to the signature in progress.
@@ -128,8 +139,14 @@ impl Plan {
     ) -> SendStep {
         match step {
             HashStep::Send(apdu) => {
+                let step = SendStep::Device {
+                    apdu,
+                    signing_hash: address_text(&crate::felt::canonical(&wait.signing.hash())),
+                    account_address: address_text(&crate::felt::canonical(&self.account.address)),
+                    ledger_index: wait.ledger_index,
+                };
                 self.stage = Stage::Device(Box::new(wait));
-                SendStep::Device { apdu }
+                step
             }
             HashStep::Retry(code) => {
                 self.stage = Stage::DeviceRefused(Box::new(wait));

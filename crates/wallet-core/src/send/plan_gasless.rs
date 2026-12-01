@@ -140,8 +140,12 @@ impl Plan {
     /// Whether the plan was taken for gasless on a device and has not yet handed back (or
     /// failed) its relay signature: `sign_relay` or `advance_relay` is what it takes next.
     pub fn relaying(&self) -> bool {
+        matches!(self.stage, Stage::Relay | Stage::Relayed(_)) || self.relay_device_pending()
+    }
+
+    /// Whether a relay signature has started and is waiting for a device reply or retry.
+    pub fn relay_device_pending(&self) -> bool {
         match &self.stage {
-            Stage::Relay | Stage::Relayed(_) => true,
             Stage::Device(wait) | Stage::DeviceRefused(wait) => wait.relays(),
             _ => false,
         }
