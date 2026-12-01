@@ -149,10 +149,7 @@ impl WalletCore {
             if !scope.names(offered.multisig_id, offered.chain_id, offered.pool_address) {
                 return Ok(false);
             }
-            self.commit(session, |vault| {
-                scope.store(vault, offered.viewing_key)?;
-                Ok(scope.status(vault) != MultisigStrk20KeyStatus::Conflict)
-            })
+            self.commit(session, |vault| scope.store(vault, offered.viewing_key))
         })
     }
 

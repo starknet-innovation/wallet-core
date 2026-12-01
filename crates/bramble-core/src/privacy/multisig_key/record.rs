@@ -90,12 +90,14 @@ impl Scope {
             .retain(|row| !self.names(&row.multisig_id, &row.chain_id, &row.pool_address));
     }
 
-    pub(super) fn store(&self, vault: &mut VaultPayload, key: &str) -> Result<(), CoreError> {
+    /// Whether the offered key was kept or matches the key already in the vault.
+    pub(super) fn store(&self, vault: &mut VaultPayload, key: &str) -> Result<bool, CoreError> {
         if let Some(existing) = self.find(vault) {
-            if existing.viewing_key == key
-                || self.status(vault) == MultisigStrk20KeyStatus::Conflict
-            {
-                return Ok(());
+            if existing.viewing_key == key {
+                return Ok(true);
+            }
+            if self.status(vault) == MultisigStrk20KeyStatus::Conflict {
+                return Ok(false);
             }
             let rows = &mut vault.kept.multisig_strk20_key_conflicts;
             rows.push(MultisigConflict {
@@ -106,7 +108,7 @@ impl Scope {
             rows.sort_by_cached_key(|row| {
                 scope_id(&row.multisig_id, &row.chain_id, &row.pool_address)
             });
-            return Ok(());
+            return Ok(false);
         }
         let rows = &mut vault.kept.multisig_strk20_viewing_keys;
         if rows.len() >= MAX_MULTISIG_KEYS {
@@ -120,7 +122,7 @@ impl Scope {
             viewing_key: key.to_string(),
         });
         rows.sort_by_cached_key(|row| scope_id(&row.multisig_id, &row.chain_id, &row.pool_address));
-        Ok(())
+        Ok(true)
     }
 }
 
