@@ -80,7 +80,7 @@ fn signer_guids(
     Ok(guids.iter().map(felt::canonical).collect())
 }
 
-fn require_local(
+pub(super) fn require_local(
     vault: &VaultPayload,
     network: NetworkId,
     guids: &[String],
@@ -104,6 +104,14 @@ fn scope_for(record: &Record) -> Result<(Scope, config::Route), CoreError> {
         .and_then(config::route_for)
         .ok_or_else(|| refused("private balances are not configured for this network"))?;
     Ok((Scope::new(record, &route), route))
+}
+
+pub(super) fn callset_key(
+    record: &Record,
+    route: &config::Route,
+    vault: &VaultPayload,
+) -> Option<SecretFelt> {
+    Scope::new(record, route).usable_key(vault)
 }
 
 impl WalletCore {
@@ -175,7 +183,9 @@ impl WalletCore {
     }
 
     pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
+        let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
+            super::callsets::remove_account(self.data_dir(), id)?;
             crate::multisig_store::remove(self.data_dir(), id)?;
             self.commit(session, |vault| {
                 vault

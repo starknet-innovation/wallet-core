@@ -76,6 +76,7 @@ pub fn remove_all(dir: &Path) -> Result<(), CoreError> {
         MULTISIGS,
         COORDINATION,
         MULTISIG_INTENTS,
+        crate::privacy::callsets::FILE,
         crate::dapp::ORIGIN_HISTORY_FILE,
         crate::ffi_nft_watched::NFT_FILE,
     ]

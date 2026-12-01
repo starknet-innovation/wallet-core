@@ -92,6 +92,10 @@ pub enum Strk20ProofStep {
     Wait {
         delay_ms: u64,
     },
+    /// Terminal. The redacted CallSet is durable and can be reviewed and co-signed.
+    Held {
+        review: super::callsets::Strk20CallSetReview,
+    },
     /// Terminal. Run the standard send plan from `Start` and show its review before `Confirm`.
     Review {
         plan: Arc<TransferPlan>,

@@ -141,6 +141,21 @@ impl fmt::Debug for Prepared {
     }
 }
 
+/// A terminal handoff. Keep this value alive until the held request is durable.
+pub struct HeldPreparation {
+    pub held: HeldProof,
+    pub(super) claim: Option<LiveClaim>,
+}
+
+impl fmt::Debug for HeldPreparation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldPreparation")
+            .field("held", &self.held)
+            .field("claimed", &self.claim.is_some())
+            .finish()
+    }
+}
+
 /// The next thing the host must do for a preparation.
 #[derive(Debug)]
 pub enum PrepareStep {
@@ -155,9 +170,7 @@ pub enum PrepareStep {
         call: Call,
     },
     /// A multisig's request, held for its co-owners (`ProofStep::Held`).
-    Held {
-        held: HeldProof,
-    },
+    Held(HeldPreparation),
     /// A resumed request past the pool's window (`ProofStep::Expired`).
     Expired,
     Failed {

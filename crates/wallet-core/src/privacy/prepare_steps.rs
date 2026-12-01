@@ -352,7 +352,10 @@ impl<E: Entropy> ProofPreparation<E> {
                     claim: self.claim.take(),
                 })
             }
-            ProofStep::Held { held } => PrepareStep::Held { held },
+            ProofStep::Held { held } => PrepareStep::Held(super::prepare::HeldPreparation {
+                held,
+                claim: self.claim.take(),
+            }),
             ProofStep::Expired => PrepareStep::Expired,
             ProofStep::Failed { refusal } => self.retry_or(refusal),
         }
