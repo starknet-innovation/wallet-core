@@ -305,10 +305,16 @@ fn replay(line: &Value) {
                 assert_eq!(event["prove"].as_u64(), block, "{name}");
                 match event["outcome"].as_str().unwrap() {
                     "ok" => {
-                        let proved = format!(
-                            r#"{{"jsonrpc":"2.0","id":{NOW},"result":{{"l2_to_l1_messages":[{{"from_address":"{pool}","payload":["0x5ca1ab1e","0x0"],"to_address":"0x0"}}],"proof":"cHJvb2Y=","proof_facts":["0x1"]}}}}"#
-                        );
-                        prep.advance(&host, http(id, 200, &proved)).unwrap()
+                        let mut proved = json!({
+                            "jsonrpc": "2.0", "id": NOW,
+                            "result": {
+                                "l2_to_l1_messages": [{"from_address": pool, "payload": ["0x5ca1ab1e", "0x0"], "to_address": "0x0"}],
+                                "proof": "cHJvb2Y="
+                            }
+                        });
+                        crate::strk20_support::bind_scripted_reply(&mut proved, block.unwrap());
+                        prep.advance(&host, http(id, 200, &proved.to_string()))
+                            .unwrap()
                     }
                     outcome => prep.advance(&host, failed_reply(id, outcome)).unwrap(),
                 }

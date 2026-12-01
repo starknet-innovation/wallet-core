@@ -14,6 +14,7 @@ use super::invocation::ProofInvocation;
 use super::json::MAX_SAFE_INTEGER;
 use super::judge;
 use super::proof::{judge_proof, CallAndProof, Proof, ProofLimits, ProofRefusal, APPLY_ACTIONS};
+use super::proof_facts::binds_pool_message;
 use crate::send::calls::Call;
 use crate::{felt, Felt};
 
@@ -181,12 +182,36 @@ struct ScreeningSignature {
 /// busy error (`-32005`) is retried whatever its `id` and `jsonrpc` say, as `callOnce` checks
 /// neither. Stricter than the SDK everywhere else: a result, or any other error, must answer
 /// this request (`"jsonrpc":"2.0"`, this `id`).
+/// This structural parser is also used for SDK parity transcripts. A live job additionally
+/// checks the message commitment and the proving block before returning the result.
 pub fn judge_prove_reply(
     status: u16,
     body: &[u8],
     id: u64,
     pool: &Felt,
     limits: &ProofLimits,
+) -> ProveOutcome {
+    judge_reply(status, body, id, pool, limits, None)
+}
+
+pub(super) fn judge_job_reply(
+    status: u16,
+    body: &[u8],
+    id: u64,
+    pool: &Felt,
+    limits: &ProofLimits,
+    proving_block: u64,
+) -> ProveOutcome {
+    judge_reply(status, body, id, pool, limits, Some(proving_block))
+}
+
+fn judge_reply(
+    status: u16,
+    body: &[u8],
+    id: u64,
+    pool: &Felt,
+    limits: &ProofLimits,
+    proving_block: Option<u64>,
 ) -> ProveOutcome {
     if !(200..300).contains(&status) {
         // `ProvingServiceHttpError`'s message, which the extension's retry rule reads.
@@ -202,7 +227,7 @@ pub fn judge_prove_reply(
     if body.len() > MAX_PROVE_RESPONSE_BYTES {
         return invalid;
     }
-    let Ok(Value::Object(reply)) = serde_json::from_slice::<Value>(body) else {
+    let Ok(Value::Object(mut reply)) = serde_json::from_slice::<Value>(body) else {
         return invalid;
     };
     let answers = reply.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
@@ -216,8 +241,8 @@ pub fn judge_prove_reply(
         }
         Some(error) if error_throttled(error) => ProveOutcome::Refused(ProofRefusal::Throttled),
         Some(_) if answers => ProveOutcome::Refused(ProofRefusal::ProverFailed),
-        None if answers => match reply.get("result") {
-            Some(result) => match call_and_proof(result.clone(), pool, limits) {
+        None if answers => match reply.remove("result") {
+            Some(result) => match call_and_proof(result, pool, limits, proving_block) {
                 Ok(proof) => ProveOutcome::Proved(proof),
                 Err(refusal) => ProveOutcome::Refused(refusal),
             },
@@ -261,6 +286,7 @@ fn call_and_proof(
     result: Value,
     pool: &Felt,
     limits: &ProofLimits,
+    proving_block: Option<u64>,
 ) -> Result<CallAndProof, ProofRefusal> {
     let invalid = ProofRefusal::InvalidProverReply;
     let signature_null = result
@@ -274,15 +300,21 @@ fn call_and_proof(
         return Err(invalid);
     }
     let proof_facts = felts(&result.proof_facts).ok_or(invalid)?;
+    if proving_block.is_some() && result.l2_to_l1_messages.len() != 1 {
+        return Err(ProofRefusal::UnboundCallOrProof);
+    }
     // Every message must be well formed; only the pool's is read. The SDK takes the first from
     // the pool (by its hex spelling) and falls back to no output; here there must be exactly one
     // (by value), and its payload must hold the class hash and a span.
     let mut from_pool = Vec::new();
     for message in &result.l2_to_l1_messages {
         let from = felt::parse(&message.from_address).ok_or(invalid)?;
-        felt::parse(&message.to_address).ok_or(invalid)?;
+        let to = felt::parse(&message.to_address).ok_or(invalid)?;
         let payload = felts(&message.payload).ok_or(invalid)?;
         if from == *pool {
+            if proving_block.is_some() && to != Felt::ZERO {
+                return Err(ProofRefusal::UnboundCallOrProof);
+            }
             from_pool.push(payload);
         }
     }
@@ -311,7 +343,18 @@ fn call_and_proof(
         output,
         proof_facts,
     };
-    judge_proof(call, proof, pool, &limits.clamped())
+    let judged = judge_proof(call, proof, pool, &limits.clamped())?;
+    if proving_block.is_some_and(|block| {
+        !binds_pool_message(
+            &judged.proof.proof_facts,
+            block,
+            *pool,
+            &judged.proof.output,
+        )
+    }) {
+        return Err(ProofRefusal::UnboundCallOrProof);
+    }
+    Ok(judged)
 }
 
 #[cfg(test)]

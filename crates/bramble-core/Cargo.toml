@@ -68,6 +68,8 @@ zeroize = { version = "=1.9.1", features = ["derive"], optional = true }
 [dev-dependencies]
 # Golden-fixture hashes (tests/fixtures.rs); the same version wallet-core uses for vault crypto.
 sha2 = { version = "=0.11.1" }
+# Compute scripted prover commitments independently of wallet-core's proof reply judge.
+starknet-types-core = { version = "=0.2.4", features = ["hash"] }
 # The mobile tests (tests/wallet_migration.rs seals a vault as the first mobile core did, by
 # hand); wallet-core's pins, so the lockfile holds one copy.
 aes-gcm = { version = "=0.11.1", features = ["zeroize"] }

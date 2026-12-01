@@ -155,9 +155,23 @@ pub(crate) const NO_CHANNELS: &str = r#"{"block_ref":7000,"channels":[],"cursor"
 pub(crate) const NO_NOTES: &str = r#"{"block_ref":7000,"channels":[],"subchannels":[],"notes":[],"cursor":{"channel_discovery_complete":true}}"#;
 
 pub(crate) fn proved(rpc_id: u64) -> String {
-    format!(
-        r#"{{"jsonrpc":"2.0","id":{rpc_id},"result":{{"l2_to_l1_messages":[{{"from_address":"{POOL}","payload":["0x5ca1ab1e","0x0"],"to_address":"0x0"}}],"proof":"cHJvb2Y=","proof_facts":["0x1"]}}}}"#
-    )
+    use starknet_types_core::hash::{Poseidon, StarkHash};
+    let hash = Poseidon::hash_array(&[
+        pool(),
+        Felt::ZERO,
+        Felt::TWO,
+        Felt::from(0x5ca1ab1eu64),
+        Felt::ZERO,
+    ]);
+    serde_json::json!({
+        "jsonrpc": "2.0", "id": rpc_id,
+        "result": {
+            "l2_to_l1_messages": [{"from_address": POOL, "payload": ["0x5ca1ab1e", "0x0"], "to_address": "0x0"}],
+            "proof": "cHJvb2Y=",
+            "proof_facts": ["0x50524f4f4632", "0x5649525455414c5f534e4f53", "0x1",
+                "0x5649525455414c5f534e4f5330", "0x1b58", "0x1", "0x1", "0x1", felt::canonical(&hash)]
+        }
+    }).to_string()
 }
 
 /// Runs a registration up to its first prove attempt; returns that step.
@@ -348,6 +362,39 @@ fn the_prover_reply_is_judged_against_the_pool() {
         .advance(&host, http(id(&prove), 200, &other_pool))
         .unwrap();
     assert_eq!(refusal(step), ProofRefusal::UnboundCallOrProof);
+}
+
+#[test]
+fn an_unbound_reply_closes_the_job_without_releasing_a_proof() {
+    use serde_json::{json, Value};
+
+    let reply: Value = serde_json::from_str(&proved(NOW)).unwrap();
+    let message = &reply["result"]["l2_to_l1_messages"][0];
+    for (path, value) in [
+        ("/result/proof_facts/0", json!("0x0")),
+        ("/result/proof_facts/1", json!("0x0")),
+        ("/result/proof_facts/3", json!("0x0")),
+        ("/result/proof_facts/4", json!("0x1b59")),
+        ("/result/proof_facts/7", json!("0x2")),
+        ("/result/proof_facts/8", json!("0x0")),
+        ("/result/l2_to_l1_messages/0/to_address", json!("0x1")),
+        ("/result/l2_to_l1_messages/0/payload/0", json!("0x1")),
+        ("/result/l2_to_l1_messages/0/payload/1", json!("0x1")),
+        ("/result/l2_to_l1_messages", json!([message, message])),
+    ] {
+        let mut changed = reply.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        let (mut job, host) = (job(vec![ReviewedAction::Register]), Host::new());
+        let prove = to_prove(&mut job, &host);
+        let step = job
+            .advance(&host, http(id(&prove), 200, &changed.to_string()))
+            .unwrap();
+        assert_eq!(refusal(step), ProofRefusal::UnboundCallOrProof, "{path}");
+        assert_eq!(
+            job.advance(&host, PrivacyReply::Start { now_ms: NOW }),
+            Err(PrivacyError::PlanClosed)
+        );
+    }
 }
 
 #[test]

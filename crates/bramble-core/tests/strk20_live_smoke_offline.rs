@@ -19,7 +19,7 @@ use crate::common::{live, PHRASE};
 use crate::plan_support::OZ_CLASS;
 use crate::strk20_job_parity::stream;
 use crate::strk20_live_smoke::*;
-use crate::strk20_support::proof_jobs;
+use crate::strk20_support::{bind_scripted_reply, proof_jobs};
 
 fn job(id: &str) -> Value {
     proof_jobs()
@@ -62,6 +62,7 @@ fn env_for(job: &Value) -> HashMap<&'static str, String> {
 /// recorded replies in order. A discovery body must be the recorded one.
 struct Stub {
     proving_block: u64,
+    corrupt_facts: bool,
     recorded: BTreeMap<String, VecDeque<Value>>,
     /// `(url, body length)` of every request, in order.
     calls: Vec<(String, usize)>,
@@ -79,6 +80,7 @@ impl Stub {
         }
         Self {
             proving_block: job["inputs"]["provingBlock"].as_u64().unwrap(),
+            corrupt_facts: false,
             recorded,
             calls: Vec::new(),
             slept: Vec::new(),
@@ -89,6 +91,7 @@ impl Stub {
     fn empty() -> Self {
         Self {
             proving_block: 0,
+            corrupt_facts: false,
             recorded: BTreeMap::new(),
             calls: Vec::new(),
             slept: Vec::new(),
@@ -135,6 +138,12 @@ impl Transport for Stub {
             // The job's JSON-RPC id, as the node would echo it.
             let mut value: Value = serde_json::from_str(&body).unwrap();
             value["id"] = rpc["id"].clone();
+            if route == "prover" {
+                bind_scripted_reply(&mut value, self.proving_block);
+                if self.corrupt_facts && value.get("result").is_some() {
+                    value["result"]["proof_facts"][8] = json!("0x0");
+                }
+            }
             body = value.to_string();
         }
         let status = u16::try_from(reply["status"].as_u64().unwrap()).unwrap();
@@ -222,6 +231,20 @@ fn stage_b_node(rpc: &Value) -> Option<(String, String)> {
 
 /// The reviewed network fee the stub's estimate yields under Bramble's margin, in FRI.
 const REVIEWED_FEE: u128 = 675_000_000_002_280_960;
+
+#[test]
+fn stage_b_stops_before_opening_a_send_plan_for_unbound_facts() {
+    let job = job("activate-shield");
+    let mut env = env_for(&job);
+    env.insert(SUBMIT, SUBMIT_TEXT.to_owned());
+    env.insert(MAX_FEE, REVIEWED_FEE.to_string());
+    let mut stub = Stub::new(&job);
+    stub.corrupt_facts = true;
+    let smoke = run(&|name| env.get(name).cloned(), &mut stub, stream(&job)).unwrap();
+    assert!(!smoke.proved);
+    assert_eq!(smoke.submitted, None);
+    assert!(stub.stage_b.is_empty());
+}
 
 #[test]
 fn stage_b_submits_through_the_plan_within_the_fee_cap() {

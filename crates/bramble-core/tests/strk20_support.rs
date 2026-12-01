@@ -5,7 +5,8 @@
 //! reads (`strk20_shadow_parity`) and the multisig review and refusals (`strk20_multisig_parity`).
 
 use bramble_core::strk20::invoke_calldata_item;
-use serde_json::Value;
+use serde_json::{json, Value};
+use starknet_types_core::hash::{Poseidon, StarkHash};
 use starknet_wallet_core::privacy::compiler::{CompileRefusal, Contracts};
 use starknet_wallet_core::privacy::entropy::Entropy;
 use starknet_wallet_core::privacy::job::{ProofHost, ProofJob, ProofStep};
@@ -15,6 +16,42 @@ use starknet_wallet_core::send::calls::Call;
 use starknet_wallet_core::{encode_short_string, felt, Felt};
 
 pub const JOBS: &str = include_str!("fixtures/extension-strk20-jobs.jsonl");
+
+/// Facts for a scripted reply. The proof bytes are still synthetic. Keep the captured SDK
+/// transcripts byte-identical and replace their placeholder facts only at the test transport.
+pub fn scripted_facts(pool: &str, block: u64, payload: &Value) -> Value {
+    let payload = payload.as_array().unwrap();
+    let message: Vec<_> = [
+        hex(&json!(pool)),
+        Felt::ZERO,
+        Felt::from(payload.len() as u64),
+    ]
+    .into_iter()
+    .chain(payload.iter().map(hex))
+    .collect();
+    json!([
+        "0x50524f4f4632",
+        "0x5649525455414c5f534e4f53",
+        "0x1",
+        "0x5649525455414c5f534e4f5330",
+        felt::canonical(&Felt::from(block)),
+        "0x1",
+        "0x1",
+        "0x1",
+        felt::canonical(&Poseidon::hash_array(&message))
+    ])
+}
+
+pub fn bind_scripted_reply(reply: &mut Value, block: u64) {
+    if let Some(result) = reply.get_mut("result") {
+        let message = &result["l2_to_l1_messages"][0];
+        result["proof_facts"] = scripted_facts(
+            message["from_address"].as_str().unwrap(),
+            block,
+            &message["payload"],
+        );
+    }
+}
 
 /// Drives `job` from `Start` (at `now_ms`) until it ends, asking `answer` for the host's side of
 /// each `Post`, `Rpc` and `Wait`; returns the terminal step. The one loop the replays and the

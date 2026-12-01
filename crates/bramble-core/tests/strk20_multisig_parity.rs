@@ -32,7 +32,7 @@ use starknet_wallet_core::send::types::SignRefusal;
 use starknet_wallet_core::{felt, Felt, NetworkId, SecretFelt, StarkSignature};
 
 use crate::strk20_job_parity::{fresh, network, replay, stream, Run};
-use crate::strk20_support::{is_multisig, lines};
+use crate::strk20_support::{is_multisig, lines, scripted_facts};
 
 fn line(id: &str) -> Value {
     lines()
@@ -127,7 +127,14 @@ fn assert_proved(run: &Run, job: &Value) {
     let recorded = &expected["proof"];
     assert_eq!(proof.proof.data, recorded["data"].as_str().unwrap(), "{id}");
     assert_eq!(proof.proof.output, felts(&recorded["output"]), "{id}");
-    assert_eq!(proof.proof.proof_facts, felts(&recorded["proof_facts"]));
+    assert_eq!(
+        proof.proof.proof_facts,
+        felts(&scripted_facts(
+            job["inputs"]["pool"].as_str().unwrap(),
+            job["inputs"]["provingBlock"].as_u64().unwrap(),
+            &recorded["output"],
+        ))
+    );
 }
 
 /// Phase 1 run fresh: the held record it ends in, and the run.

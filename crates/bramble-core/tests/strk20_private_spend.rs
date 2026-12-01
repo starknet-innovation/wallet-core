@@ -14,6 +14,7 @@ use starknet_wallet_core::privacy::hashes::compute_note_id;
 use starknet_wallet_core::send::maturity_store::MATURITY_FILE;
 use starknet_wallet_core::{compute_channel_key, felt, Felt, SecretFelt};
 
+use crate::strk20_support::scripted_facts;
 use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, NOW, PHRASE};
 
 const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
@@ -65,6 +66,7 @@ struct Script {
     balance: u64,
     pool_fee: &'static str,
     reject_preferred: bool,
+    corrupt_facts: bool,
     relay_pool_fee: &'static str,
     proof_validity: &'static str,
 }
@@ -89,6 +91,7 @@ impl Script {
             balance: 47,
             pool_fee: "0x2a",
             reject_preferred: false,
+            corrupt_facts: false,
             relay_pool_fee: "0x2a",
             proof_validity: "0x100",
         }
@@ -256,6 +259,13 @@ impl Script {
             .any(|span| span == user_span));
         let row = fixture(self.kind);
         let proof = &row["proof"];
+        let block = request["params"]["block_id"]["block_number"]
+            .as_u64()
+            .unwrap();
+        let mut facts = scripted_facts(&self.pool, block, &proof["output"]);
+        if self.corrupt_facts {
+            facts[8] = json!("0x0");
+        }
         http(
             id,
             200,
@@ -263,7 +273,7 @@ impl Script {
                 request["id"].as_u64().unwrap(),
                 json!({
                     "l2_to_l1_messages": [{"from_address": self.pool, "to_address": "0x0", "payload": proof["output"]}],
-                    "proof": proof["data"], "proof_facts": proof["proof_facts"],
+                    "proof": proof["data"], "proof_facts": facts,
                 }),
             ),
         )
@@ -424,6 +434,8 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
         let row = fixture(kind);
         let mut expected = row["calls"][1]["body"].clone();
         expected["id"] = json!(id);
+        expected["params"]["transaction"]["apply_action"]["proof_facts"] =
+            scripted_facts(&script.pool, 7000, &row["proof"]["output"]);
         assert_eq!(body, expected);
         let journal = dir.path().join(MATURITY_FILE);
         let record = || serde_json::from_slice::<Value>(&std::fs::read(&journal).unwrap()).unwrap();

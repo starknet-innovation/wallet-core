@@ -1130,11 +1130,36 @@ Features, smallest and least dependent first:
     (`compute_channel_key`, `compute_identity_key`) live in `kms`, over the tagged hash in
     `kms::poseidon`, which runs the sponge locally over the Poseidon permutation of the
     `starknet-types-core` Krusty pins, so the key is never copied to an unwiped heap buffer;
-    no Krusty export was waited on. (3) Checking `proof_facts` against the output: not done (the
-    judge bounds their length only); Stage B (#226) produced a real proof to check it against.
-    (4) Licence: open, with legal,
-    before release. The SDK repository is Apache-2.0 and its `sdk/package.json` says ISC; a port
-    is a derivative work.
+    no Krusty export was waited on. (3) `ProofJob` now checks the `proof_facts` header and proving
+    block, and binds the pool's single zero-destination message to the facts before returning
+    `Finished`, for fresh and resumed jobs. Stage B's public `PROOF2` facts match the commitment
+    recomputed from its submitted `apply_actions` call. The node exposes the facts on request;
+    the original proof bytes still need an approved capture for local verifier validation.
+    (4) Licence: open with legal before further distribution. The exact SDK pin is
+    `b40bf109c8e5b97d9d6e8ec6db48b16b9d10a106` (`0.14.3-rc.8`). Its root `LICENSE` is Apache-2.0,
+    its `sdk/package.json` declares ISC, and the pinned tree has no `NOTICE` file.
+  - *SDK licence review inventory.* Start with the source headers and the S1–S7 diffs, then
+    review the fixture generator and the built artifacts. Upstream paths below are under `sdk/src`.
+
+    | Upstream SDK | Wallet-core port |
+    | --- | --- |
+    | `utils/{crypto,hashes}.ts` | `kms`, `privacy/{entropy,hashes}` |
+    | `internal/{client-actions,serialization,proof-invocation-factory}.ts` | `privacy/{client_actions,invocation}` |
+    | `internal/{indexer-discovery,channel}.ts`, `interfaces.ts` | `privacy/{discovery,outgoing,incoming}` |
+    | `internal/{compiler,pool-simulator}.ts` | `privacy/{compiler,simulator}` |
+    | `internal/{private-transfers,proving-service,proving-service-provider,screening-calldata}.ts` | `privacy::{job,prover}` and job steps |
+    | `internal/{shadow-account-address,shadow-accounts}.ts` | `privacy::shadow` |
+    | Cairo pool `validate_proof` and the SDK's Cairo reference data | The new message-commitment check in `privacy::proof_facts` and its reference-vector test |
+
+    The generated primitives, shadow and job fixtures have separate provenance in the
+    [fixture inventory](../crates/bramble-core/tests/fixtures/README.md). The source port entered
+    public `main` in #186 and is present in the [v0.12.0 GitHub source release](https://github.com/starknet-innovation/wallet-core/releases/tag/v0.12.0).
+    The [v0.12.0 crates.io workflow](https://github.com/starknet-innovation/wallet-core/actions/runs/46500783674)
+    was awaiting review on 2026-12-01. Check both crate archives, the WASM package and bundled
+    extension, and the iOS and Android libraries and app notices for actual inclusion and
+    distribution status. The workspace and private npm package currently declare MIT. Legal should
+    resolve the applicable terms for the port and fixtures, approve attribution, modification
+    notices and package metadata, and decide whether earlier distributions need corrections.
   - *Submitting a proof* (#223). The proof-bearing INVOKE (SNIP-36) is `send::proof_invoke`:
     its hash (`sign::invoke_hash_with_proof`, through Krusty), its bodies (`InvokeTx::proof`),
     `submitPrepared`'s shape rule (`check_shape`) and `provingBlock`'s maturity rule
@@ -1221,9 +1246,14 @@ Features, smallest and least dependent first:
     amount and fee caps, and the mobile app journeys before advertising capabilities.
     Sponsored shield, shadow accounts, multisig and dapp approvals remain separate.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
-    `proof_facts` against the proof is tracked separately (#182 decision 3). The Bramble journeys
-    and mobile capability gates remain for activation and shield. Sponsored shield, private send
-    and unshield, shadow accounts, and multisig STRK20 follow. The apps use their native HTTP stacks.
+    `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
+    `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).
+    The crates.io verifier `stwo-privacy-circuit-verify` 1.3.1 uses a different proof header and
+    output digest from that path.
+    A wallet integration needs the matching release, bounded parsing of untrusted proofs and
+    verification on native and wasm32. The Bramble journeys
+    and mobile capability gates remain for activation and shield. The apps use their native
+    HTTP stacks.
   - *Following upstream.* The port is pinned to the extension's SDK pin and moves only when the
     extension does; every bump is re-reviewed as #182's "Following upstream" says (diff the
     ported files in `sdk/src`, regenerate the fixtures, port the diff, update the README row),

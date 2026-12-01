@@ -9,8 +9,8 @@
 //! and none left over. The SDK ran the two walks concurrently, so each route is replayed in its
 //! own order. What each line records decides what the job must end in:
 //!
-//! - `outcome.callAndProof`: finished with exactly that call and proof, after waiting the retry
-//!   policy's delay for every busy prover reply;
+//! - `outcome.callAndProof`: finished with that call, proof bytes and output after waiting the
+//!   retry policy's delay for every busy reply. The script supplies matching proof facts;
 //! - an empty `signing`: refused by the compiler with the refusal the SDK's error names, nothing
 //!   signed;
 //! - `sdk.createProofInvocation.warnings` (`USER_LINKAGE`): `PrivacyLeak` with nothing signed and
@@ -37,7 +37,9 @@ use starknet_wallet_core::privacy::types::PrivacyReply;
 use starknet_wallet_core::send::types::SignRefusal;
 use starknet_wallet_core::{felt, Error, Felt, NetworkId, SecretFelt, StarkSignature};
 
-use crate::strk20_support::{compile_refusal, contracts, drive, proof_jobs, reviewed};
+use crate::strk20_support::{
+    bind_scripted_reply, compile_refusal, contracts, drive, proof_jobs, reviewed, scripted_facts,
+};
 
 /// The generator's pinned clock, the SDK's `Date.now()`.
 const NOW: u64 = 1_800_000_000_000;
@@ -257,10 +259,30 @@ pub fn replay<E: Entropy>(job: &Value, host: &dyn ProofHost, mut proof_job: Proo
                 "{id}: {purpose:?} body"
             );
             let reply = &recorded["reply"];
+            let response_body = reply["body"].as_str().unwrap();
+            let body = if *purpose == ProofPurpose::Prove {
+                let request: Value = serde_json::from_slice(body).unwrap();
+                let block = request["params"]["block_id"]["block_number"]
+                    .as_u64()
+                    .unwrap();
+                match serde_json::from_str::<Value>(response_body) {
+                    Ok(mut value) if value.get("result").is_some() => {
+                        assert_eq!(
+                            value["result"]["proof_facts"],
+                            job["outcome"]["callAndProof"]["proof"]["proof_facts"]
+                        );
+                        bind_scripted_reply(&mut value, block);
+                        value.to_string().into_bytes()
+                    }
+                    _ => response_body.as_bytes().to_vec(),
+                }
+            } else {
+                response_body.as_bytes().to_vec()
+            };
             PrivacyReply::Http {
                 id: *step_id,
                 status: u16::try_from(reply["status"].as_u64().unwrap()).unwrap(),
-                body: reply["body"].as_str().unwrap().as_bytes().to_vec(),
+                body,
                 now_ms: NOW,
             }
         }
@@ -350,7 +372,11 @@ fn every_recorded_job_runs_as_the_sdk_ran_it() {
             assert_eq!(proof.proof.output, hexes(&expected["output"]), "{id}");
             assert_eq!(
                 proof.proof.proof_facts,
-                hexes(&expected["proof_facts"]),
+                hexes(&scripted_facts(
+                    job["inputs"]["pool"].as_str().unwrap(),
+                    job["inputs"]["provingBlock"].as_u64().unwrap(),
+                    &expected["output"]
+                )),
                 "{id}"
             );
             // One wait per busy reply: every recorded prove reply but the last.

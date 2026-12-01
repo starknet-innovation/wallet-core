@@ -171,3 +171,22 @@ fn a_late_success_still_records_the_hash_of_the_handed_off_write() {
         serde_json::from_slice(&std::fs::read(dir.path().join(MATURITY_FILE)).unwrap()).unwrap();
     assert_eq!(record[0]["transactionHash"], "0xabc");
 }
+
+#[test]
+fn unbound_facts_stop_before_relay_handoff_and_journaling() {
+    use bramble_core::Strk20ProofError;
+
+    let (dir, core) = wallet();
+    let mut script = Script::new(&core, Strk20SpendKind::Unshield);
+    script.corrupt_facts = true;
+    let session = script.open(&core);
+    script.review(&session).unwrap();
+    let first = session.confirm(NOW).unwrap();
+    assert!(matches!(
+        script.drive(&session, first, true),
+        Err(Strk20SpendError::Proof {
+            error: Strk20ProofError::Refused
+        })
+    ));
+    assert!(!dir.path().join(MATURITY_FILE).exists());
+}

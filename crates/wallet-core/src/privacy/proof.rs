@@ -187,7 +187,7 @@ pub enum ProofRefusal {
     /// The call or proof is over a bound.
     InvalidCallOrProof,
     /// The call is not the configured pool's `apply_actions`, or the proof is empty or partial
-    /// (the prover's reply has no message from the pool, or more than one).
+    /// or its message does not match the proof facts and requested block.
     UnboundCallOrProof,
     /// The prover answered with an error it does not ask to be retried (any HTTP status but 503,
     /// any JSON-RPC code but `-32005`), or kept asking past the retry policy. Its text is dropped.
