@@ -6,7 +6,8 @@
 //! `dapp_sign_device.rs`), and answers the chain methods (add-chain, switch-chain and
 //! deployment data, `dapp_chain.rs`), watch-asset (`dapp_watch.rs`, `dapp_watch_nft.rs`) and a call batch
 //! (`dapp_invoke.rs`, through the plan the person confirms). A declare is refused, by decision,
-//! and the STRK20 methods wait on P15. Nothing signs without a queued card the person approved.
+//! and P15 registration and balance disclosures use the same queue. Nothing signs without a
+//! queued card the person approved.
 //!
 //! The host establishes the asking origin (the main frame's committed `https` origin) and passes
 //! each request with an id of its own. A request that needs the person comes back `Pending` (or
@@ -43,6 +44,7 @@ use crate::dapp_chain::PendingRead;
 use crate::dapp_invoke::{InFlight, InvokeCard};
 use crate::dapp_sign::SignCard;
 use crate::dapp_sign_read::PendingSign;
+use crate::dapp_strk20::{PendingStrk20, Strk20Card, Strk20Request};
 use crate::dapp_watch::{watch_dedupe, WatchCard};
 use crate::dapp_watch_nft::WatchNftCard;
 use crate::networks::NetworkId;
@@ -95,6 +97,7 @@ pub(crate) enum Card {
     WatchAsset(WatchCard),
     Invoke(InvokeCard),
     WatchNft(WatchNftCard),
+    Strk20(Strk20Card),
 }
 
 /// Which result a held request wants.
@@ -110,6 +113,7 @@ pub(crate) enum Shape {
     True,
     /// `wallet_addInvokeTransaction`: `{ transaction_hash }`, answered by `settle_invoke`.
     Invoke,
+    Strk20,
 }
 
 enum Outcome {
@@ -142,6 +146,7 @@ pub(crate) struct State {
     pub(crate) in_flight: HashMap<String, InFlight>,
     /// Approved typed-data cards waiting on their account's live read or device, by card id.
     pub(crate) signing: HashMap<String, PendingSign>,
+    pub(crate) strk20: HashMap<String, PendingStrk20>,
 }
 
 /// The dapp requests of one wallet. Thread-safe; every method takes `&self`.
@@ -176,7 +181,7 @@ fn shaped(shape: Shape, account: Option<&DappAccount>) -> DappReply {
         Shape::Addresses => addresses(&accounts),
         Shape::View => accounts_view(&accounts),
         // Never held on a connect card.
-        Shape::Signature | Shape::True | Shape::Invoke => {
+        Shape::Signature | Shape::True | Shape::Invoke | Shape::Strk20 => {
             return error(WalletRpcError::unknown_error())
         }
     })
@@ -270,7 +275,7 @@ impl DappSession {
             Card::SwitchChain(network) => Some(switch_dedupe(*network)),
             Card::WatchAsset(card) => Some(watch_dedupe(card.token.network, &card.token.address)),
             Card::WatchNft(card) => Some(card.dedupe()),
-            Card::Sign(_) | Card::Invoke(_) => None,
+            Card::Sign(_) | Card::Invoke(_) | Card::Strk20(_) => None,
         };
         let queued = match state.queue.enqueue(origin, dedupe, card, now, None) {
             Ok(Ok(queued)) => queued,
@@ -307,6 +312,15 @@ impl DappSession {
         kind: impl FnOnce(&Card) -> bool,
     ) -> Option<(String, Card, Vec<Waiter>)> {
         let mut state = crate::wallet::guard(&self.state);
+        self.claim_in(&mut state, approval_id, kind)
+    }
+
+    pub(crate) fn claim_in(
+        &self,
+        state: &mut State,
+        approval_id: &str,
+        kind: impl FnOnce(&Card) -> bool,
+    ) -> Option<(String, Card, Vec<Waiter>)> {
         let now = self.wallet.now().monotonic_ms;
         let id = ApprovalId::from_echo(approval_id);
         if !kind(&state.queue.get(&id, now)?.payload) {
@@ -331,6 +345,7 @@ impl DappSession {
                 reads: HashMap::new(),
                 in_flight: HashMap::new(),
                 signing: HashMap::new(),
+                strk20: HashMap::new(),
             }),
             feed: Mutex::new(PhishingFeed::new(PHISHING_FEED)),
         })
@@ -356,6 +371,16 @@ impl DappSession {
             Err(refusal) => return Ok(error(refusal)),
         };
         match &page {
+            PageRequest::Strk20Register => {
+                return Ok(self.request_strk20(&origin, Strk20Request::Register, request_id));
+            }
+            PageRequest::Spec(Request::Strk20Balances { tokens }) => {
+                return Ok(self.request_strk20(
+                    &origin,
+                    Strk20Request::Balances(tokens.clone()),
+                    request_id,
+                ));
+            }
             PageRequest::Spec(Request::SignTypedData { typed_data }) => {
                 return Ok(self.request_sign(&origin, typed_data, request_id));
             }
@@ -374,6 +399,9 @@ impl DappSession {
         }
         let outcome = self.with_site(&origin, shown, false, |site, _| {
             Ok(match &page {
+                PageRequest::Strk20Register => {
+                    Outcome::Reply(error(WalletRpcError::unknown_error()))
+                }
                 PageRequest::GrantedAccounts => Outcome::Reply(shaped(Shape::View, site.granted())),
                 PageRequest::RequestAccounts => ask_accounts(site, false, Shape::View),
                 PageRequest::Spec(Request::RequestAccounts { silent }) => {

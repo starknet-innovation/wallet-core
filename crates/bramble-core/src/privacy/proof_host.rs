@@ -26,6 +26,7 @@ pub(super) struct WalletProofHost<'a> {
     pub core: &'a Weak<WalletCore>,
     pub acting: &'a PlanAccount,
     pub maturity: &'a MaturityAccess,
+    pub dapp_origin: Option<&'a str>,
     pub keys: [Option<(Felt, Felt)>; 2],
 }
 
@@ -33,11 +34,12 @@ impl PrivacyHost for WalletProofHost<'_> {
     fn viewing_key(&self, chain_id: &str, pool_address: &str) -> Option<SecretFelt> {
         self.core
             .upgrade()?
-            .plan_viewing_key(
+            .plan_viewing_key_bound(
                 self.acting.generation,
                 &self.acting.account_id,
                 chain_id,
                 pool_address,
+                self.dapp_origin,
             )
             .ok()
     }
@@ -55,7 +57,13 @@ impl ProofHost for WalletProofHost<'_> {
         self.core
             .upgrade()
             .ok_or(SignRefusal::Locked)?
-            .plan_sign(self.acting.generation, &self.acting.account_id, hash, false)
+            .plan_sign_bound(
+                self.acting.generation,
+                &self.acting.account_id,
+                hash,
+                false,
+                self.dapp_origin,
+            )
             .map_err(|error| match error {
                 CoreError::Locked | CoreError::NoWallet => SignRefusal::Locked,
                 _ => SignRefusal::Failed,

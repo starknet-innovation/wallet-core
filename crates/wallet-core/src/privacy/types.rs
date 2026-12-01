@@ -85,8 +85,16 @@ pub enum PrivacyStep {
     Wait { delay_ms: u32 },
     /// Terminal. The plan is closed.
     Finished { state: PrivacyState },
+    /// Only a disclosure read returns this terminal result. Entries use wire addresses and amounts.
+    Disclosed { balances: Vec<DisclosedBalance> },
     /// Terminal. The plan is closed.
     Failed { failure: PrivacyFailure },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct DisclosedBalance {
+    pub token: String,
+    pub balance: String,
 }
 
 impl fmt::Debug for PrivacyStep {
@@ -112,6 +120,10 @@ impl fmt::Debug for PrivacyStep {
                 .finish(),
             Self::Wait { delay_ms } => f.debug_struct("Wait").field("delay_ms", delay_ms).finish(),
             Self::Finished { state } => f.debug_struct("Finished").field("state", state).finish(),
+            Self::Disclosed { balances } => f
+                .debug_struct("Disclosed")
+                .field("count", &balances.len())
+                .finish(),
             Self::Failed { failure } => f.debug_struct("Failed").field("failure", failure).finish(),
         }
     }

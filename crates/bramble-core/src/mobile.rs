@@ -43,6 +43,7 @@ mod dapp_sign;
 mod dapp_sign_device;
 mod dapp_sign_read;
 mod dapp_sites;
+mod dapp_strk20;
 mod dapp_watch;
 mod dapp_watch_nft;
 mod ffi_coordination;
@@ -129,6 +130,7 @@ pub use dapp_invoke::DappInvokeStart;
 pub use dapp_session::{DappReply, DappSession, DappSettled};
 pub use dapp_sign::SignRow;
 pub use dapp_sign_read::DappSignStep;
+pub use dapp_strk20::{DappStrk20Reply, DappStrk20Step};
 pub use dapp_watch_nft::DappWatchNftStep;
 pub use ffi_coordination::{
     CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, RelayPolicy,

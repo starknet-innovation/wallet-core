@@ -81,6 +81,24 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   nothing while the plan runs, then the page's answer: `{ transaction_hash }` once the node
   accepted it, USER_REFUSED_OP if the plan closed with nothing signed, UNKNOWN_ERROR if it
   closed after.
+- **STRK20 registration and balances.** Show the origin and the reviewed account. On a
+  registration card, disclose that registration publicly links the account and its viewing
+  public key. On a balances card, show the requested tokens or that an empty list means all
+  nonzero private balances. Call `approve_strk20(approval_id, now_ms)` after consent, then
+  keep driving the same approval id through `advance_strk20`.
+
+  | Step | Host does |
+  | --- | --- |
+  | `Read { network, step }` | Relay the balance read on that network. Echo its request id with `DappStrk20Reply::Privacy`. |
+  | `Prepare { network, step }` | Relay proof preparation on that network. Echo its request id with `DappStrk20Reply::Privacy`. |
+  | `Send { network, step }` | Drive the registration transaction using `DappStrk20Reply::Send`. Submit a write request at most once. |
+  | `FeeReview { review }` | Show the exact registration transaction and fee. Send `StepReply::Confirm` after the person's confirmation or call `cancel_strk20` on dismissal. |
+  | `Settled { replies }` | Deliver the balances array or transaction hash to the original requester, or deliver the refusal. |
+
+  Proof and read POST bodies are opaque and can contain the viewing key. Relay them only to
+  the specified URL, with logging, redirects and caching disabled. Never send them to the page.
+  A page withdrawal discards both an approved read and any further registration steps.
+
 - **SignTypedData**: `approve_sign_typed_data(approval_id, reviewed_account_id, now_ms)`
   returns a `DappSignStep`; loop until `Settled`:
 
@@ -103,7 +121,7 @@ kind, answers nothing (an empty list, `Settled { settled: [] }`, or `Ignored` fo
   plenty) and after every other call. It answers expired and evicted cards as a deny is
   answered.
 - **Idle lock.** Only the person's decisions that act through the vault renew it: `approve_connect`,
-  `approve_switch_chain`, `approve_invoke` and `approve_sign_typed_data`. A page's requests,
+  `approve_switch_chain`, `approve_invoke`, `approve_sign_typed_data` and `approve_strk20`. A page's requests,
   reads, device steps, `deny`, `approve_watch_asset` and `approve_watch_nft` never do. A lock
   voids an in-progress NFT ownership read, a typed-data signing (live read or device), or a
   plan that has not signed.
@@ -120,5 +138,5 @@ until it expires.
 ## What is not here
 
 - `wallet_addDeclareTransaction` is refused (163) on mobile, by decision (`docs/PLAN.md`, P16).
-- The STRK20 methods wait on P15.
+- STRK20 invoke, proof preparation and shadow commitment requests wait on their P15 flows.
 - The inpage provider script, the WebView bridge and the approval screens are Bramble's.

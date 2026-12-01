@@ -31,8 +31,21 @@ impl WalletCore {
         chain_id: &str,
         pool_address: &str,
     ) -> Result<SecretFelt, CoreError> {
+        self.plan_viewing_key_bound(generation, account_id, chain_id, pool_address, None)
+    }
+
+    pub(crate) fn plan_viewing_key_bound(
+        &self,
+        generation: u64,
+        account_id: &str,
+        chain_id: &str,
+        pool_address: &str,
+        origin: Option<&str>,
+    ) -> Result<SecretFelt, CoreError> {
         self.with_session(false, |session| {
-            if self.lock_epoch.load(Ordering::SeqCst) != generation {
+            if self.lock_epoch.load(Ordering::SeqCst) != generation
+                || !crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin)
+            {
                 return Err(CoreError::Locked);
             }
             let payload = &session.payload;
@@ -43,16 +56,11 @@ impl WalletCore {
     }
 }
 
-#[uniffi::export]
 impl WalletCore {
-    /// A private-balance read for the vault record `account_id` (on its own network). Requires an
-    /// unlocked wallet and records the session generation, so a lock (even one followed by a new
-    /// unlock) fails the plan `Locked` at its next derivation. `UnknownAccount` for a record that is
-    /// missing; `NotConfigured` when the network has no plain
-    /// routing: Sepolia today, and any network whose routing turns OHTTP on.
-    pub fn prepare_privacy_read(
-        self: Arc<Self>,
+    pub(crate) fn prepare_privacy_disclosure(
+        self: &Arc<Self>,
         account_id: String,
+        tokens: Option<Vec<String>>,
     ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
         let (network, address, generation, ledger) = self
             .with_session(false, |session| {
@@ -72,7 +80,12 @@ impl WalletCore {
         if ledger {
             return Err(PrivacyError::LedgerAccount);
         }
-        let route = config::route_for(network).ok_or(PrivacyError::NotConfigured)?;
+        let route = if tokens.is_some() {
+            wallet_core::privacy::config::route_for(&config::routing().routes, network).cloned()
+        } else {
+            config::route_for(network)
+        }
+        .ok_or(PrivacyError::NotConfigured)?;
         let address = felt::parse_non_zero(&address).ok_or(PrivacyError::UnknownAccount)?;
         let plan = wallet_core::privacy::plan::PrivacyReadPlan::new(
             networks::info(network),
@@ -81,6 +94,21 @@ impl WalletCore {
             route,
             config::routing().limits.clone(),
         )?;
-        Ok(PrivacyReadPlan::new(&self, account_id, generation, plan))
+        let plan = match tokens {
+            Some(tokens) => plan.for_disclosure(tokens)?,
+            None => plan,
+        };
+        Ok(PrivacyReadPlan::new(self, account_id, generation, plan))
+    }
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// Opens a private-balance read for an unlocked wallet account.
+    pub fn prepare_privacy_read(
+        self: Arc<Self>,
+        account_id: String,
+    ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
+        self.prepare_privacy_disclosure(account_id, None)
     }
 }

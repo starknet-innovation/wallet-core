@@ -60,6 +60,7 @@ pub const DAPP_POLICY: RequestPolicy = RequestPolicy {
     reserved_network_names: RESERVED_NETWORK_NAMES,
     // `MAX_CHAIN_URLS`: without a bound one approved card could fill the preferences record.
     max_chain_urls: 4,
+    max_strk20_tokens: 64,
 };
 
 /// The extension's built-in network names (`STARKNET_NETWORKS`), which a page may not give a
@@ -92,11 +93,11 @@ pub enum PageRequest {
     /// `mc_requestAccounts`: `wallet_requestAccounts`, answered with the accounts view
     /// (`{ accounts, ok }`) rather than addresses.
     RequestAccounts,
+    Strk20Register,
 }
 
 /// Reads a page's request as `readProviderRequestArguments` and `toRuntimeMessage` do. The
 /// `mc_*` methods take no params at all; `mc_requestAccounts` asks as `wallet_requestAccounts`.
-/// `mc_strk20Register` waits for STRK20 (P15) and is refused as unknown until then.
 pub fn read_page_request(
     method: &str,
     params: Option<&str>,
@@ -110,7 +111,7 @@ pub fn read_page_request(
     match method {
         "mc_accounts" => no_params().map(|()| PageRequest::GrantedAccounts),
         "mc_requestAccounts" => no_params().map(|()| PageRequest::RequestAccounts),
-        "mc_strk20Register" => Err(WalletRpcError::unknown_error()),
+        "mc_strk20Register" => no_params().map(|()| PageRequest::Strk20Register),
         _ => read_request(method, params, &DAPP_POLICY).map(PageRequest::Spec),
     }
 }
@@ -183,7 +184,7 @@ mod tests {
             read_page_request("mc_requestAccounts", None),
             Ok(PageRequest::RequestAccounts)
         );
-        for method in ["mc_accounts", "mc_requestAccounts"] {
+        for method in ["mc_accounts", "mc_requestAccounts", "mc_strk20Register"] {
             for params in ["[]", "{}", "null"] {
                 assert_eq!(
                     read_page_request(method, Some(params)),
@@ -194,7 +195,7 @@ mod tests {
         }
         assert_eq!(
             read_page_request("mc_strk20Register", None),
-            Err(WalletRpcError::unknown_error())
+            Ok(PageRequest::Strk20Register)
         );
     }
 

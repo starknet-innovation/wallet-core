@@ -331,6 +331,9 @@ pub fn drive(
                 run.outcome = Some(Ok(state));
                 return run;
             }
+            PrivacyStep::Disclosed { .. } => {
+                panic!("a wallet balance read returned a dapp disclosure");
+            }
             PrivacyStep::Failed { failure } => {
                 run.outcome = Some(Err(failure));
                 return run;

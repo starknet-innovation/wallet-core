@@ -130,6 +130,15 @@ impl U256 {
         })
     }
 
+    /// Lowercase hex with a `0x` prefix and no leading zeros.
+    pub fn to_hex(self) -> String {
+        if self.high == 0 {
+            format!("{:#x}", self.low)
+        } else {
+            format!("0x{:x}{:032x}", self.high, self.low)
+        }
+    }
+
     /// Base-10 spelling, no leading zeros.
     pub fn to_decimal(self) -> String {
         crate::rpc::u256_to_decimal(self.low, self.high)

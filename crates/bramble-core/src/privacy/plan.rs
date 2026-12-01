@@ -25,6 +25,7 @@ pub struct PrivacyReadPlan {
     /// The session generation (`lock_epoch`) the plan was prepared in.
     generation: u64,
     plan: Mutex<Plan>,
+    pub(crate) dapp_origin: Option<String>,
 }
 
 impl PrivacyReadPlan {
@@ -39,7 +40,20 @@ impl PrivacyReadPlan {
             account_id,
             generation,
             plan: Mutex::new(plan),
+            dapp_origin: None,
         })
+    }
+
+    pub(crate) fn advance_core(
+        &self,
+        reply: PrivacyReply,
+    ) -> Result<wallet_core::privacy::types::PrivacyStep, PrivacyError> {
+        let mut plan = self.lock_plan();
+        if self.core.upgrade().is_none() {
+            plan.close();
+            return Err(PrivacyError::PlanClosed);
+        }
+        plan.advance(self, reply).map_err(PrivacyError::from)
     }
 
     fn lock_plan(&self) -> MutexGuard<'_, Plan> {
@@ -58,14 +72,7 @@ impl PrivacyReadPlan {
     /// or a reply kind the current step does not expect, returns `OutOfOrder` and closes the plan.
     /// `Finished` and `Failed` close it too.
     pub fn advance(&self, reply: PrivacyReply) -> Result<PrivacyStep, PrivacyError> {
-        let mut plan = self.lock_plan();
-        if self.core.upgrade().is_none() {
-            plan.close();
-            return Err(PrivacyError::PlanClosed);
-        }
-        plan.advance(self, reply)
-            .map(PrivacyStep::from)
-            .map_err(PrivacyError::from)
+        self.advance_core(reply).map(PrivacyStep::from)
     }
 
     /// Stops the plan and drops its cursor and totals. Idempotent.
@@ -84,7 +91,13 @@ impl PrivacyHost for PrivacyReadPlan {
     fn viewing_key(&self, chain_id: &str, pool_address: &str) -> Option<SecretFelt> {
         self.core
             .upgrade()?
-            .plan_viewing_key(self.generation, &self.account_id, chain_id, pool_address)
+            .plan_viewing_key_bound(
+                self.generation,
+                &self.account_id,
+                chain_id,
+                pool_address,
+                self.dapp_origin.as_deref(),
+            )
             .ok()
     }
 }

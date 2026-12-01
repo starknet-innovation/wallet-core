@@ -143,6 +143,10 @@ impl From<wallet_core::privacy::types::PrivacyStep> for PrivacyStep {
             Core::Rpc { id, body, purpose } => Self::Rpc { id, body, purpose },
             Core::Wait { delay_ms } => Self::Wait { delay_ms },
             Core::Finished { state } => Self::Finished { state },
+            // Disclosure results stay inside DappSession.
+            Core::Disclosed { .. } => Self::Failed {
+                failure: PrivacyFailure::InvalidResponse,
+            },
             Core::Failed { failure } => Self::Failed { failure },
         }
     }

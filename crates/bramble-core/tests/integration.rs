@@ -55,6 +55,7 @@ mod dapp_sign_outside;
 mod dapp_sign_parity;
 mod dapp_sites;
 mod dapp_sites_parity;
+mod dapp_strk20;
 mod dapp_typed_data_parity;
 mod dapp_watch;
 mod dapp_watch_nft;

@@ -19,10 +19,6 @@ use starknet_wallet_core::felt;
 /// Where the core reads differently from the extension, each one reported with the fixture.
 const DEVIATIONS: &[(&str, &str)] = &[
     (
-        "mc_strk20Register with no params",
-        "STRK20 waits on P15: the core answers 163 where the extension admits it",
-    ),
-    (
         "invoke with a well-formed proof",
         "a STRK20 proof waits on P15: the core answers 163 where the extension admits it",
     ),
@@ -30,10 +26,6 @@ const DEVIATIONS: &[(&str, &str)] = &[
         "invoke with a malformed proof",
         "the core answers any non-null proof 163 before reading it; the extension refuses a \
          malformed one as 114",
-    ),
-    (
-        "a STRK20 method",
-        "STRK20 waits on P15: the core answers 163 where the extension admits it",
     ),
 ];
 
@@ -129,6 +121,7 @@ fn as_runtime(request: &PageRequest) -> (&'static str, Value) {
     let request = match request {
         PageRequest::GrantedAccounts => return ("wallet.getGrantedAccounts", json!({})),
         PageRequest::RequestAccounts => return ("wallet.requestAccounts", json!({})),
+        PageRequest::Strk20Register => return ("wallet.strk20Register", json!({})),
         PageRequest::Spec(request) => request,
     };
     match request {
@@ -140,6 +133,9 @@ fn as_runtime(request: &PageRequest) -> (&'static str, Value) {
                 json!({})
             },
         ),
+        Request::Strk20Balances { tokens } => {
+            ("wallet.strk20Balances", json!({ "tokens": tokens }))
+        }
         Request::GetPermissions => ("wallet.getPermissions", json!({})),
         Request::RequestChainId => ("wallet.getChainId", json!({})),
         Request::SupportedSpecs { api_version } => {

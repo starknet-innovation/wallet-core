@@ -74,6 +74,7 @@ pub struct PrivacyReadPlan {
     /// than the extension allows, or has a zero, unparseable, or repeated address: the read fails
     /// `NotConfigured` before any request.
     pub(crate) requested: Option<BTreeSet<U256>>,
+    pub(crate) disclosure: Option<Vec<String>>,
     pub(crate) stage: Stage,
     pub(crate) next_id: u64,
     /// 1-based attempt of the current read.
@@ -114,6 +115,7 @@ impl PrivacyReadPlan {
             tokens: network.tokens.clone(),
             route,
             limits,
+            disclosure: None,
             stage: Stage::Fresh,
             next_id: 0,
             attempt: 0,
@@ -121,6 +123,28 @@ impl PrivacyReadPlan {
             registered: false,
             discovery: Discovery::default(),
         })
+    }
+
+    /// Reads only the balances approved for a site. An empty list discovers every nonzero
+    /// balance under the same response limits. This mode needs no pool fee.
+    pub fn for_disclosure(mut self, tokens: Vec<String>) -> Result<Self, PrivacyError> {
+        if tokens.len() > self.limits.tokens || tokens.len() > self.limits.balances {
+            return Err(PrivacyError::NotConfigured);
+        }
+        let keys = tokens
+            .iter()
+            .map(|token| {
+                crate::felt::parse_non_zero(token)
+                    .and_then(|address| super::plan_steps::token_key(&address))
+            })
+            .collect::<Option<BTreeSet<_>>>()
+            .ok_or(PrivacyError::NotConfigured)?;
+        if keys.len() != tokens.len() {
+            return Err(PrivacyError::NotConfigured);
+        }
+        self.requested = Some(keys);
+        self.disclosure = Some(tokens);
+        Ok(self)
     }
 
     /// Reserves a disjoint range when this read is driven inside a larger flow.

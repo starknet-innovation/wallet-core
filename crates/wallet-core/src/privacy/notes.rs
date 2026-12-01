@@ -55,6 +55,15 @@ impl Totals {
         limits: &Limits,
         requested: &BTreeSet<U256>,
     ) -> Option<()> {
+        self.fold_selected(reply, limits, Some(requested))
+    }
+
+    pub(super) fn fold_selected(
+        &mut self,
+        reply: &Ordered,
+        limits: &Limits,
+        requested: Option<&BTreeSet<U256>>,
+    ) -> Option<()> {
         let page_senders: BTreeSet<&str> = page_channels(reply)?
             .into_iter()
             .map(|(sender, _)| sender)
@@ -80,12 +89,12 @@ impl Totals {
         token: U256,
         amount: U256,
         limits: &Limits,
-        requested: &BTreeSet<U256>,
+        requested: Option<&BTreeSet<U256>>,
     ) -> Option<()> {
         if token == U256::ZERO || token >= FIELD_PRIME {
             return None;
         }
-        if !requested.contains(&token) {
+        if requested.is_some_and(|keys| !keys.contains(&token)) {
             return Some(());
         }
         if amount >= FIELD_PRIME {
@@ -93,6 +102,9 @@ impl Totals {
         }
         if amount == U256::ZERO {
             return Some(());
+        }
+        if !self.totals.contains_key(&token) && self.totals.len() >= limits.balances {
+            return None;
         }
         let count = self.notes.entry(token).or_insert(0);
         *count += 1;
@@ -106,6 +118,10 @@ impl Totals {
         }
         *total = next;
         Some(())
+    }
+
+    pub(super) fn tokens(&self) -> impl Iterator<Item = U256> + '_ {
+        self.totals.keys().copied()
     }
 
     /// The total for one token (zero when no note was found).
