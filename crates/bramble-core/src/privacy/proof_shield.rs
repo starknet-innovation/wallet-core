@@ -2,7 +2,11 @@
 
 use std::sync::Arc;
 
+use wallet_core::gasless::sponsored_shield;
+use wallet_core::send::{calls::erc20_approve, proof_relay};
 use zeroize::Zeroize;
+
+use super::super::sponsored_shield::{Offer, QUOTE_ID, SPONSOR_RPC_ID, SPONSOR_URL};
 
 use super::{
     preparation, public_rpc, HistoricalState, PrivacyError, PrivacyReply, ReviewedAction,
@@ -19,11 +23,14 @@ impl Strk20ProofSession {
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
         let shield = self.shield.as_ref().ok_or(Strk20ProofError::Refused)?;
         shield.check_recipient(core, &self.acting)?;
-        let checks = Box::new(ShieldChecks::new(
+        let mut checks = Box::new(ShieldChecks::new(
             shield,
             state.checked,
             state.shield_read_id,
         ));
+        if state.sponsorship.is_some() {
+            checks.sponsor(shield);
+        }
         state.shield_read_id += 8;
         self.next_shield(state, core, checks, now)
     }
@@ -59,6 +66,56 @@ impl Strk20ProofSession {
         self.next_shield(state, core, checks, now)
     }
 
+    pub(super) fn sponsor_reply(
+        &self,
+        state: &mut State,
+        core: &Arc<WalletCore>,
+        reply: PrivacyReply,
+        now: u64,
+        unix_ms: Option<u64>,
+    ) -> Result<Strk20ProofStep, Strk20ProofError> {
+        let Stage::SponsorQuote {
+            mut checks,
+            deadline,
+        } = std::mem::replace(&mut state.stage, Stage::Closed)
+        else {
+            return Err(PrivacyError::OutOfOrder.into());
+        };
+        let shield = self.shield.as_ref().ok_or(Strk20ProofError::Refused)?;
+        match reply {
+            PrivacyReply::Http {
+                id, status, body, ..
+            } => {
+                let body = zeroize::Zeroizing::new(body);
+                if id != QUOTE_ID {
+                    return Err(PrivacyError::OutOfOrder.into());
+                }
+                if let Some(unix_ms) = unix_ms.filter(|_| now < deadline) {
+                    state.sponsorship = sponsored_shield::judge_quote(
+                        SPONSOR_RPC_ID,
+                        status,
+                        &body,
+                        self.acting.account.address,
+                        self.acting.network,
+                        &erc20_approve(shield.token_address, self.route.pool, shield.raw),
+                    )
+                    .filter(|quote| quote.live(unix_ms / 1_000, 30))
+                    .map(|quote| Offer {
+                        quote,
+                        unix_ms,
+                        observed_ms: now,
+                    });
+                }
+            }
+            PrivacyReply::TransportFailure { id: QUOTE_ID, .. } => {}
+            _ => return Err(PrivacyError::OutOfOrder.into()),
+        }
+        if state.sponsorship.is_some() {
+            checks.sponsor(shield);
+        }
+        self.next_shield(state, core, checks, now)
+    }
+
     fn next_shield(
         &self,
         state: &mut State,
@@ -67,6 +124,28 @@ impl Strk20ProofSession {
         now: u64,
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
         let shield = self.shield.as_ref().ok_or(Strk20ProofError::Refused)?;
+        if shield.to_self && !state.sponsor_asked && checks.before_fee() {
+            state.sponsor_asked = true;
+            let deadline_ms = now.saturating_add(proof_relay::TIMEOUT_MS);
+            state.stage = Stage::SponsorQuote {
+                checks,
+                deadline: deadline_ms,
+            };
+            let body = sponsored_shield::quote_body(
+                SPONSOR_RPC_ID,
+                self.acting.account.address,
+                self.route.pool,
+                &erc20_approve(shield.token_address, self.route.pool, shield.raw),
+            );
+            return Ok(Strk20ProofStep::Post {
+                id: QUOTE_ID,
+                url: SPONSOR_URL.into(),
+                body: body.to_vec(),
+                purpose: super::Strk20ProofPurpose::SponsorQuote,
+                deadline_ms,
+                max_response_bytes: proof_relay::MAX_REPLY_BYTES as u64,
+            });
+        }
         if let Some(request) = checks.request(shield, &self.acting, &self.route)? {
             let deadline = now.saturating_add(RPC_TIMEOUT_MS);
             state.stage = Stage::Shield { checks, deadline };

@@ -197,6 +197,10 @@ pub use privacy::{
     set_privacy_discovery_override, shield_tile, shielded_balances_included, token_detail_privacy,
     unified_home_balances,
 };
+pub use privacy::{
+    Strk20SponsoredShieldPlan, Strk20SponsoredShieldReply, Strk20SponsoredShieldReview,
+    Strk20SponsoredShieldStep,
+};
 pub use recovery::{RecoveryCandidate, RecoverySelection};
 pub use recovery_scan::RecoveryScanStep;
 pub use rpc_request::{RpcRequest, RpcResponse};

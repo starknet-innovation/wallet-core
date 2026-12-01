@@ -150,6 +150,7 @@ pub(super) struct ShieldChecks {
     id: u64,
     checked: CheckedShield,
     expected: Option<CheckedShield>,
+    sponsored: bool,
 }
 
 impl ShieldChecks {
@@ -173,6 +174,18 @@ impl ShieldChecks {
                 remaining_strk: U256::ZERO,
             },
             expected,
+            sponsored: false,
+        }
+    }
+
+    pub fn before_fee(&self) -> bool {
+        matches!(self.reads.front(), Some(Read::Fee))
+    }
+
+    pub fn sponsor(&mut self, shield: &Shield) {
+        self.sponsored = true;
+        if shield.token_address != shield.strk {
+            self.reads.retain(|read| !matches!(read, Read::StrkBalance));
         }
     }
 
@@ -294,7 +307,11 @@ impl ShieldChecks {
             }
             Read::StrkBalance => {
                 self.checked.remaining_strk = balance(body, id)?
-                    .checked_sub(shield.strk_spend(self.checked.fee)?)
+                    .checked_sub(if self.sponsored {
+                        shield.raw
+                    } else {
+                        shield.strk_spend(self.checked.fee)?
+                    })
                     .ok_or(Refusal::InsufficientShieldBalance)?;
             }
         }

@@ -7,8 +7,8 @@ use super::super::maturity::{
     Claim, LiveClaim, MaturityHost, MaturityRecord, MaturityRefusal, MaturityScope,
 };
 use super::super::maturity_store::MaturityStore;
-use super::super::proof_invoke::Proof;
-use super::super::proof_relay_slots::{call_hash, spend_claim_slots};
+use super::super::proof_invoke::{check_shape, Proof};
+use super::super::proof_relay_slots::{call_hash, deposit_claim_slots, spend_claim_slots};
 use super::{execute_body, FeeWithdrawal};
 use crate::{envelope, selector, Felt};
 
@@ -35,24 +35,57 @@ impl PendingRelay {
         id: u64,
         spend: RelaySpend<'_>,
     ) -> Result<(Self, Zeroizing<Vec<u8>>), MaturityRefusal> {
-        if !claim.is_for(scope) {
-            return Err(MaturityRefusal::Unresolved);
-        }
         let RelaySpend {
             call,
             proof,
             fee,
             unshield,
         } = spend;
+        Self::match_output(call, proof)?;
+        let body = execute_body(id, &scope.pool, &fee.token, call, proof)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        let slots = spend_claim_slots(&call.calldata, fee, unshield)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        Ok((Self::journal(host, scope, claim, call, slots)?, body))
+    }
+
+    /// Records a sponsored deposit before its signed request leaves the wallet.
+    pub fn begin_deposit(
+        host: &MaturityHost<'_>,
+        scope: &MaturityScope,
+        claim: LiveClaim,
+        call: &Call,
+        proof: &Proof,
+        deposit: FeeWithdrawal,
+        registration_key: Option<Felt>,
+    ) -> Result<Self, MaturityRefusal> {
+        check_shape(&scope.pool, std::slice::from_ref(call), proof)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        Self::match_output(call, proof)?;
+        let slots = deposit_claim_slots(&call.calldata, deposit, registration_key)
+            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        Self::journal(host, scope, claim, call, slots)
+    }
+
+    fn match_output(call: &Call, proof: &Proof) -> Result<(), MaturityRefusal> {
         if !matches!(call.calldata.split_last(), Some((screening, actions))
             if *screening == Felt::ONE && proof.output.get(1..) == Some(actions))
         {
             return Err(MaturityRefusal::ServiceUnavailable);
         }
-        let body = execute_body(id, &scope.pool, &fee.token, call, proof)
-            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
-        let slots = spend_claim_slots(&call.calldata, fee, unshield)
-            .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
+        Ok(())
+    }
+
+    fn journal(
+        host: &MaturityHost<'_>,
+        scope: &MaturityScope,
+        claim: LiveClaim,
+        call: &Call,
+        slots: Vec<Felt>,
+    ) -> Result<Self, MaturityRefusal> {
+        if !claim.is_for(scope) {
+            return Err(MaturityRefusal::Unresolved);
+        }
         let random = envelope::random::<16>().map_err(|_| MaturityRefusal::ServiceUnavailable)?;
         let attempt = Felt::from(u128::from_be_bytes(random));
         let record = MaturityRecord::Submitting(Claim::Relay {
@@ -71,14 +104,11 @@ impl PendingRelay {
         if !written {
             return Err(MaturityRefusal::Unresolved);
         }
-        Ok((
-            Self {
-                scope: scope.clone(),
-                attempt,
-                _claim: claim,
-            },
-            body,
-        ))
+        Ok(Self {
+            scope: scope.clone(),
+            attempt,
+            _claim: claim,
+        })
     }
 
     /// Keeps the original slots after the relay reports a hash. The hash can feed activity

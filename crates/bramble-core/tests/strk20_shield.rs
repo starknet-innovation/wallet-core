@@ -75,6 +75,15 @@ fn checks(
 ) -> Result<Strk20ProofStep, Strk20ProofError> {
     let mut keys = std::iter::once(key).chain(recipient_key);
     loop {
+        if let Strk20ProofStep::Post {
+            id,
+            purpose: Strk20ProofPurpose::SponsorQuote,
+            ..
+        } = step
+        {
+            step = session.advance(PrivacyReply::TransportFailure { id, now_ms: NOW })?;
+            continue;
+        }
         let Strk20ProofStep::Rpc { id, purpose, .. } = &step else {
             return Ok(step);
         };
@@ -161,6 +170,19 @@ fn outgoing(
 }
 
 fn finish_proof(session: &Strk20ProofSession, step: Strk20ProofStep) -> Arc<Strk20ShieldPlan> {
+    let Strk20ProofStep::ShieldReview { plan } =
+        answer_prover(session, step, json!(["0x5ca1ab1e", "0x0"]))
+    else {
+        panic!("expected a shield review");
+    };
+    plan
+}
+
+fn answer_prover(
+    session: &Strk20ProofSession,
+    step: Strk20ProofStep,
+    output: Value,
+) -> Strk20ProofStep {
     let Strk20ProofStep::Rpc {
         id,
         purpose: Strk20ProofPurpose::PoolNonce,
@@ -188,12 +210,12 @@ fn finish_proof(session: &Strk20ProofSession, step: Strk20ProofStep) -> Arc<Strk
     let mut response = json!({
         "jsonrpc": "2.0", "id": request["id"],
         "result": {
-            "l2_to_l1_messages": [{ "from_address": pool, "payload": ["0x5ca1ab1e", "0x0"], "to_address": "0x0" }],
+            "l2_to_l1_messages": [{ "from_address": pool, "payload": output, "to_address": "0x0" }],
             "proof": "cHJvb2Y="
         }
     });
     crate::strk20_support::bind_scripted_reply(&mut response, block);
-    let Strk20ProofStep::ShieldReview { plan } = session
+    session
         .advance(PrivacyReply::Http {
             id,
             body: response.to_string().into_bytes(),
@@ -201,10 +223,6 @@ fn finish_proof(session: &Strk20ProofSession, step: Strk20ProofStep) -> Arc<Strk
             now_ms: NOW,
         })
         .unwrap()
-    else {
-        panic!("expected a shield review");
-    };
-    plan
 }
 
 fn drive_send(plan: &Strk20ShieldPlan, mut step: Strk20ShieldStep, phase: &str) -> SendStep {
@@ -456,3 +474,5 @@ fn shield_refuses_an_unregistered_recipient_a_discovery_key_mismatch_and_insuffi
         Err(Strk20ProofError::Refused)
     ));
 }
+
+mod sponsored;

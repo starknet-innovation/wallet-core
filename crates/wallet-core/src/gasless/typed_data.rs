@@ -19,7 +19,7 @@ use crate::{felt, kms, Felt, NetworkId};
 pub const OUTSIDE_EXECUTION_DOMAIN: &str = "Account.execute_from_outside";
 
 /// starknet.js 10.8's `OutsideExecutionTypesV2`, which a body's `types` must equal.
-const OUTSIDE_EXECUTION_TYPES_V2: &str = r#"{"StarknetDomain":[{"name":"name","type":"shortstring"},{"name":"version","type":"shortstring"},{"name":"chainId","type":"shortstring"},{"name":"revision","type":"shortstring"}],"OutsideExecution":[{"name":"Caller","type":"ContractAddress"},{"name":"Nonce","type":"felt"},{"name":"Execute After","type":"u128"},{"name":"Execute Before","type":"u128"},{"name":"Calls","type":"Call*"}],"Call":[{"name":"To","type":"ContractAddress"},{"name":"Selector","type":"selector"},{"name":"Calldata","type":"felt*"}]}"#;
+pub(super) const OUTSIDE_EXECUTION_TYPES_V2: &str = r#"{"StarknetDomain":[{"name":"name","type":"shortstring"},{"name":"version","type":"shortstring"},{"name":"chainId","type":"shortstring"},{"name":"revision","type":"shortstring"}],"OutsideExecution":[{"name":"Caller","type":"ContractAddress"},{"name":"Nonce","type":"felt"},{"name":"Execute After","type":"u128"},{"name":"Execute Before","type":"u128"},{"name":"Calls","type":"Call*"}],"Call":[{"name":"To","type":"ContractAddress"},{"name":"Selector","type":"selector"},{"name":"Calldata","type":"felt*"}]}"#;
 
 const MESSAGE_FIELDS: [&str; 5] = [
     "Caller",

@@ -25,6 +25,7 @@ pub(crate) mod spend;
 mod spend_checks;
 mod spend_quote;
 pub(crate) mod spend_types;
+mod sponsored_shield;
 pub(crate) mod types;
 mod wallet_ext;
 
@@ -234,3 +235,8 @@ pub mod testing {
         super::config::parse(text).map(|r| r.routes.iter().map(|route| route.network).collect())
     }
 }
+
+pub use sponsored_shield::{
+    Strk20SponsoredShieldPlan, Strk20SponsoredShieldReply, Strk20SponsoredShieldReview,
+    Strk20SponsoredShieldStep,
+};
