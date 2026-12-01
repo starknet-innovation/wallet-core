@@ -285,8 +285,8 @@ impl<E: Entropy> ProofPreparation<E> {
         self
     }
 
-    /// This new preparation, made to resume `held` (`ProofJob::resumed`): no maturity wait; the
-    /// gate, then the held request proved at its own block. A preparation already started is
+    /// This new preparation resumes `held` after reconciling the maturity journal. It runs the
+    /// gate and proves the held request at its own block. A preparation already started is
     /// closed instead.
     pub fn resumed(mut self, held: RedactedHeldProof, marker: Felt) -> Self {
         match self.stage {

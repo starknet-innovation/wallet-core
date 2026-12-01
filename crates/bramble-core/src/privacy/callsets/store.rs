@@ -15,6 +15,8 @@ const MAX_ROWS: usize = 25;
 pub(super) struct Continuation {
     pub(super) proving_block: u64,
     pub(super) pool_nonce: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) proved: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -46,6 +48,14 @@ impl Store {
 
     pub(super) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
         let before = self.rows.len();
+        for row in self
+            .rows
+            .iter()
+            .filter(|row| row.authorization.account_id == id && row.held.is_some())
+        {
+            let file = super::proof_record::proof_file(&row.authorization)?;
+            public_store::remove(dir, &file)?;
+        }
         self.rows.retain(|row| row.authorization.account_id != id);
         if self.rows.len() != before {
             public_store::write(dir, FILE, self)?;
@@ -58,6 +68,20 @@ impl Store {
             .iter()
             .find(|row| row.authorization.id == id)
             .ok_or_else(|| refused("STRK20 CallSet authorization not found"))
+    }
+
+    pub(super) fn mark_proved(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let held = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == id)
+            .and_then(|row| row.held.as_mut())
+            .ok_or_else(|| refused("STRK20 CallSet request not found"))?;
+        if !held.proved {
+            held.proved = true;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
     }
 
     pub(super) fn upsert(

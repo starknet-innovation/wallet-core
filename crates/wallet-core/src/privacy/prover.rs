@@ -273,6 +273,38 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
+/// Rechecks the block and pool message carried by a local, previously judged proof.
+pub fn valid_stored_proof(
+    pool: Felt,
+    block: u64,
+    calldata: &[Felt],
+    data: &str,
+    output: &[Felt],
+    facts: &[Felt],
+) -> bool {
+    let limits = ProofLimits::CEILING;
+    let Some(payload) = output.get(1..) else {
+        return false;
+    };
+    if data.is_empty()
+        || crate::js::num::utf16_len(data) > limits.proof_data_characters
+        || calldata.len() > limits.invoke_calldata_felts
+        || output.len() < 2
+        || output.len() > limits.proof_output_felts
+        || facts.len() > limits.proof_facts
+        || !binds_pool_message(facts, block, pool, output)
+    {
+        return false;
+    }
+    match calldata.strip_prefix(payload) {
+        Some([tag]) => *tag == Felt::ONE,
+        Some([tag, issued_at, _, _]) => {
+            *tag == Felt::ZERO && *issued_at <= Felt::from(MAX_SAFE_INTEGER)
+        }
+        _ => false,
+    }
+}
+
 fn felts(values: &[String]) -> Option<Vec<Felt>> {
     values.iter().map(|value| felt::parse(value)).collect()
 }

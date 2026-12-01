@@ -3,11 +3,13 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
-use wallet_core::accounts::multisig::{normalize, ArgentMultisigConfig};
+use wallet_core::accounts::multisig::ArgentMultisigConfig;
+use wallet_core::privacy::held::RedactedHeldProof;
+use wallet_core::privacy::invocation::{pool_nonce, pool_nonce_request};
 use wallet_core::privacy::job::ProofHost;
 use wallet_core::privacy::plan::PrivacyHost;
-use wallet_core::privacy::prepare::{PrepareHost, PrepareStep, ProofPreparation};
-use wallet_core::privacy::proof::{ProofSigner, ReviewedAction};
+use wallet_core::privacy::prepare::{PrepareHost, PrepareStep, Prepared, ProofPreparation};
+use wallet_core::privacy::proof::ProofSigner;
 use wallet_core::privacy::readiness::HistoricalState;
 use wallet_core::send::maturity::{MaturityHost, MaturityScope};
 use wallet_core::send::types::SignRefusal;
@@ -21,20 +23,22 @@ use super::super::proof_steps::{Strk20ProofError, Strk20ProofPurpose, Strk20Proo
 use super::super::types::{PrivacyError, PrivacyReply};
 use super::store::Continuation;
 use super::wire::{Call, Request, State, Strk20CallSetKind};
-use super::{
-    card, live_authority, maturity, refused, route_for, Authorization, CoreError,
-    MultisigAuthorityRead, Record, Route, Store, WalletCore,
-};
+use super::{card, maturity, refused, Authorization, CoreError, Record, Route, Store, WalletCore};
 use crate::strk20::MULTISIG_STRK20_REDACTED_FELT as MARKER;
 use crate::{felt, multisig_constants};
 
+mod open;
+
 const CHAIN: u64 = 0;
 const REGISTRATION: u64 = 1 << 32;
+const RESUME_NONCE: u64 = REGISTRATION + 1;
 
 enum Stage {
     Start,
     Chain(u64),
     Registration(u64),
+    ResumeNonce(u64),
+    Recovered,
     Preparing,
 }
 
@@ -52,7 +56,13 @@ pub struct Strk20CallSetPreparation {
     config: ArgentMultisigConfig,
     authority: (u32, Vec<Felt>),
     maturity: MaturityAccess,
+    resume: Option<Resume>,
     running: Mutex<Option<Running>>,
+}
+
+struct Resume {
+    held: RedactedHeldProof,
+    aggregate: Vec<Felt>,
 }
 
 struct Host<'a> {
@@ -92,88 +102,18 @@ impl ProofHost for Host<'_> {
         Err(SignRefusal::Failed)
     }
 
-    fn authorization(&self, _: &Felt) -> Result<Option<Vec<Felt>>, SignRefusal> {
-        Ok(None)
+    fn authorization(&self, digest: &Felt) -> Result<Option<Vec<Felt>>, SignRefusal> {
+        match &self.plan.resume {
+            Some(resume) if resume.held.digest == *digest => Ok(Some(resume.aggregate.clone())),
+            Some(_) => Err(SignRefusal::Failed),
+            None => Ok(None),
+        }
     }
 }
 
 impl PrepareHost for Host<'_> {
     fn maturity(&self) -> Option<MaturityHost<'_>> {
         Some(self.plan.maturity.host())
-    }
-}
-
-#[uniffi::export]
-impl WalletCore {
-    /// Compiles a multisig registration into a durable first-round authorization for review.
-    pub fn prepare_multisig_strk20_registration(
-        self: Arc<Self>,
-        multisig_id: String,
-        read: Arc<MultisigAuthorityRead>,
-    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
-        let _file = maturity::lock_file();
-        self.with_session(false, |session| {
-            let record = self.multisig_record(&multisig_id)?;
-            let route = route_for(&record)?;
-            let authority = live_authority(&self, &read, &record)?;
-            let class = multisig_constants::argent_multisig_class();
-            let snapshot = wallet_core::send::multisig_intent::ConfigSnapshot::new(
-                class,
-                authority.0,
-                &authority.1,
-            );
-            let public = wallet_core::send::multisig_import::held_config(&record, &snapshot, class)
-                .ok_or_else(|| refused("multisig signer configuration unavailable"))?;
-            let (config, _) = normalize(
-                &ArgentMultisigConfig {
-                    threshold: public.threshold,
-                    signer_public_keys: public.signer_public_keys,
-                },
-                class,
-            )?;
-            super::super::multisig_key::require_local(
-                &session.payload,
-                route.network,
-                &snapshot.signer_guids,
-            )?;
-            super::super::multisig_key::callset_key(&record, &route, &session.payload)
-                .ok_or_else(|| refused("multisig viewing key unavailable"))?;
-            let account = felt::parse_canonical_non_zero(&record.address)
-                .ok_or_else(|| refused("invalid multisig address"))?;
-            let scope = MaturityScope::of(route.network, &account, route.pool)
-                .ok_or_else(|| refused("invalid STRK20 scope"))?;
-            let maturity = MaturityAccess::new(&self);
-            let claim = maturity
-                .host()
-                .live
-                .claim(&scope)
-                .ok_or_else(|| refused("an earlier private transaction is still unresolved"))?;
-            let preparation = proof_preparation(
-                account,
-                ProofSigner::Multisig {
-                    config: config.clone(),
-                    class: class.clone(),
-                },
-                &route,
-                vec![ReviewedAction::Register],
-                HistoricalState::Registration,
-                claim,
-            )
-            .map_err(|_| refused("STRK20 CallSet preparation unavailable"))?;
-            Ok(Arc::new(Strk20CallSetPreparation {
-                wallet: Arc::downgrade(&self),
-                generation: self.lock_epoch.load(Ordering::SeqCst),
-                record,
-                route,
-                config,
-                authority,
-                maturity,
-                running: Mutex::new(Some(Running {
-                    stage: Stage::Start,
-                    preparation,
-                })),
-            }))
-        })
     }
 }
 
@@ -199,7 +139,10 @@ impl Strk20CallSetPreparation {
                 wallet: &wallet,
             };
             let step = self.step(&mut running, &host, &mut reply, now)?;
-            if !matches!(step, Strk20ProofStep::Held { .. }) {
+            if !matches!(
+                step,
+                Strk20ProofStep::Held { .. } | Strk20ProofStep::CallSetProved { .. }
+            ) {
                 *slot = Some(running);
             }
             Ok(step)
@@ -229,6 +172,10 @@ impl Strk20CallSetPreparation {
     ) -> Result<Strk20ProofStep, Strk20ProofError> {
         let deadline = now.saturating_add(RPC_TIMEOUT_MS);
         let step = match (&running.stage, &*reply) {
+            (Stage::Recovered, PrivacyReply::Start { .. }) => {
+                let resume = self.resume.as_ref().ok_or(Strk20ProofError::Refused)?;
+                return Ok(self.proved_step(&resume.held));
+            }
             (Stage::Start, PrivacyReply::Start { .. }) => {
                 running.stage = Stage::Chain(deadline);
                 return Ok(public_rpc(
@@ -259,9 +206,40 @@ impl Strk20CallSetPreparation {
                 },
             ) if now < *expires => {
                 match judge::call_felts(judge::answer(body, REGISTRATION)).as_deref() {
-                    Ok([result]) if *result == Felt::ZERO => running.preparation.gate_passed(host),
+                    Ok([result]) if *result == Felt::ZERO => {
+                        if self.resume.is_some() {
+                            running.stage = Stage::ResumeNonce(deadline);
+                            return Ok(public_rpc(
+                                RESUME_NONCE,
+                                pool_nonce_request(RESUME_NONCE, &self.route.pool),
+                                Strk20ProofPurpose::PoolNonce,
+                                deadline,
+                            ));
+                        }
+                        running.preparation.gate_passed(host)
+                    }
                     Ok([_]) => return Err(Strk20ProofError::AlreadyRegistered),
                     _ => return Err(Strk20ProofError::ServiceUnavailable),
+                }
+            }
+            (
+                Stage::ResumeNonce(expires),
+                PrivacyReply::Rpc {
+                    id: RESUME_NONCE,
+                    body,
+                    ..
+                },
+            ) if now < *expires => {
+                let expected = self
+                    .resume
+                    .as_ref()
+                    .ok_or(Strk20ProofError::Refused)?
+                    .held
+                    .nonce;
+                match pool_nonce(body, RESUME_NONCE) {
+                    Some(nonce) if nonce == expected => running.preparation.gate_passed(host),
+                    Some(_) => return Err(Strk20ProofError::HeldProofExpired),
+                    None => return Err(Strk20ProofError::ServiceUnavailable),
                 }
             }
             (Stage::Preparing, _) => {
@@ -305,9 +283,57 @@ impl Strk20CallSetPreparation {
                 )
             }
             PrepareStep::Held(held) => self.persist(host.wallet, &held.held),
+            PrepareStep::Proved(prepared) => self.persist_proved(host.wallet, prepared),
+            PrepareStep::Expired => Err(Strk20ProofError::HeldProofExpired),
             PrepareStep::Failed { refusal } => Err(refusal.into()),
             _ => Err(Strk20ProofError::Refused),
         }
+    }
+
+    fn proved_step(&self, held: &RedactedHeldProof) -> Strk20ProofStep {
+        Strk20ProofStep::CallSetProved {
+            id: format!("{}:{}", self.record.id, felt::canonical(&held.digest)),
+            proving_block: held.proving_block,
+        }
+    }
+
+    fn persist_proved(
+        &self,
+        wallet: &WalletCore,
+        prepared: Prepared,
+    ) -> Result<Strk20ProofStep, Strk20ProofError> {
+        let resume = self.resume.as_ref().ok_or(Strk20ProofError::Refused)?;
+        let held = &resume.held;
+        if prepared.proving_block != held.proving_block {
+            return Err(Strk20ProofError::Refused);
+        }
+        let id = format!("{}:{}", self.record.id, felt::canonical(&held.digest));
+        wallet
+            .with_session(false, |session| {
+                if wallet.lock_epoch.load(Ordering::SeqCst) != self.generation {
+                    return Err(CoreError::Locked);
+                }
+                let record = wallet.multisig_record(&self.record.id)?;
+                let key =
+                    super::super::multisig_key::callset_key(&record, &self.route, &session.payload)
+                        .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+                let mut store = Store::load(wallet.data_dir())?;
+                let auth = &store.get(&id)?.authorization;
+                auth.review(&record, &self.route, &self.authority, &key)?;
+                super::proof_record::save(
+                    wallet.data_dir(),
+                    auth,
+                    &self.route,
+                    held.proving_block,
+                    prepared.proof,
+                )?;
+                store.mark_proved(wallet.data_dir(), &id)?;
+                Ok(self.proved_step(held))
+            })
+            .map_err(|error| match error {
+                CoreError::Locked => PrivacyError::Locked.into(),
+                _ => Strk20ProofError::Refused,
+            })
     }
 
     fn persist(
@@ -356,6 +382,7 @@ impl Strk20CallSetPreparation {
                 let continuation = Continuation {
                     proving_block: redacted.proving_block,
                     pool_nonce: felt::canonical(&redacted.nonce),
+                    proved: false,
                 };
                 if !store.upsert(wallet.data_dir(), auth, Some(continuation))? {
                     return Err(refused("STRK20 CallSet authorization conflict"));

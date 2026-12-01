@@ -156,9 +156,6 @@ impl<E: Entropy> ProofPreparation<E> {
         {
             return fail(PrepareRefusal::InvalidScope);
         }
-        if self.resume.is_some() {
-            return self.gate_or_job(host, m);
-        }
         // Held by this preparation, the scope has no other send; unclaimed, another may hold it.
         let owned = self.claim.is_none() && m.live.is_live(&self.scope);
         let (wait, step) = MaturityWait::start(m, self.scope.clone(), self.inputs.maturity, owned);
@@ -193,6 +190,15 @@ impl<E: Entropy> ProofPreparation<E> {
                 })
             }
             MaturityStep::Ready(block) => {
+                if let Some((held, _)) = &self.resume {
+                    if wait
+                        .prior_accepted_block()
+                        .is_some_and(|prior| prior >= held.proving_block)
+                    {
+                        return PrepareStep::Expired;
+                    }
+                    return self.ready(host, m, held.proving_block);
+                }
                 let Some(state) = self.historical else {
                     return self.ready(host, m, block);
                 };

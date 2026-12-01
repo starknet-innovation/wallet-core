@@ -1,0 +1,182 @@
+//! Open a fresh or resumed CallSet proof under one scoped live claim.
+
+use super::*;
+use wallet_core::accounts::multisig::normalize;
+use wallet_core::privacy::proof::ReviewedAction;
+use wallet_core::send::multisig_intent::ConfigSnapshot;
+use wallet_core::send::multisig_invoke::{signature_felts, MultisigSignature};
+
+use crate::multisig_rpc::MultisigAuthorityRead;
+use crate::privacy::callsets::proof_record;
+use crate::privacy::callsets::{live_authority, route_for};
+use crate::privacy::multisig_key::{callset_key, require_local};
+
+impl Strk20CallSetPreparation {
+    fn open(
+        wallet: &Arc<WalletCore>,
+        record: Record,
+        route: Route,
+        config: ArgentMultisigConfig,
+        authority: (u32, Vec<Felt>),
+        resume: Option<Resume>,
+        recovered: bool,
+    ) -> Result<Arc<Self>, CoreError> {
+        let account = felt::parse_canonical_non_zero(&record.address)
+            .ok_or_else(|| refused("invalid multisig address"))?;
+        let scope = MaturityScope::of(route.network, &account, route.pool)
+            .ok_or_else(|| refused("invalid STRK20 scope"))?;
+        let maturity = MaturityAccess::new(wallet);
+        let claim = maturity
+            .host()
+            .live
+            .claim(&scope)
+            .ok_or_else(|| refused("an earlier private transaction is still unresolved"))?;
+        let preparation = proof_preparation(
+            account,
+            ProofSigner::Multisig {
+                config: config.clone(),
+                class: multisig_constants::argent_multisig_class().clone(),
+            },
+            &route,
+            vec![ReviewedAction::Register],
+            HistoricalState::Registration,
+            claim,
+        )
+        .map_err(|_| refused("STRK20 CallSet preparation unavailable"))?;
+        let preparation = match &resume {
+            Some(resume) => preparation.resumed(resume.held.clone(), MARKER),
+            None => preparation,
+        };
+        Ok(Arc::new(Self {
+            wallet: Arc::downgrade(wallet),
+            generation: wallet.lock_epoch.load(Ordering::SeqCst),
+            record,
+            route,
+            config,
+            authority,
+            resume,
+            maturity,
+            running: Mutex::new(Some(Running {
+                stage: if recovered {
+                    Stage::Recovered
+                } else {
+                    Stage::Start
+                },
+                preparation,
+            })),
+        }))
+    }
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// Compiles a multisig registration into a durable first-round authorization for review.
+    pub fn prepare_multisig_strk20_registration(
+        self: Arc<Self>,
+        multisig_id: String,
+        read: Arc<MultisigAuthorityRead>,
+    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let _file = maturity::lock_file();
+        self.with_session(false, |session| {
+            let record = self.multisig_record(&multisig_id)?;
+            let route = route_for(&record)?;
+            let authority = live_authority(&self, &read, &record)?;
+            let class = multisig_constants::argent_multisig_class();
+            let snapshot = ConfigSnapshot::new(class, authority.0, &authority.1);
+            let public = wallet_core::send::multisig_import::held_config(&record, &snapshot, class)
+                .ok_or_else(|| refused("multisig signer configuration unavailable"))?;
+            let (config, _) = normalize(
+                &ArgentMultisigConfig {
+                    threshold: public.threshold,
+                    signer_public_keys: public.signer_public_keys,
+                },
+                class,
+            )?;
+            require_local(&session.payload, route.network, &snapshot.signer_guids)?;
+            callset_key(&record, &route, &session.payload)
+                .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            Strk20CallSetPreparation::open(&self, record, route, config, authority, None, false)
+        })
+    }
+
+    /// Resumes exactly this wallet's held request once its verified fragments reach the threshold.
+    pub fn resume_multisig_strk20_callset(
+        self: Arc<Self>,
+        id: String,
+        read: Arc<MultisigAuthorityRead>,
+    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let _file = maturity::lock_file();
+        self.with_session(false, |session| {
+            let mut store = Store::load(self.data_dir())?;
+            let row = store.get(&id)?;
+            let auth = &row.authorization;
+            let continuation = row
+                .held
+                .as_ref()
+                .ok_or_else(|| refused("STRK20 CallSet was prepared on another device"))?;
+            if auth.state != State::Ready || auth.request.kind != Strk20CallSetKind::Register {
+                return Err(refused("STRK20 registration CallSet is not ready"));
+            }
+            let record = self.multisig_record(&auth.account_id)?;
+            let route = route_for(&record)?;
+            let authority = live_authority(&self, &read, &record)?;
+            let key = callset_key(&record, &route, &session.payload)
+                .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            auth.review(&record, &route, &authority, &key)?;
+            let config = auth.config();
+            let resume = Resume {
+                held: RedactedHeldProof {
+                    digest: felt::parse_canonical_non_zero(&auth.hash).ok_or_else(unreadable)?,
+                    nonce: felt::parse_canonical(&continuation.pool_nonce)
+                        .ok_or_else(unreadable)?,
+                    proving_block: continuation.proving_block,
+                    calldata: auth
+                        .calls
+                        .first()
+                        .ok_or_else(unreadable)?
+                        .calldata
+                        .iter()
+                        .map(|value| felt::parse_canonical(value))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(unreadable)?,
+                },
+                aggregate: signature_felts(
+                    &auth
+                        .fragments
+                        .iter()
+                        .map(|fragment| MultisigSignature {
+                            public_key: fragment.public_key.clone(),
+                            r: fragment.r.clone(),
+                            s: fragment.s.clone(),
+                        })
+                        .collect::<Vec<_>>(),
+                    &config,
+                    multisig_constants::argent_multisig_class(),
+                )
+                .map_err(|_| refused("STRK20 CallSet aggregate invalid"))?,
+            };
+            let recovered =
+                proof_record::recover(self.data_dir(), auth, &route, resume.held.proving_block)?;
+            if !recovered && continuation.proved {
+                return Err(unreadable());
+            }
+            let plan = Strk20CallSetPreparation::open(
+                &self,
+                record,
+                route,
+                config,
+                authority,
+                Some(resume),
+                recovered,
+            )?;
+            if recovered {
+                store.mark_proved(self.data_dir(), &id)?;
+            }
+            Ok(plan)
+        })
+    }
+}
+
+fn unreadable() -> CoreError {
+    crate::files::storage("STRK20 CallSet continuation unreadable")
+}

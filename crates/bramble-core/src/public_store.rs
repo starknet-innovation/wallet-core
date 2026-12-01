@@ -71,6 +71,7 @@ pub fn write<T: Serialize>(dir: &Path, file: &str, value: &T) -> Result<(), Core
 /// leaves a wallet that owes its backup; they go after the vault (`remove`), and a new wallet
 /// overwrites any left behind.
 pub fn remove_all(dir: &Path) -> Result<(), CoreError> {
+    crate::privacy::callsets::proof_record::remove_all(dir)?;
     [
         CONTACTS,
         MULTISIGS,

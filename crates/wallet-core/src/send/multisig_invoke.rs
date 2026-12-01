@@ -385,7 +385,7 @@ fn member_signatures(
 
 /// `serializeArgentMultisigSignature` as felts: the count, then `Signer::Starknet` (variant 0),
 /// public key, `r`, `s` per signer in GUID order. Exactly `config.threshold` signatures.
-pub(crate) fn signature_felts(
+pub fn signature_felts(
     signatures: &[MultisigSignature],
     config: &ArgentMultisigConfig,
     class: &ArgentMultisigClass,
