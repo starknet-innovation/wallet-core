@@ -184,11 +184,10 @@ impl DappSession {
                 }
                 match plan.advance_core(reply).map_err(|_| refused())? {
                     CorePrivacyStep::Disclosed { balances: entries } => {
-                        let reply = self
-                            .strk20_authorized(&flight.origin, &flight.card, false)
-                            .then(|| balances(entries))
-                            .unwrap_or_else(refused);
-                        Err(reply)
+                        if !self.strk20_authorized(&flight.origin, &flight.card, false) {
+                            return Err(refused());
+                        }
+                        Err(balances(entries))
                     }
                     CorePrivacyStep::Failed { .. } | CorePrivacyStep::Finished { .. } => {
                         Err(refused())
