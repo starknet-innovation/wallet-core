@@ -122,6 +122,7 @@ fn as_runtime(request: &PageRequest) -> (&'static str, Value) {
         PageRequest::GrantedAccounts => return ("wallet.getGrantedAccounts", json!({})),
         PageRequest::RequestAccounts => return ("wallet.requestAccounts", json!({})),
         PageRequest::Strk20Register => return ("wallet.strk20Register", json!({})),
+        PageRequest::Strk20Invoke(_) => panic!("invoke has separate flow coverage"),
         PageRequest::Spec(request) => request,
     };
     match request {
@@ -133,6 +134,13 @@ fn as_runtime(request: &PageRequest) -> (&'static str, Value) {
                 json!({})
             },
         ),
+        Request::Strk20ShadowAccountCommitment { label, nonce } => {
+            let mut message = json!({ "dappName": label });
+            if let Some(nonce) = nonce {
+                message["nonce"] = felt(nonce);
+            }
+            ("wallet.strk20ShadowAccountCommitment", message)
+        }
         Request::Strk20Balances { tokens } => {
             ("wallet.strk20Balances", json!({ "tokens": tokens }))
         }

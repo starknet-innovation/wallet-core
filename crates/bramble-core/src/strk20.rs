@@ -24,6 +24,11 @@ const SCOPE_HEX_CHARS: usize = 30;
 #[cfg(feature = "mobile")]
 pub(crate) const MAINNET_PROVER: &str = "https://wallet.nodes.starknet.org/api/strk20/prover";
 
+/// Bramble's bundled mainnet shadow account anonymizer.
+#[cfg(feature = "mobile")]
+pub(crate) const MAINNET_ANONYMIZER: Felt =
+    Felt::from_hex_unchecked("0x4f33230dc57855c6e7eabe66dfa0fde82c5458fd0e54827cdb7cb4c474888a7");
+
 /// `STRK20_PROVER_REQUEST` with the SDK's backoff defaults.
 pub const STRK20_PROVER_RETRY: ProverRetry = ProverRetry {
     max_retries: 3,
@@ -38,6 +43,11 @@ pub const SHADOW_SCAN_LIMITS: ShadowScanLimits = ShadowScanLimits {
     nonce_limit: u64::MAX,
     max_scan_range: 1024,
 };
+
+/// Whether the anonymizer can include this nonce in an exclusive-end scan window.
+pub(crate) fn listable_shadow_nonce(nonce: Felt) -> bool {
+    nonce < Felt::from(SHADOW_SCAN_LIMITS.nonce_limit)
+}
 
 /// The extension's proving-block wait (`official-sdk-maturity.ts`, `official-sdk-budget.ts`):
 /// `PROVING_BLOCK_DEPTH` 10, `MAX_MATURITY_POLLS` 120 one second apart, `waitForTransaction`'s

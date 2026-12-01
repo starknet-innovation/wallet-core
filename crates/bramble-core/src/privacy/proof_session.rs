@@ -230,7 +230,7 @@ impl Strk20ProofSession {
             acting: &self.acting,
             maturity: &self.maturity,
             dapp_origin: self.dapp_origin.as_deref(),
-            keys: [own, recipient],
+            keys: [own, recipient].into_iter().flatten().collect(),
         }
     }
 

@@ -1272,8 +1272,17 @@ Features, smallest and least dependent first:
     `wallet_strk20Balances` under the site's current grant and unlock generation. A balance read
     begins after consent and returns only the approved token scope. Registration holds the
     original waiter through proof preparation and a second transaction fee review. See
-    [the dapp host contract](dapp-host.md). The remaining STRK20 provider methods follow the
-    shadow account and private invoke work.
+    [the dapp host contract](dapp-host.md).
+  - *Shadow commitments and private invoke.* For single-signer software accounts on mainnet,
+    `DappSession` drives `wallet_strk20ShadowAccountCommitment` and
+    `wallet_strk20InvokeTransaction`. The commitment read and signed shadow invocation use the
+    same verified-origin scope. The encrypted vault records its use before disclosure or relay
+    handoff. `WalletCore::strk20_shadow_scopes` lists those records without network I/O.
+    For invoke-phase batches, the core quotes a public STRK fee withdrawal and holds for a
+    second confirmation. It binds the returned invoke payload to the signed client action,
+    including the computed shadow commitment, and journals the exact pool call and recovery
+    slots before releasing the relay request. Site-prepared proofs, deposit-bearing invoke
+    batches, shadow balance scans and sweeps, and the mobile app journeys are follow-ups.
 - **P16 Dapp connect, approvals and anti-phishing.** The core takes request validation, grants
   (the vault's `originGrants`, P7), typed-data and invoke review (P9), add-chain and watch-asset,
   and the blocklist and phishing feed: `background/provider/` (2,453), `background/approvals/`

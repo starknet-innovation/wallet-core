@@ -81,11 +81,13 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   nothing while the plan runs, then the page's answer: `{ transaction_hash }` once the node
   accepted it, USER_REFUSED_OP if the plan closed with nothing signed, UNKNOWN_ERROR if it
   closed after.
-- **STRK20 registration and balances.** Show the origin and the reviewed account. On a
+- **STRK20 approvals.** Show the origin and the reviewed account. On a
   registration card, disclose that registration publicly links the account and its viewing
   public key. On a balances card, show the requested tokens or that an empty list means all
   nonzero private balances. Call `approve_strk20(approval_id, now_ms)` after consent, then
-  keep driving the same approval id through `advance_strk20`.
+  keep driving the same approval id through `advance_strk20`. A shadow commitment card
+  shows the label, optional nonce and anonymizer. A private invoke card shows the exact actions.
+  If `address_poisoning` is set, offer Deny only.
 
   | Step | Host does |
   | --- | --- |
@@ -93,11 +95,16 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   | `Prepare { network, step }` | Relay proof preparation on that network. Echo its request id with `DappStrk20Reply::Privacy`. |
   | `Send { network, step }` | Drive the registration transaction using `DappStrk20Reply::Send`. Submit a write request at most once. |
   | `FeeReview { review }` | Show the exact registration transaction and fee. Send `StepReply::Confirm` after the person's confirmation or call `cancel_strk20` on dismissal. |
-  | `Settled { replies }` | Deliver the balances array or transaction hash to the original requester, or deliver the refusal. |
+  | `InvokeQuote { request }` | POST the quote request and echo its id with `DappStrk20Reply::Privacy`. |
+  | `InvokeFeeReview { fee }` | Show the public STRK fee withdrawal and the original action review. Send `ConfirmInvoke` after confirmation. |
+  | `InvokeExecute { request }` | POST the relay write at most once. Disable redirects, caching, retries and logging. A lost reply leaves the outcome unknown and the wallet's maturity record intact. |
+  | `InvokeOutcomeUnknown { replies }` | Show that the relay write may still land and deliver the refusal to the original requester. |
+  | `Settled { replies }` | Deliver the balances array, commitment, transaction hash or refusal to the original requester. |
 
   Proof and read POST bodies are opaque and can contain the viewing key. Relay them only to
   the specified URL, with logging, redirects and caching disabled. Never send them to the page.
-  A page withdrawal discards both an approved read and any further registration steps.
+  A page withdrawal discards outstanding approval work. A relay write already handed to the host
+  can still land.
 
 - **SignTypedData**: `approve_sign_typed_data(approval_id, reviewed_account_id, now_ms)`
   returns a `DappSignStep`; loop until `Settled`:
@@ -138,5 +145,5 @@ until it expires.
 ## What is not here
 
 - `wallet_addDeclareTransaction` is refused (163) on mobile, by decision (`docs/PLAN.md`, P16).
-- STRK20 invoke, proof preparation and shadow commitment requests wait on their P15 flows.
+- STRK20 proof preparation for site submission and wallet-owned shadow balance scans and sweeps remain P15 follow-ups.
 - The inpage provider script, the WebView bridge and the approval screens are Bramble's.

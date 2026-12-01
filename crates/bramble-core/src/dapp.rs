@@ -9,6 +9,9 @@ use starknet_wallet_core::dapp::{
     SiteLists, WalletRpcError,
 };
 
+#[path = "strk20_invoke_request.rs"]
+pub(crate) mod strk20_invoke_request;
+
 /// `JSON_BUDGETS.provider`.
 const PROVIDER_BUDGET: JsonBudget = JsonBudget {
     max_array_length: 4_096,
@@ -94,6 +97,7 @@ pub enum PageRequest {
     /// (`{ accounts, ok }`) rather than addresses.
     RequestAccounts,
     Strk20Register,
+    Strk20Invoke(strk20_invoke_request::InvokeRequest),
 }
 
 /// Reads a page's request as `readProviderRequestArguments` and `toRuntimeMessage` do. The
@@ -112,6 +116,7 @@ pub fn read_page_request(
         "mc_accounts" => no_params().map(|()| PageRequest::GrantedAccounts),
         "mc_requestAccounts" => no_params().map(|()| PageRequest::RequestAccounts),
         "mc_strk20Register" => no_params().map(|()| PageRequest::Strk20Register),
+        "wallet_strk20InvokeTransaction" => strk20_invoke_request::read(params),
         _ => read_request(method, params, &DAPP_POLICY).map(PageRequest::Spec),
     }
 }

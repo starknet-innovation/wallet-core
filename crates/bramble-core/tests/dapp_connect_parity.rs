@@ -74,7 +74,9 @@ fn page_answer(read: &PageRequest, site: &Site) -> Value {
             Ok(Connection::Ask) => json!("pending"),
             Err(error) => refused(error),
         },
-        PageRequest::Strk20Register => panic!("not a connect request"),
+        PageRequest::Strk20Register | PageRequest::Strk20Invoke(_) => {
+            panic!("not a connect request")
+        }
         PageRequest::Spec(request) => match answer(request, site, &VERSIONS) {
             Some(Ok(Answer::Result(value))) => json!({ "result": plain(&value) }),
             Some(Ok(Answer::Connect)) => json!("pending"),

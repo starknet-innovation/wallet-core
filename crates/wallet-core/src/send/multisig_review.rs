@@ -250,7 +250,7 @@ pub(crate) fn refuse_poisoned(
 
 /// `addressPoisoningFlag` for one call: whether its payee mimics `account` or an address in
 /// `trusted`.
-pub(crate) fn is_poisoned(account: &Felt, call: &Call, trusted: &[Felt]) -> bool {
+pub fn is_poisoned(account: &Felt, call: &Call, trusted: &[Felt]) -> bool {
     recipient_for_flags(&call.entrypoint, &call.calldata).is_some_and(|recipient| {
         std::iter::once(account)
             .chain(trusted)

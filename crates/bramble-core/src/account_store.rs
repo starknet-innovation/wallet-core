@@ -172,6 +172,7 @@ pub(crate) struct PublicState {
     hidden_account_ids: Vec<String>,
     labels: BTreeMap<String, String>,
     origin_grants: Vec<OriginGrant>,
+    shadow_account_scopes: Vec<crate::vault_wire::ShadowScope>,
     rpc_overrides: BTreeMap<String, String>,
 }
 
@@ -352,6 +353,7 @@ impl VaultPayload {
             hidden_account_ids: self.hidden_account_ids.clone(),
             labels: self.labels.clone(),
             origin_grants: self.kept.origin_grants.clone(),
+            shadow_account_scopes: self.kept.shadow_account_scopes.clone(),
             rpc_overrides: self.rpc_overrides.clone(),
         }
     }
@@ -362,6 +364,7 @@ impl VaultPayload {
         self.accounts != before.accounts
             || self.active_account_id != before.active_account_id
             || self.kept.origin_grants != before.origin_grants
+            || self.kept.shadow_account_scopes != before.shadow_account_scopes
     }
 
     /// Whether the preferences (labels, groups, hidden accounts, RPC overrides, backup flag) moved
@@ -387,6 +390,7 @@ impl VaultPayload {
         self.held_keys
             .retain(|id, _| accounts.iter().any(|record| &record.id == id));
         self.kept.origin_grants = state.origin_grants;
+        self.kept.shadow_account_scopes = state.shadow_account_scopes;
         self.rpc_overrides = state.rpc_overrides;
     }
 }

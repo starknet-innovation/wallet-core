@@ -315,7 +315,6 @@ fn methods_not_read_yet_are_refused_as_unknown() {
     for name in [
         "wallet_strk20InvokeTransaction",
         "wallet_strk20PrepareInvoke",
-        "wallet_strk20ShadowAccountCommitment",
     ] {
         assert_eq!(
             read(name, Some("{}")),

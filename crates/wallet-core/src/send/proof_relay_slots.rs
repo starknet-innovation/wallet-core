@@ -30,13 +30,21 @@ fn span<'a>(input: &mut &'a [Felt]) -> Option<&'a [Felt]> {
 const STORAGE_BOUND: Felt =
     Felt::from_hex_unchecked("0x07ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00");
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct ProvedInvoke<'a> {
+    pub computed: bool,
+    pub contract: Felt,
+    pub calldata: &'a [Felt],
+}
+
 struct ServerActions<'a> {
     slots: Vec<Felt>,
     withdrawals: Vec<FeeWithdrawal>,
     deposits: Vec<FeeWithdrawal>,
     deposit_events: Vec<FeeWithdrawal>,
     registrations: Vec<(Felt, Felt)>,
-    other_value_actions: bool,
+    invokes: Vec<ProvedInvoke<'a>>,
+    open_notes: bool,
     screening: &'a [Felt],
 }
 
@@ -50,7 +58,8 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
     let mut deposits = Vec::new();
     let mut deposit_events = Vec::new();
     let mut registrations = Vec::new();
-    let mut other_value_actions = false;
+    let mut invokes = Vec::new();
+    let mut open_notes = false;
     for _ in 0..len {
         match count(&mut input)? {
             // WriteOnce(storage_address, Span<felt252>).
@@ -89,12 +98,9 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
                     recipient: *recipient,
                     amount,
                 });
-                if transfers.len() > 2 {
-                    other_value_actions = true;
-                }
             }
             7 => {
-                other_value_actions = true;
+                open_notes = true;
                 take(&mut input, 3)?;
             }
             4 => {
@@ -113,10 +119,12 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
                 take(&mut input, 1)?;
             }
             // Invoke and InvokeWithComputation (address, Span<felt252>).
-            10 | 11 => {
-                other_value_actions = true;
-                next(&mut input)?;
-                span(&mut input)?;
+            kind @ (10 | 11) => {
+                invokes.push(ProvedInvoke {
+                    computed: kind == 11,
+                    contract: next(&mut input)?,
+                    calldata: span(&mut input)?,
+                });
             }
             _ => return None,
         }
@@ -127,9 +135,15 @@ fn actions(mut input: &[Felt]) -> Option<ServerActions<'_>> {
         deposits,
         deposit_events,
         registrations,
-        other_value_actions,
+        invokes,
+        open_notes,
         screening: input,
     })
+}
+
+pub(crate) fn matches_invoke(calldata: &[Felt], expected: &ProvedInvoke<'_>) -> bool {
+    actions(calldata)
+        .is_some_and(|actions| actions.invokes.as_slice() == std::slice::from_ref(expected))
 }
 
 /// Ensures the pool call has only the reviewed public transfers. The CallSet signature binds
@@ -139,8 +153,18 @@ pub(super) fn spend_claim_slots(
     fee: FeeWithdrawal,
     unshield: Option<FeeWithdrawal>,
 ) -> Result<Vec<Felt>, SubmissionUnavailable> {
+    relay_slots(calldata, fee, unshield, false)
+}
+
+pub(super) fn relay_slots(
+    calldata: &[Felt],
+    fee: FeeWithdrawal,
+    withdrawals: impl IntoIterator<Item = FeeWithdrawal>,
+    invokes: bool,
+) -> Result<Vec<Felt>, SubmissionUnavailable> {
     let mut actions = actions(calldata).ok_or(SubmissionUnavailable)?;
-    if actions.other_value_actions
+    if actions.invokes.len() != usize::from(invokes)
+        || (!invokes && actions.open_notes)
         || !actions.deposits.is_empty()
         || !actions.deposit_events.is_empty()
         || !actions.registrations.is_empty()
@@ -148,7 +172,7 @@ pub(super) fn spend_claim_slots(
     {
         return Err(SubmissionUnavailable);
     }
-    for expected in std::iter::once(fee).chain(unshield) {
+    for expected in std::iter::once(fee).chain(withdrawals) {
         let position = actions
             .withdrawals
             .iter()
@@ -170,7 +194,8 @@ pub(super) fn deposit_claim_slots(
 ) -> Result<Vec<Felt>, SubmissionUnavailable> {
     let actions = actions(calldata).ok_or(SubmissionUnavailable)?;
     let registration = registration_key.map(|key| (expected.recipient, key));
-    if actions.other_value_actions
+    if !actions.invokes.is_empty()
+        || actions.open_notes
         || actions.registrations.as_slice() != registration.as_slice()
         || actions
             .deposit_events
