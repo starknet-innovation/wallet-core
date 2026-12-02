@@ -402,6 +402,7 @@ fn a_multisig_never_sends_on_one_key() {
         authorization: Authorization::ArgentMultisig {
             class_hash: argent_multisig_class().hash(),
             query_signer: member.public_key(),
+            signer_guids: Vec::new(),
         },
         deployment: None,
     };

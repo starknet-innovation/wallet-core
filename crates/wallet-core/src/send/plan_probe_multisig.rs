@@ -1,6 +1,6 @@
 //! The account-state reads of an Argent multisig invoke (`submitArgentMultisigDappInvoke`): one
-//! member's signature authorises it only while the multisig's threshold is 1 and that member is
-//! one of its signers. Both are read at the block the class was read at, after the class proved
+//! member's signature authorises it only while the multisig's threshold is 1 and its signers are
+//! exactly the stored ones, that member among them. Both are read at the block the class was read at, after the class proved
 //! to be the pinned release, at review and again before signing; anything else refuses
 //! (`MultisigAuthorityChanged`) or fails the read, and nothing is signed.
 //!
@@ -15,12 +15,22 @@ use crate::Felt;
 use super::judge::{self, Answer, CallAnswer};
 use super::plan::{Expect, Plan};
 use super::plan_probe::{refused, Outcome, Probe};
-use super::types::{SendFailureCode as Code, SendStep};
+use super::types::{Authorization, SendFailureCode as Code, SendStep};
 
 /// `get_signer_guids`' `[n, guid…]`, or `None` when the length does not match the result.
 fn guids(result: &[Felt]) -> Option<&[Felt]> {
     let (count, guids) = result.split_first()?;
     (usize::try_from(count.to_biguint()).ok()? == guids.len()).then_some(guids)
+}
+
+/// `sameArgentSignerGuids` on a set: the chain's GUID order carries no authority.
+fn same_set(a: &[Felt], b: &[Felt]) -> bool {
+    let sorted = |s: &[Felt]| {
+        let mut v = s.to_vec();
+        v.sort();
+        v
+    };
+    sorted(a) == sorted(b)
 }
 
 impl Plan {
@@ -51,11 +61,19 @@ impl Plan {
         }
     }
 
-    /// `get_signer_guids`: the signing member's GUID must be one of them.
+    /// `get_signer_guids`: exactly the stored set (`matchesArgentPublicConfig`), the signing
+    /// member's GUID among them.
     pub(super) fn multisig_signers(&mut self, probe: Probe, answer: Option<Answer>) -> SendStep {
+        let Authorization::ArgentMultisig { signer_guids, .. } = &self.account.authorization else {
+            return self.probed(probe, Outcome::Unreadable);
+        };
         let outcome = match judge::call_felts(answer) {
             Ok(result) => match (guids(&result), signer_guid(&self.account.public_key)) {
-                (Some(guids), Ok(member)) if guids.contains(&member) => Outcome::Deployed,
+                (Some(chain), Ok(member))
+                    if same_set(chain, signer_guids) && chain.contains(&member) =>
+                {
+                    Outcome::Deployed
+                }
                 (Some(_), Ok(_)) => return self.changed(probe),
                 _ => Outcome::Unreadable,
             },
@@ -89,6 +107,15 @@ mod tests {
         assert_eq!(guids(&f(&[3, 7, 9])), None);
         assert_eq!(guids(&f(&[1, 7, 9])), None);
         assert_eq!(guids(&[]), None);
+    }
+
+    #[test]
+    fn signer_sets_match_whatever_their_order() {
+        let f = |values: &[u64]| values.iter().map(|v| Felt::from(*v)).collect::<Vec<_>>();
+        assert!(same_set(&f(&[7, 9]), &f(&[9, 7])));
+        assert!(!same_set(&f(&[7, 9]), &f(&[7])));
+        assert!(!same_set(&f(&[7]), &f(&[7, 7])));
+        assert!(!same_set(&f(&[]), &f(&[7])));
     }
 
     #[test]

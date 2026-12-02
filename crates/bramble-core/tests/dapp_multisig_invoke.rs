@@ -212,13 +212,13 @@ fn a_one_signer_plan_signs_nothing_once_the_chain_needs_two_signers() {
     );
 }
 
-#[test]
-fn a_one_signer_plan_signs_nothing_when_the_member_left_the_signers() {
+/// A threshold-1 card whose chain still shows a threshold of 1 but other signers than stored.
+fn refused_once_the_chain_shows(keys: impl Fn(&WalletCore) -> Vec<String>) {
     let (_dir, core, dapp) = presenting(1);
     connect(&dapp);
     let card = invoke_card(&dapp);
     let plan = plan_of(dapp.approve_invoke(card, None, NOW));
-    let chain = multisig_chain(class().class_hash(), 1, &[STRANGER.to_string()]);
+    let chain = multisig_chain(class().class_hash(), 1, &keys(&core));
     let (mut node, mut sent) = (sepolia(true), Vec::new());
     let first = plan.advance(StepReply::Start).unwrap();
     let step = run(&plan, &core, &mut node, &chain, first, &mut sent);
@@ -227,7 +227,17 @@ fn a_one_signer_plan_signs_nothing_when_the_member_left_the_signers() {
         SendStep::Failed { failure } if failure.code == SendFailureCode::MultisigAuthorityChanged
     ));
     assert_eq!(plan.signatures_made(), 0);
-    drop(core);
+}
+
+#[test]
+fn a_one_signer_plan_signs_nothing_when_the_member_left_the_signers() {
+    refused_once_the_chain_shows(|_| vec![STRANGER.to_string()]);
+}
+
+// "refuses when the live signer set no longer matches the watched record"
+#[test]
+fn a_one_signer_plan_signs_nothing_once_the_chain_gained_a_signer() {
+    refused_once_the_chain_shows(|core| vec![own_key(core), STRANGER.to_string()]);
 }
 
 #[test]

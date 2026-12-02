@@ -229,6 +229,7 @@ impl WalletCore {
                 authorization: Authorization::ArgentMultisig {
                     class_hash: crate::multisig_constants::argent_multisig_class().hash(),
                     query_signer: Felt::ZERO,
+                    signer_guids: Vec::new(),
                 },
                 deployment: None,
             },

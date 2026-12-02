@@ -91,14 +91,15 @@ fn proposal_refusal(calls: &[Call]) -> Option<&'static str> {
 }
 
 /// The multisig as the plan's account: signed by `member_key`, its estimate's query signature
-/// over the first signer in GUID order (`argentQueryAccount`), never deployed by an invoke.
+/// over the first signer in GUID order (`argentQueryAccount`), its stored signer GUIDs the set
+/// the chain must still show (`freshSignerConfig`), never deployed by an invoke.
 fn multisig_account(
     network: NetworkId,
     record: &Record,
     config: &ArgentMultisigConfig,
     member_key: Felt,
 ) -> Option<Account> {
-    let (sorted, _) = crate::argent_multisig::normalize(config).ok()?;
+    let (sorted, signer_guids) = crate::argent_multisig::normalize(config).ok()?;
     Some(Account {
         network,
         address: felt::parse_non_zero(&record.address)?,
@@ -106,6 +107,7 @@ fn multisig_account(
         authorization: Authorization::ArgentMultisig {
             class_hash: multisig_constants::argent_multisig_class().hash(),
             query_signer: felt::parse(sorted.signer_public_keys.first()?)?,
+            signer_guids,
         },
         deployment: None,
     })

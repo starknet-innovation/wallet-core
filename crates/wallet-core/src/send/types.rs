@@ -282,10 +282,12 @@ pub enum Authorization {
     /// (`submitArgentMultisigDappInvoke`) is one member's signature, so it is only ever signed
     /// once the class, a threshold of exactly 1 and the member's GUID among the signers are read
     /// at one accepted block (`plan_probe_multisig`), at review and again before signing; it
-    /// never deploys the account.
+    /// never deploys the account. `signer_guids` is the stored signer set, which the chain's must
+    /// equal for an invoke (`freshSignerConfig`); empty, an invoke always refuses.
     ArgentMultisig {
         class_hash: Felt,
         query_signer: Felt,
+        signer_guids: Vec<Felt>,
     },
 }
 
@@ -320,9 +322,9 @@ impl Account {
     /// skipped), the extension's `argentQueryAccount` shape `(r, s) = (1, 1)` for Ready, and for
     /// a multisig's deployment over its first signer in GUID order.
     pub(crate) fn query_signature(&self) -> Vec<Felt> {
-        match self.authorization {
+        match &self.authorization {
             Authorization::ArgentMultisig { query_signer, .. } => {
-                vec![Felt::ONE, Felt::ZERO, query_signer, Felt::ONE, Felt::ONE]
+                vec![Felt::ONE, Felt::ZERO, *query_signer, Felt::ONE, Felt::ONE]
             }
             _ if self.is_argent() => self.signature(Felt::ONE, Felt::ONE),
             _ => Vec::new(),
