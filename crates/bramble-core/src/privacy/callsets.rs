@@ -163,12 +163,10 @@ impl WalletCore {
             {
                 return Ok(true);
             }
-            let mut store = Store::load(self.data_dir())?;
-            if let Ok(row) = store.get(&authorization.id) {
-                row.authorization
-                    .review(&current, &route, &authority, &key)?;
-            }
-            store.upsert(self.data_dir(), authorization, None)?;
+            // A conflict is final, as the extension's; only a full store waits for a retry.
+            Store::load(self.data_dir())?.upsert(self.data_dir(), authorization, None, |row| {
+                row.is_sound(&current, &route, &key)
+            })?;
             Ok(true)
         })
     }
@@ -238,7 +236,9 @@ impl WalletCore {
                 s: sig.s,
             });
             updated.review(&record, &route, &authority, &key)?;
-            if !store.upsert(self.data_dir(), updated, None)? {
+            if !store.upsert(self.data_dir(), updated, None, |row| {
+                row.is_sound(&record, &route, &key)
+            })? {
                 return Err(refused("STRK20 CallSet authorization conflict"));
             }
             card(store.get(&id)?, &record, &route, &authority, &key)

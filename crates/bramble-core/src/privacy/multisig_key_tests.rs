@@ -345,6 +345,17 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
             .received,
         2
     );
+    // A stored round that no longer validates gives way to the next copy instead of
+    // holding that wrap open until the lookback drops it.
+    let file = pair.dirs[1].path().join(crate::privacy::callsets::FILE);
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    stored["rows"][0]["authorization"]["fragments"][0]["s"] = json!("0x1");
+    std::fs::write(&file, stored.to_string()).unwrap();
+    let again = restarted
+        .share_multisig_strk20_callset(id.clone(), pair.read_for(&restarted), NOW)
+        .unwrap();
+    let again: Value = serde_json::from_str(&again.events[0]).unwrap();
+    assert_eq!(pair.import(&again, &pair.guids).received, 1);
 
     let signer = recipient
         .account_records(NetworkId::Mainnet)

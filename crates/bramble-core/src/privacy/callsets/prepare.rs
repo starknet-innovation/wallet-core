@@ -358,7 +358,9 @@ impl Strk20CallSetPreparation {
                     proving_block: redacted.proving_block,
                     pool_nonce: felt::canonical(&redacted.nonce),
                 };
-                if !store.upsert(wallet.data_dir(), auth, Some(continuation))? {
+                if !store.upsert(wallet.data_dir(), auth, Some(continuation), |row| {
+                    row.is_sound(&record, &self.route, &key)
+                })? {
                     return Err(refused("STRK20 CallSet authorization conflict"));
                 }
                 let review = card(store.get(&id)?, &record, &self.route, &self.authority, &key)?;

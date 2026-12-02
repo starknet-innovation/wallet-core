@@ -66,12 +66,23 @@ impl Store {
         dir: &Path,
         auth: Authorization,
         held: Option<Continuation>,
+        is_sound: impl Fn(&Authorization) -> bool,
     ) -> Result<bool, CoreError> {
         if let Some(row) = self
             .rows
             .iter_mut()
             .find(|row| row.authorization.id == auth.id)
         {
+            // `upsertAuthorization`: a stored round that no longer validates gives way to the
+            // checked one; its continuation stays, as the extension's held row keyed by id does.
+            if !is_sound(&row.authorization) {
+                row.authorization = auth;
+                if held.is_some() {
+                    row.held = held;
+                }
+                public_store::write(dir, FILE, self)?;
+                return Ok(true);
+            }
             let mut merged = row.authorization.clone();
             merged.fragments.clone_from(&auth.fragments);
             merged.state = auth.state;
@@ -143,17 +154,57 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::load(dir.path()).unwrap();
         for n in 0..MAX_ROWS {
-            assert!(store.upsert(dir.path(), auth("a", n), None).unwrap());
+            assert!(store
+                .upsert(dir.path(), auth("a", n), None, |_| true)
+                .unwrap());
         }
-        assert!(store.upsert(dir.path(), auth("a", 99), None).is_err());
+        assert!(store
+            .upsert(dir.path(), auth("a", 99), None, |_| true)
+            .is_err());
         // Another multisig's rows have room of their own.
-        assert!(store.upsert(dir.path(), auth("b", 0), None).unwrap());
+        assert!(store
+            .upsert(dir.path(), auth("b", 0), None, |_| true)
+            .unwrap());
 
         store.rows[3].authorization.state = State::Ready;
-        assert!(store.upsert(dir.path(), auth("a", 99), None).unwrap());
+        assert!(store
+            .upsert(dir.path(), auth("a", 99), None, |_| true)
+            .unwrap());
         let stored = Store::load(dir.path()).unwrap();
         assert_eq!(stored.rows.len(), MAX_ROWS + 1);
         assert!(stored.get("a:0x3").is_err());
         assert!(stored.get("a:0x63").is_ok());
+    }
+
+    #[test]
+    fn an_unsound_stored_round_is_replaced_and_a_sound_one_conflicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::load(dir.path()).unwrap();
+        let held = Continuation {
+            proving_block: 7,
+            pool_nonce: "0x2a".into(),
+        };
+        assert!(store
+            .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)
+            .unwrap());
+        let mut moved = auth("a", 1);
+        moved.signer_public_keys = vec!["0x5".into()];
+        // A sound round signed for another signer set is the extension's `conflict`.
+        assert!(!store
+            .upsert(dir.path(), moved.clone(), None, |_| true)
+            .unwrap());
+        assert!(store
+            .get("a:0x1")
+            .unwrap()
+            .authorization
+            .signer_public_keys
+            .is_empty());
+        // One that no longer validates is replaced, and keeps its continuation.
+        assert!(store
+            .upsert(dir.path(), moved.clone(), None, |_| false)
+            .unwrap());
+        let stored = Store::load(dir.path()).unwrap();
+        let row = stored.get("a:0x1").unwrap();
+        assert!(row.authorization == moved && row.held == Some(held));
     }
 }
