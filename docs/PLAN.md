@@ -372,19 +372,20 @@ Needed now:
   read does, so nothing in the core binds it to an address); and showing the fee before
   co-signing (the extension's import also returns `feeReview`; the core returns only the
   intent, whose `PreparedInvoke::fee()` the wallet shows). The mobile export must route every
-  import through `import_intent`. The import departs from the extension in four ways: the
+  import through `import_intent`. The import departs from the extension in three ways: the
   record must be the frozen transaction's account by address and network as well as by id
   (`UnknownAccount`; the extension's lookup cannot miss); an authority read of another address,
   network or class is `ReadForAnotherAccount` (no counterpart: the extension builds its read
-  from the record); a read that ends other than `Available` is `AuthorityUnavailable`, the
-  extension's fixed fallback sentence, where the extension shows whatever its read threw; and a
-  stored intent with another snapshot is `Conflict` straight from the stricter merge, the
-  answer the extension's store gives after its looser one. Two refusals deliberately differ: a
+  from the record); and a read that ends other than `Available` is `AuthorityUnavailable`, the
+  extension's fixed fallback sentence, where the extension shows whatever its read threw. A
+  stored intent with another snapshot merges as the extension's does: the stored snapshot,
+  summary and signatures stay, and every merged signature is checked against that snapshot
+  (`Invalid` for a signer outside it), in an import and in a coordination sync alike. Two refusals deliberately differ: a
   non-member deployer is
   refused before any read, and a write answered with another hash is `HashMismatch`. The merge
   and submit deliberately differ too, closing gaps the extension has: `merge_imported` refuses
-  another intent and stops at the threshold (the extension merged past it into an invalid
-  intent; Bramble #1003, closed 2026-11-22, so G7a checks whether the two now agree), and `SubmitPlan` takes the `SigningIntent` and verifies it rather than trusting loose
+  another intent (by id, account or prepared transaction) and stops at the threshold (as the
+  extension now does, since Bramble #1003), and `SubmitPlan` takes the `SigningIntent` and verifies it rather than trusting loose
   signatures. So does the deployment review, which refuses an address running another class
   (`AccountClassUnrecognised`) where the extension reports it as already deployed; and
   `ProposePlan` applies `require_safe_calls` itself rather than relying on the host's review.
@@ -1758,9 +1759,18 @@ Not parity:
   (the wallet is saved before the backup check, where the extension checks first) is a
   difference #990 lists and nobody has decided; it is Bramble's to settle, and needs nothing
   here.
-- Two of #990's smaller differences are decided with P1's export: whether a Braavos key can be a
-  multisig co-signer on mobile, and the class check before a multisig is created
-  (`accounts::multisig_declared` already reads it).
+- Two of #990's smaller differences are decided, both as the extension does. A Braavos (or
+  Ledger) account's key is a multisig signer and deployer like any other (`local_public_keys`
+  in `ffi_nostr_multisig.rs`; only the funding list leaves Braavos out, a screen's choice), and
+  the class check before a multisig is created: `accounts::multisig_declared` re-hashes the
+  declared CASM (Blake2s, through `starknet-rust-core`, which Krusty already brings) against the
+  pinned compiled class hash. Bramble's catalog may carry that pin as `compiledClassHash` (read
+  first; `class_declared.rs`'s literal is the fallback until the generator emits it), and
+  `tests/class_declared.rs` holds the pin to the published CASM.
+- Adding a co-signer by account address (`getMultisigSignerAccount`) is
+  `accounts::signer_account`, exported as `MultisigSignerAccountRead`: the class at a pinned
+  block, then OpenZeppelin's `get_public_key` or the Argent Stark owner; anything else is refused
+  with the extension's sentences.
 
 ## Generic and Bramble
 
@@ -2230,7 +2240,9 @@ Each phase names the crate a module lands in; the table above decides anything n
       of it); the name-length limit is an argument to `is_record`; the reads are plain `&mut self`
       values; replies go through `send::judge::answer` and `judge::chain`, while the block pin,
       the class check (a zero class is unsupported, not undeployed) and code-only not-found
-      matching keep mobile's judging, since `send::judge`'s would change those verdicts; the
+      matching keep mobile's judging (the class-declared read has since matched the
+      extension's: code 28 or "class hash not found", then the CASM re-hash), since
+      `send::judge`'s would change those verdicts; the
       records keep serde (they are the extension's stored JSON shape); the observed-authority
       fallback and the registry file stay in mobile; `lenient_hex_felt` moved from mobile's
       `contact_card.rs` into `js::felt`. **2.5b, the coordination** (done, #48), the rest of this

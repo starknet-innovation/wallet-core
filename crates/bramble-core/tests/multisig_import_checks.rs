@@ -10,6 +10,7 @@ use crate::multisig_support;
 use multisig_import_support::*;
 use multisig_support::*;
 use serde_json::{json, Value};
+use starknet_wallet_core::accounts::multisig::signer_guid;
 use starknet_wallet_core::accounts::multisig_read::{
     MultisigAuthorityRead, MultisigAuthorityStatus,
 };
@@ -18,7 +19,7 @@ use starknet_wallet_core::send::multisig_import::ImportError;
 use starknet_wallet_core::send::multisig_intent::{IntentState, SigningIntent};
 use starknet_wallet_core::send::multisig_invoke::PreparedInvoke;
 use starknet_wallet_core::send::multisig_review::CallReviewError;
-use starknet_wallet_core::{Felt, NetworkId};
+use starknet_wallet_core::{felt, Felt, NetworkId};
 
 #[test]
 fn an_import_is_stored_with_the_wallets_own_summary() {
@@ -142,23 +143,48 @@ fn an_import_the_store_would_refuse_is_refused() {
         ),
         Err(ImportError::ConflictingId)
     );
-    let mut other_snapshot = local(&ready);
-    other_snapshot.config_snapshot.threshold = 3;
     let broadcast = SigningIntent {
         broadcast_transaction_hash: Some(ready.prepared.transaction_hash.clone()),
         ..local(&ready)
     };
-    for stored in [other_snapshot, broadcast] {
-        assert_eq!(
-            import_with(&package, &account(), Some(&stored), chain(&ready)),
-            Err(ImportError::Conflict)
-        );
-    }
+    assert_eq!(
+        import_with(&package, &account(), Some(&broadcast), chain(&ready)),
+        Err(ImportError::Conflict)
+    );
     // A package built without `parse` is still validated before it is stored.
     let mut reversed = ready.package();
     reversed.intent.signatures.reverse();
     assert_eq!(
         import_with(&reversed, &account(), None, chain(&ready)),
+        Err(ImportError::Invalid)
+    );
+}
+
+#[test]
+fn an_import_over_another_snapshot_keeps_the_stored_one() {
+    // The chain and the package hold the 2-of-3; the stored intent froze another snapshot. As
+    // the extension, the merge keeps the stored snapshot and checks every signature against it.
+    let ready = ready();
+    let package = lying(&ready);
+    let mut higher = local(&ready);
+    higher.config_snapshot.threshold = 3;
+    let merged = import_with(&package, &account(), Some(&higher), chain(&ready)).unwrap();
+    assert_eq!(merged.config_snapshot, higher.config_snapshot);
+    assert_eq!(merged.signatures, ready.signatures);
+    assert_eq!(merged.state, IntentState::Collecting);
+
+    // A stored snapshot without the incoming co-signer: the merged intent carries a signature
+    // by a key outside it, which the validator refuses, so nothing is stored.
+    let outsider = signer_guid(&felt::parse(&ready.signatures[0].public_key).unwrap()).unwrap();
+    let mut without = local(&ready);
+    without
+        .config_snapshot
+        .signer_guids
+        .retain(|guid| felt::parse(guid) != Some(outsider));
+    assert_eq!(without.config_snapshot.signer_guids.len(), 2);
+    assert!(without.is_valid(&class(), summary_length()));
+    assert_eq!(
+        import_with(&package, &account(), Some(&without), chain(&ready)),
         Err(ImportError::Invalid)
     );
 }

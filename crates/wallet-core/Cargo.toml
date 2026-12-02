@@ -16,6 +16,9 @@ categories = ["cryptography::cryptocurrencies"]
 krusty-kms = { version = "=3.2.0", default-features = false }
 krusty-kms-common = { version = "=3.0.0" }
 starknet-types-core = { version = "=0.2.4", features = ["hash", "curve"] }
+# The compiled (CASM) class hash, Blake2s since Starknet 0.14.1, for the multisig class check.
+# Already in the graph through Krusty; follows Krusty's version, like starknet-types-core.
+starknet-rust-core = { version = "=0.20.0" }
 # Vault envelope: the extension's EncryptedEnvelope v3 (PBKDF2-SHA-256 -> AES-256-GCM).
 aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }

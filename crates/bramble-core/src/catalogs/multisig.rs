@@ -16,6 +16,10 @@ const CONSTANTS_JSON: &str = include_str!("../../generated/multisig.json");
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArgentMultisig {
     pub class_hash: String,
+    /// `ARGENT_MULTISIG_CONTRACT.compiledClassHash`, once Bramble's generator renders it; until
+    /// then `class_declared.rs` restates it.
+    #[serde(default)]
+    pub compiled_class_hash: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,6 +78,14 @@ fn load() -> Constants {
     assert!(
         felt::parse_non_zero(&constants.argent_multisig.class_hash).is_some(),
         "pinned class hash is a felt"
+    );
+    assert!(
+        constants
+            .argent_multisig
+            .compiled_class_hash
+            .as_deref()
+            .is_none_or(|hash| felt::parse_non_zero(hash).is_some()),
+        "pinned compiled class hash is a felt"
     );
     assert!(
         !constants.relays.defaults.is_empty()
