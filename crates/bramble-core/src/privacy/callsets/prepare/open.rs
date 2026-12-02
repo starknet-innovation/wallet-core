@@ -9,7 +9,7 @@ use wallet_core::send::multisig_invoke::{signature_felts, MultisigSignature};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::privacy::callsets::proof_record;
 use crate::privacy::callsets::{live_authority, route_for};
-use crate::privacy::multisig_key::{callset_key, require_local};
+use crate::privacy::multisig_key::callset_key;
 
 impl Strk20CallSetPreparation {
     fn open(
@@ -106,7 +106,6 @@ impl WalletCore {
                 },
                 class,
             )?;
-            require_local(&session.payload, route.network, &snapshot.signer_guids)?;
             callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             Strk20CallSetPreparation::open(&self, record, route, config, authority, None, false)
