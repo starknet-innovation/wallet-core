@@ -174,6 +174,7 @@ pub use multisig_tx::{
 pub use multisig_tx_device::{MultisigDeviceSigning, MultisigDeviceStep};
 pub use networks::{NetworkInfo, TokenInfo};
 pub use nostr_relay::RelayStep;
+pub use privacy::multisig_key::{MultisigStrk20KeyShare, MultisigStrk20KeyStatus};
 pub use privacy::plan::PrivacyReadPlan;
 pub use privacy::private_invoke::{Strk20InvokeFee, Strk20RelayRequest};
 pub use privacy::proof_session::Strk20ProofSession;

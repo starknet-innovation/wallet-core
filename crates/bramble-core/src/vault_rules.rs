@@ -37,8 +37,8 @@ const LEDGER_VIEWING_KEY_SCHEME: &str = "ledger-strk20-typed-data-v1";
 pub(crate) const MAX_SHADOW_SCOPES: usize = 128;
 pub(crate) const MAX_SHADOW_NONCES: usize = 64;
 /// `MAX_MULTISIG_STRK20_VIEWING_KEYS` (`multisig-strk20-key.ts`), for each list.
-const MAX_MULTISIG_KEYS: usize = 32;
-const MULTISIG_VIEWING_KEY_SCHEME: &str = "multisig-strk20-shared-v1";
+pub(crate) const MAX_MULTISIG_KEYS: usize = 32;
+pub(crate) const MULTISIG_VIEWING_KEY_SCHEME: &str = "multisig-strk20-shared-v1";
 
 /// `STARKNET_NETWORKS[networkId].chainId`, canonical; `None` for an unknown network id.
 pub(crate) fn chain_id(network_id: &str) -> Option<String> {
@@ -314,7 +314,7 @@ fn is_multisig_scope(multisig_id: &str, chain: &str, pool: &str) -> bool {
 }
 
 /// `scopeId`.
-fn scope_id(multisig_id: &str, chain: &str, pool: &str) -> String {
+pub(crate) fn scope_id(multisig_id: &str, chain: &str, pool: &str) -> String {
     format!("{multisig_id}:{chain}:{pool}")
 }
 

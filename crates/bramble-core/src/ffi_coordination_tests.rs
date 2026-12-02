@@ -147,32 +147,30 @@ fn a_finished_wrap_is_receipted_and_the_next_sync_skips_it() {
     );
 }
 
-/// Multisig STRK20 is not ported, so a key or an authorization from a saved contact is left for a
-/// later sync, as the extension leaves one it cannot accept; it holds `syncedAt` three days past
-/// it, until it is older than the first-sync lookback. One from anyone else is finished.
+/// Pending authorizations from saved contacts hold back the cursor. Malformed key packages
+/// and packages from unknown contacts are final.
 #[test]
 fn a_strk20_wrap_from_a_saved_contact_is_left_for_later() {
     const DAY: u64 = 24 * 60 * 60;
     let c = coordination();
     let (_dir, unknown) = fresh_wallet();
-    let mut later = Vec::new();
-    let mut finished = Vec::new();
-    for identifier in [
-        coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
-        coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
-    ] {
-        later.push(wrap_as(
-            &c.cosigner,
-            &c.ours,
-            identifier,
-            "{}",
-            NOW - 5 * DAY,
-        ));
-        finished.push(wrap_as(&unknown, &c.ours, identifier, "{}", NOW));
-    }
+    let authorization = coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER;
+    let metadata = coordination::MULTISIG_STRK20_KEY_IDENTIFIER;
+    let later = [wrap_as(
+        &c.cosigner,
+        &c.ours,
+        authorization,
+        "{}",
+        NOW - 5 * DAY,
+    )];
+    let finished = [
+        wrap_as(&unknown, &c.ours, metadata, "{}", NOW),
+        wrap_as(&unknown, &c.ours, authorization, "{}", NOW),
+        wrap_as(&c.cosigner, &c.ours, metadata, "{}", NOW),
+    ];
     let events: Vec<Value> = later.iter().chain(&finished).cloned().collect();
     let outcome = sync(&c.ours, &c.record.id, NOW, &events);
-    assert_eq!((outcome.received, outcome.imported), (2, 0));
+    assert_eq!((outcome.received, outcome.imported), (3, 0));
     let checkpoint = coordination_file(&c.ours).checkpoints[0].clone();
     let oldest = later
         .iter()
@@ -188,7 +186,7 @@ fn a_strk20_wrap_from_a_saved_contact_is_left_for_later() {
     // Past the first-sync lookback the same wraps are finished too.
     let late = NOW + 31 * DAY;
     let outcome = sync(&c.ours, &c.record.id, late, &later);
-    assert_eq!(outcome.received, 2);
+    assert_eq!(outcome.received, 1);
     assert_eq!(coordination_file(&c.ours).checkpoints[0].synced_at, late);
 }
 
