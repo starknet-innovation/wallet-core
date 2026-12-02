@@ -202,6 +202,9 @@ pub enum SendFailureCode {
     BraavosSignerListMalformed,
     /// Braavos: a 2FA signer is active (its removal, if requested, has not expired).
     BraavosStrongSigner,
+    /// Argent multisig invoke: at the pinned block the threshold is not 1, or this wallet's
+    /// member is not one of its signers, so one signature would not authorise it.
+    MultisigAuthorityChanged,
 }
 
 /// A failure, with the hash of what was signed and handed to the node: a write whose reply was
@@ -271,14 +274,20 @@ pub enum Authorization {
         signing_classes: Vec<Felt>,
         implementation: Felt,
     },
-    /// Argent Multisig 0.2, for its own deployment only (`send::multisig_deploy`): one member,
-    /// `Account::public_key`, signs the DEPLOY_ACCOUNT as `[1, 0, public_key, r, s]`
+    /// Argent Multisig 0.2. One member, `Account::public_key`, signs as `[1, 0, public_key, r, s]`
     /// (`serializeArgentMultisigDeploySignature`), and the estimate validates a query signature
     /// of that shape over `query_signer`, the first signer in GUID order (`argentQueryAccount`).
-    /// Deployed means running exactly `class_hash`, read at `latest`; any other class is refused.
+    /// Its deployment (`send::multisig_deploy`) reads the class at `latest`: deployed means
+    /// running exactly `class_hash`, and any other class is refused. An invoke
+    /// (`submitArgentMultisigDappInvoke`) is one member's signature, so it is only ever signed
+    /// once the class, a threshold of exactly 1 and the member's GUID among the signers are read
+    /// at one accepted block (`plan_probe_multisig`), at review and again before signing; it
+    /// never deploys the account. `signer_guids` is the stored signer set, which the chain's must
+    /// equal for an invoke (`freshSignerConfig`); empty, an invoke always refuses.
     ArgentMultisig {
         class_hash: Felt,
         query_signer: Felt,
+        signer_guids: Vec<Felt>,
     },
 }
 
@@ -313,9 +322,9 @@ impl Account {
     /// skipped), the extension's `argentQueryAccount` shape `(r, s) = (1, 1)` for Ready, and for
     /// a multisig's deployment over its first signer in GUID order.
     pub(crate) fn query_signature(&self) -> Vec<Felt> {
-        match self.authorization {
+        match &self.authorization {
             Authorization::ArgentMultisig { query_signer, .. } => {
-                vec![Felt::ONE, Felt::ZERO, query_signer, Felt::ONE, Felt::ONE]
+                vec![Felt::ONE, Felt::ZERO, *query_signer, Felt::ONE, Felt::ONE]
             }
             _ if self.is_argent() => self.signature(Felt::ONE, Felt::ONE),
             _ => Vec::new(),

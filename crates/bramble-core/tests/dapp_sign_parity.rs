@@ -7,7 +7,8 @@
 //! - the document's chain against the account's network, either way: refused (114);
 //! - a lock landing mid-request: the core runs every check under one hold of the session, so a
 //!   lock lands before the request or after its card; the extension refuses, as a lock before;
-//! - a presented multisig: listed as a deviation (below).
+//! - a presented multisig needing two signers: refused before any card, with the extension's own
+//!   sentence (`dapp_multisig_sign.rs`).
 //!
 //! The extension's stub accounts are made up, so each case is rebuilt from the published phrase:
 //! the "first" account is OZ index 0 on the case's network, "second" another Sepolia account, and
@@ -19,7 +20,7 @@ use crate::common;
 use crate::dapp_parity_support;
 
 use bramble_core::{DappCard, DappReply, DappSession, NetworkId, TokenPreferences, WalletCore};
-use common::dapp::{pending_id, NOW};
+use common::dapp::{pending_id, save_multisig, NOW};
 use common::{account_id, imported};
 use dapp_parity_support::*;
 use serde_json::{json, Value};
@@ -27,11 +28,12 @@ use serde_json::{json, Value};
 /// A site on the core's blocklist, standing for the extension's guard-blocked site.
 const BLOCKED_SITE: &str = "https://starknet-airdrop.com";
 
-const DEVIATIONS: &[(&str, &str)] = &[(
-    "a presented multisig needing two signers",
-    "the core has no multisig dapp lane: an app cannot present a multisig to a site, so the \
-     vault account behind it is connected and its card queues, where the extension refuses",
-)];
+const DEVIATIONS: &[(&str, &str)] = &[];
+
+/// A multisig address standing for the extension's made-up `0x123`.
+const MULTISIG: &str = "0x4d0c4c2d0a1fd2bbb47aeea0d4a2d5e8a3ab0f4fbb5a3b2f6f4e9b7c3a2d1e0";
+/// A Stark public key the published phrase does not hold: the multisig's second signer.
+const STRANGER: &str = "0x33f45f07e1bd1a51b45fc24ec8c8c9908db9e42191be9e169bfcac0c0d99745";
 
 fn network(chain_id: &str) -> NetworkId {
     match chain_id {
@@ -100,7 +102,7 @@ fn each_sign_request_is_gated_as_the_extension_gated_it() {
         let name = name(&case);
         let state = &case["state"];
         let shown = network(text(&state["chainId"]));
-        let (_dir, _clock, core) = imported();
+        let (dir, _clock, core) = imported();
         let first = match text(&state["active"]["networkId"]) {
             "SN_MAIN" => {
                 let id = core.add_regular_account(NetworkId::Mainnet).unwrap().id;
@@ -114,6 +116,25 @@ fn each_sign_request_is_gated_as_the_extension_gated_it() {
         let granted = state["grants"][0]["accountIds"].as_array().unwrap();
         if !granted.is_empty() {
             connect(&dapp, &core, origin, shown);
+        }
+        // A presented multisig, its signers the active account's key and another's, granted to
+        // the site as the extension's ledger grants it.
+        if let Some(multisig) = state["multisig"].as_object() {
+            let threshold = multisig["threshold"].as_u64().unwrap() as u32;
+            let own = core.active_account().unwrap().unwrap().public_key;
+            let network = text(&state["active"]["networkId"]);
+            let id = save_multisig(dir.path(), network, MULTISIG, &[&own, STRANGER], threshold);
+            core.set_selected_multisig(Some(id.clone())).unwrap();
+            let reply = dapp
+                .request(
+                    origin.into(),
+                    "wallet_requestAccounts".into(),
+                    None,
+                    shown,
+                    0,
+                )
+                .unwrap();
+            assert_eq!(dapp.approve_connect(pending_id(reply), id, NOW).len(), 1);
         }
         // "second": the active account is one the grant never names.
         if text(&state["active"]["id"]).ends_with("0xfeedface") {

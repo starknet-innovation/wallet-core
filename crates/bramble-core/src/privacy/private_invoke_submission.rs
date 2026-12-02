@@ -7,7 +7,7 @@ use super::{
     felt, proof_relay, Arc, ClockReading, FeeWithdrawal, Felt, InvokeStep, PendingRelay, Prepared,
     PrivacyReply, PrivateInvoke, Stage, WalletCore,
 };
-use crate::dapp_strk20::origin_still_granted;
+use crate::dapp_multisig::still_granted;
 use crate::privacy::shadow::record_scope;
 use crate::wallet_accounts::signing_record;
 use crate::CoreError;
@@ -92,8 +92,9 @@ impl PrivateInvoke {
                     .and_then(|record| felt::parse_non_zero(&record.public_key));
                 if core.lock_epoch.load(Ordering::SeqCst) != self.acting.generation
                     || signer != Some(self.acting.account.public_key)
-                    || !origin_still_granted(
-                        &session.payload,
+                    || !still_granted(
+                        core.data_dir(),
+                        session,
                         &self.acting.account_id,
                         Some(origin),
                     )

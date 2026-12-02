@@ -439,6 +439,7 @@ fn a_multisig_never_signs_a_batch_with_one_key() {
     account.authorization = Authorization::ArgentMultisig {
         class_hash: Felt::from(7u8),
         query_signer: account.public_key,
+        signer_guids: Vec::new(),
     };
     let mut plan = Plan::new(
         account,

@@ -10,7 +10,8 @@
 //! refusal parks at `DeviceRetry`; a lock ends it before another APDU. Before the signature
 //! answers the pages, the cheap checks run again (the session the hash was computed in, the site
 //! not blocked, the card's account still the granted active one), as the extension's queue
-//! rejects at settle time.
+//! rejects at settle time. A presented multisig's Ledger member signs here too, and its
+//! signature is answered as the multisig's aggregate (`dapp_multisig_sign::device_signature`).
 
 use std::sync::atomic::Ordering;
 
@@ -19,6 +20,8 @@ use starknet_wallet_core::ledger::{
 };
 use starknet_wallet_core::Felt;
 
+use crate::dapp_multisig::presented;
+use crate::dapp_multisig_sign::device_signature;
 use crate::dapp_session::DappSession;
 use crate::dapp_sign::{refused as refused_rpc, signature_json, still_granted, Approved};
 use crate::dapp_sign_read::{DappSignStep, PendingSign, SignStage};
@@ -87,10 +90,26 @@ impl DappSession {
             approved.card.network,
             false,
             |site, session| {
+                let multisig = match (&session, approved.card.multisig) {
+                    (Some(session), true) => presented(self.wallet.data_dir(), session),
+                    _ => None,
+                };
                 let payload = session.map(|session| &session.payload);
                 if payload.is_none() || self.wallet.lock_epoch.load(Ordering::SeqCst) != generation
                 {
                     return Ok(Err(refused_rpc()));
+                }
+                if approved.card.multisig {
+                    return Ok(payload.ok_or_else(refused_rpc).and_then(|payload| {
+                        device_signature(
+                            site,
+                            multisig.as_ref(),
+                            payload,
+                            approved,
+                            public_key,
+                            &signature,
+                        )
+                    }));
                 }
                 Ok(
                     still_granted(site, payload, &approved.card, &approved.reviewed_account_id)

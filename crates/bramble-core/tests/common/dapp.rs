@@ -184,7 +184,7 @@ impl Chain {
         }
     }
 
-    fn reply(&self, id: u64, body: &str) -> String {
+    pub fn reply(&self, id: u64, body: &str) -> String {
         let request: Value = serde_json::from_str(body).unwrap();
         let answer = match request["method"].as_str().unwrap() {
             "starknet_chainId" => json!({ "result": "0x534e5f5345504f4c4941" }),
@@ -235,4 +235,37 @@ pub fn verifies(core: &WalletCore, document: &str, r: &str, s: &str) -> bool {
     let account = core.active_account().unwrap().unwrap();
     let hash = kms::typed_data_message_hash(document, &felt(&account.address)).unwrap();
     kms::stark_signature_is_valid(&felt(&account.public_key), &hash, &felt(r), &felt(s))
+}
+
+/// Saves the watched multisig `address` on `network` (`SN_MAIN`, `SN_SEPOLIA`) with `keys`
+/// (normalised) at `threshold` as the registry's only record, under `dir`. Returns its id.
+pub fn save_multisig(
+    dir: &std::path::Path,
+    network: &str,
+    address: &str,
+    keys: &[&str],
+    threshold: u32,
+) -> String {
+    use starknet_wallet_core::accounts::multisig::{normalize, ArgentMultisigConfig};
+    let class = bramble_core::catalogs::multisig::argent_multisig_class();
+    let config = ArgentMultisigConfig {
+        threshold,
+        signer_public_keys: keys.iter().map(|key| key.to_string()).collect(),
+    };
+    let (config, _) = normalize(&config, class).unwrap();
+    let id = format!("{network}:{address}");
+    let record = json!({
+        "accountContractType": "argent-multisig",
+        "address": address,
+        "classHash": class.class_hash(),
+        "currentConfig": {
+            "signerPublicKeys": config.signer_public_keys,
+            "threshold": threshold,
+        },
+        "id": id,
+        "networkId": network,
+    });
+    let file = json!({ "version": 1, "records": [record], "observed": [] });
+    std::fs::write(dir.join("multisigs.json"), file.to_string()).unwrap();
+    id
 }

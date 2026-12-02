@@ -370,9 +370,14 @@ impl WalletCore {
     }
 
     /// Removes a shared account, its observed authority, signing intents, checkpoint and held
-    /// packages.
+    /// packages, and its site grants and selection (`dapp_multisig::forget`).
     pub fn remove_multisig(&self, id: String) -> Result<(), CoreError> {
         self.require_unlocked()?;
+        // Sites first, as the extension clears the selection and its grants before the record:
+        // a multisig added again later reconnects nothing.
+        self.with_session(false, |session| {
+            crate::dapp_multisig::forget(self.data_dir(), session, &id)
+        })?;
         // The intents first: a failure after them leaves the record, which removal can retry,
         // never intents with no account to show or remove them by.
         crate::multisig_intents::remove_account(self.data_dir(), &id)?;
