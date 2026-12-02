@@ -444,6 +444,7 @@ impl Strk20CallSetPreparation {
                     pool_nonce: felt::canonical(&redacted.nonce),
                     proved: false,
                     plan: fee.as_ref().map(HeldFee::of),
+                    submitted: false,
                 };
                 if !store.upsert(wallet.data_dir(), auth, Some(continuation), |row| {
                     row.is_sound(&record, &self.route, &key)

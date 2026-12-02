@@ -3,6 +3,7 @@
 use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::history::activity::ActivityKind;
 use wallet_core::privacy::{self, FeeAnswer};
+use wallet_core::send::maturity::MaturityHost;
 use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::Felt;
 
@@ -14,6 +15,7 @@ use super::{
 };
 use crate::activity::with_log;
 use crate::wallet_accounts::signing_record;
+use crate::NetworkId;
 
 #[derive(Clone, Copy)]
 pub(super) enum RelayRead {
@@ -180,47 +182,72 @@ impl Strk20SpendSession {
         mut reply: TimedReply,
         unix_ms: u64,
     ) -> Step {
-        let host = self.maturity.host();
         // Once handed off, a matching success is usable even when it arrives after the
         // host's deadline. A timeout report or cancellation still consumes the attempt.
-        let Some((status, body)) = reply.http_by_id(request.id) else {
-            return Step::OutcomeUnknown;
-        };
-        let Some(hash) = proof_relay::judge_execute(request.id, status, &body) else {
-            return Step::OutcomeUnknown;
-        };
-        let transaction_hash = felt::canonical(&hash);
-        let relay_recorded = relay.record_hash(&host, hash);
-        if let Some(core) = core.filter(|_| relay_recorded) {
-            let summary = match self.spend.kind {
-                Strk20SpendKind::PrivateSend => "Private send",
-                Strk20SpendKind::Unshield => "Unshield",
-            };
-            let entry = Entry {
-                account_id: self.spender.account_id().to_owned(),
-                hash: transaction_hash.clone(),
-                network_id: self.spender.network().catalog_id().into(),
-                kind: kind_text(ActivityKind::Invoke).into(),
-                status: "pending".into(),
-                summary: summary.into(),
-                submitted_at: unix_ms,
-                origin: Some("wallet".into()),
-                fee_payer: Some("sponsor".into()),
-                amount: None,
-                counterparty: None,
-                direction: None,
-                failure_notice: None,
-                relay: None,
-                fee_paid: None,
-                finalized_on_l1: None,
-                not_found_count: None,
-                submitted_price: None,
-                token: None,
-                token_address: None,
-                user_fee: None,
-            };
-            with_log(&core.data_dir, |log| log.record(entry));
-        }
-        Step::Submitted { transaction_hash }
+        let answer = reply.http_by_id(request.id);
+        settle_relay(
+            core,
+            &self.maturity.host(),
+            relay,
+            answer
+                .as_ref()
+                .map(|(status, body)| (request.id, *status, &body[..])),
+            (
+                self.spender.account_id(),
+                self.spender.network(),
+                self.spend.kind,
+                unix_ms,
+            ),
+        )
     }
+}
+
+/// A relay's answer to a handed-off write: the reported hash joins the journal, then a pending
+/// activity row for (account, network, kind, Unix time). No matching success is an unknown
+/// outcome, and the journal stays.
+pub(in crate::privacy) fn settle_relay(
+    core: Option<&WalletCore>,
+    host: &MaturityHost<'_>,
+    relay: PendingRelay,
+    answer: Option<(u64, u16, &[u8])>,
+    (account_id, network, kind, unix_ms): (&str, NetworkId, Strk20SpendKind, u64),
+) -> Step {
+    let Some(hash) =
+        answer.and_then(|(id, status, body)| proof_relay::judge_execute(id, status, body))
+    else {
+        return Step::OutcomeUnknown;
+    };
+    let transaction_hash = felt::canonical(&hash);
+    let relay_recorded = relay.record_hash(host, hash);
+    if let Some(core) = core.filter(|_| relay_recorded) {
+        let summary = match kind {
+            Strk20SpendKind::PrivateSend => "Private send",
+            Strk20SpendKind::Unshield => "Unshield",
+        };
+        let entry = Entry {
+            account_id: account_id.to_owned(),
+            hash: transaction_hash.clone(),
+            network_id: network.catalog_id().into(),
+            kind: kind_text(ActivityKind::Invoke).into(),
+            status: "pending".into(),
+            summary: summary.into(),
+            submitted_at: unix_ms,
+            origin: Some("wallet".into()),
+            fee_payer: Some("sponsor".into()),
+            amount: None,
+            counterparty: None,
+            direction: None,
+            failure_notice: None,
+            relay: None,
+            fee_paid: None,
+            finalized_on_l1: None,
+            not_found_count: None,
+            submitted_price: None,
+            token: None,
+            token_address: None,
+            user_fee: None,
+        };
+        with_log(&core.data_dir, |log| log.record(entry));
+    }
+    Step::Submitted { transaction_hash }
 }

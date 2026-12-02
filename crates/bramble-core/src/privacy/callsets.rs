@@ -17,6 +17,8 @@ use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 pub(crate) mod account_intent;
 mod prepare;
 pub(crate) mod proof_record;
+mod relay_submit;
+pub use relay_submit::Strk20RelaySubmission;
 mod store;
 mod wire;
 pub(crate) use prepare::RelayTerms;
@@ -44,6 +46,8 @@ pub struct Strk20CallSetReview {
     pub fee_token_address: Option<String>,
     pub fee_amount: Option<String>,
     pub fee_recipient: Option<String>,
+    /// The relay accepted this wallet's proof of it.
+    pub submitted: bool,
 }
 
 // The caller holds the maturity lock and the unlocked session.
@@ -179,6 +183,7 @@ fn card(
         fee_token_address: fee.map(|fee| felt::canonical(&fee.token)),
         fee_amount: fee.map(|fee| fee.amount.to_string()),
         fee_recipient: fee.map(|fee| felt::canonical(&fee.recipient)),
+        submitted: row.held.as_ref().is_some_and(|held| held.submitted),
     })
 }
 

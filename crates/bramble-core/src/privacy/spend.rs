@@ -34,6 +34,7 @@ mod multisig;
 mod review;
 #[path = "spend_submission.rs"]
 mod submission;
+pub(super) use submission::settle_relay;
 
 struct Request {
     id: u64,
