@@ -1291,28 +1291,66 @@ Features, smallest and least dependent first:
        authority, nonce, fee bounds and proof window before broadcasting and journal the write
        first. Observe co-owner pool writes from signed intents so a later proof waits for their
        state to mature even when this wallet did not broadcast them.
-    4. **Relay private send and unshield.** Freeze the quoted fee withdrawal with the action
-       before `CallSet` collection, then bind the proved withdrawals to the review. Cover the
-       relay shapes in Bramble's pinned handlers. `apply_action` uses the proved call and fee
-       withdrawal. A route that supplies typed data needs a distinct, locally decoded and
-       reviewed relay authorization threshold, with invite and fragment exchange over Nostr.
-       Keep proof bytes local on both routes. Recheck authority, quote and proof expiry at
-       send time. Reuse the call commitment and `WriteOnce` slot maturity journal, and keep
-       ambiguous writes guarded through restart. Refresh only when the previous attempt is
-       known to be unsent or resolved and can safely be repeated.
-    5. **Ship the mobile journeys.** Export key status, decoded reviews, signer progress,
-       share, sign, resume, fee review, submit and refresh or recovery through `bramble-core`.
-       Drive the same Rust steps from both apps and cover a 2-of-2 flow between the extension
-       and each app, including reopening while waiting for co-signers. Keep multisig private
-       actions gated until their journeys and a maintainer-authorized smoke for the enabled
-       submission routes pass with explicit amount and fee caps.
+    Steps 1–3 merged (#243–#246) for registration and shield. What follows is left. The
+    oracle is the extension's `multisig-strk20-{prove,send,relay,held,import,cards}.ts` and
+    `packages/features/privacy/src/multisig/`.
 
-    Generate Bramble fixtures for the key and authorization wraps, held rows, proof-bearing
-    intent and relay packages, and the exact RPC and relay bodies. Reuse S7 for engine parity.
-    Exercise reordered and duplicate wraps, key conflicts, altered calls and fees, wrong
-    scope, signer rotation, threshold or nonce changes, missing local proof, expired proofs
-    and quotes, lock during sync, and a lost submit reply followed by restart. Check vault
-    round-trip and FFI surfaces for secret handling, and run `bash tools/check.sh all`.
+    4. **Relay private send and unshield.** Three PRs. The typed-data route fails closed for
+       now (decided 2026-12-02), as single-signer mobile already does: `proof_relay`'s quote
+       judge accepts only `type: "apply_action"`.
+       - *4a, freeze the fee before collection.* `prepare_multisig_strk20_send` and
+         `_unshield` follow `proveRelay`: quote through `send::proof_relay`, compile
+         `actions + feeAction`, and when co-owners are needed hold the `CallSet` with the
+         frozen plan. The held row gains the extension's optional `plan`
+         (`multisigStrk20HeldPlan`); resume uses it and never quotes again, and a row whose plan
+         is no longer live is dropped so the action is quoted afresh (`isRelayPlanLive`). The
+         proved withdrawals, the fee withdrawal included, bind to the review through the
+         existing `pool_actions` and `spend_review` binding, not a second checker.
+       - *4b, relay request, submit, refresh, recovery.* A `MultisigStrk20RelayRequest` row
+         (call, `feeAction`, signer set and threshold, proof; `collecting`, `ready` or
+         `submitted`), counted in the eight-proof cap. Without typed data it is frozen
+         straight to `ready` after proving. Submit refuses anything but `ready`, rechecks
+         pinned authority, proof window and quote expiry, takes the slots from the call
+         (`relayClaimSlots`), journals the write through the existing claim and `WriteOnce`
+         journal, then executes through `private_invoke_transport`; once the relay accepts, the
+         row is `submitted` even if the session has lapsed. Refresh re-proves only from
+         `collecting`, `ready` or `stale`, marking the intent stale before its proof is
+         dropped. A lost reply leaves the claim guarded through restart; "Unlock anyway" is the
+         existing path. Proof bytes never leave the device.
+       - *4c, the typed-data relay authorization (deferred).* Teach the quote judge the
+         `invoke` + `typed_data` reply (which also unblocks single-signer), then port
+         `typed-review.ts`, `relay-invite.ts` and the relay fragment merge in `records.ts`,
+         hashing through `dapp::typed_data`. Import `kind: "relay"` packages (detected and left
+         waiting today, `callsets/wire.rs`) in `NostrSyncPlan`; merge only distinct valid
+         fragments over the same `messageHash`; bind to the live signer set again before every
+         signature; at submit, sign the paymaster's typed data only when its hash, recomputed
+         under the hold, equals the stored one. Done once, for single-signer and multisig.
+    5. **Ship the mobile journeys.** Key status, share, sign and resume are exported. This
+       repository still owes: `prepare_multisig_strk20_send` and `_unshield` as a step plan with
+       a fee review card (like `Strk20AccountProposal`); relay cards with signer progress and
+       the `sign`, `share` or `send` offer in `multisig_strk20_callsets`;
+       `submit_multisig_strk20_relay` as a step plan over the host's HTTP;
+       `refresh_multisig_strk20` and relay recovery; and `ffi_surface` rows keeping proof bytes
+       and the viewing scalar off the surface. 4c adds `sign_` and `share_multisig_strk20_relay`.
+       The apps must also wire `confirm_multisig_strk20_key_shared`. Drive the same Rust steps
+       from both apps and cover a 2-of-2 flow between the extension and each app, including
+       reopening while waiting for co-signers. `CAPABILITIES` stays false for multisig private
+       actions until their journeys and a maintainer-authorized mainnet smoke (a 2-of-2 the
+       maintainer deploys, explicit amount and fee caps, each transaction confirmed) pass.
+
+    Fixtures: a Bramble generator (`scripts/mobile-strk20-multisig.ts`), run alongside 4a,
+    writes the key and authorization wraps, held rows with and without `plan`, proof-bearing
+    intents (beyond what #246 already reads), relay requests, and the exact RPC, quote and
+    execute bodies; they are copied here unchanged with their README rows. Reuse S7 for engine
+    parity. Exercise reordered and duplicate wraps, key conflicts, altered calls and fees,
+    wrong scope, signer rotation, threshold or nonce changes, missing local proof, expired
+    proofs and quotes and fee plans, lock during sync, a typed-data quote (refused), and a lost
+    submit reply followed by restart. Check vault round-trip and FFI surfaces for secret
+    handling, and run `bash tools/check.sh all`.
+
+    Order: generator with 4a, then 4b, then step 5's send and unshield exports, then the
+    fixture copy and adversarial tests, then the smoke; 4c when the typed-data route is taken
+    up.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).
