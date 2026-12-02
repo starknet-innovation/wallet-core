@@ -240,3 +240,6 @@ mod coordination_flows;
 
 #[path = "privacy/multisig_key_tests.rs"]
 mod multisig_key_tests;
+
+#[path = "privacy/multisig_share_first_tests.rs"]
+mod multisig_share_first_tests;

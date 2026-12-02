@@ -43,6 +43,44 @@ pub(super) fn remove_account(dir: &std::path::Path, id: &str) -> Result<(), Core
     Store::load(dir)?.remove_account(dir, id)
 }
 
+// The caller holds the maturity lock.
+pub(super) fn mark_key_shared(
+    dir: &std::path::Path,
+    id: &str,
+    shared: bool,
+) -> Result<(), CoreError> {
+    Store::load(dir)?.mark_key_shared(dir, id, shared)
+}
+
+/// The extension's `MULTISIG_STRK20_SHARE_FIRST`.
+pub(crate) const MULTISIG_STRK20_SHARE_FIRST: &str = "Share the key with a co-owner first.";
+
+/// The extension's `soleKeyCopy` gate on registering or depositing: refused while the multisig
+/// has a signer this wallet holds no account for and no co-owner is known to hold the key, since
+/// losing this vault would then lock the private balance for everyone. The caller holds the
+/// maturity lock.
+pub(super) fn require_shared_key(
+    dir: &std::path::Path,
+    vault: &crate::account_store::VaultPayload,
+    record: &Record,
+    network: NetworkId,
+    signer_public_keys: &[String],
+) -> Result<(), CoreError> {
+    let own: Vec<_> = vault
+        .accounts
+        .iter()
+        .filter(|account| account.network() == network)
+        .filter_map(|account| felt::parse_non_zero(&account.public_key))
+        .collect();
+    let co_owners = signer_public_keys
+        .iter()
+        .any(|key| felt::parse_non_zero(key).is_none_or(|key| !own.contains(&key)));
+    if co_owners && !Store::load(dir)?.is_key_shared(&record.id) {
+        return Err(refused(MULTISIG_STRK20_SHARE_FIRST));
+    }
+    Ok(())
+}
+
 fn refused(reason: &str) -> CoreError {
     CoreError::InvalidInput {
         reason: reason.into(),

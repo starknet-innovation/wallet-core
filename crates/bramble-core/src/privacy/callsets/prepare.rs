@@ -133,6 +133,13 @@ impl WalletCore {
             )?;
             super::super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            super::require_shared_key(
+                self.data_dir(),
+                &session.payload,
+                &record,
+                route.network,
+                &config.signer_public_keys,
+            )?;
             let account = felt::parse_canonical_non_zero(&record.address)
                 .ok_or_else(|| refused("invalid multisig address"))?;
             let scope = MaturityScope::of(route.network, &account, route.pool)
