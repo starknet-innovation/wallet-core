@@ -85,6 +85,14 @@ extension's quote and execute codecs and ABI slot extraction for private send an
 The proof and relay replies are scripted. The wallet-core integration tests separately check the
 signed `CallSet` for both actions and the reviewed fee withdrawal.
 
+The multisig STRK20 relay fixture, `extension-strk20-multisig.jsonl`, comes from Bramble
+`24b40f80cd` (`mobile/strk20-multisig-fixtures`, #1118, merged into `feature/mobile-wallet` as
+`9c29b8758d1a3afcb8f076c8716817f72e47000c`). Its generator, `scripts/mobile-strk20-multisig.ts`,
+runs the extension's multisig handlers for a 2-of-3 Argent multisig whose owners are the parity
+phrase's accounts 0–2 (the shared viewing key from account 9): the key and `CallSet` wraps, held
+rows with and without a relay `plan`, co-signing, the relay's quote and execute bodies and claim
+slots over scripted node, paymaster and prover replies, and each refusal and import verdict.
+
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
@@ -117,6 +125,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
 | `extension-strk20-sponsored-shield.jsonl` | Bramble `898879ff5`, `quoteSponsoredShield` and `submitSponsoredShield` from `sponsored-shield.ts`, scripted gateway | `fe27f2d147faac16aadef68679870984770693382161e4011f00b44ba27926a0` |
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
+| `extension-strk20-multisig.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-multisig.ts`) | `845eadd99a736d661728321c6ab34a9bbec77fd7946571770dc3496f5140b448` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |
 | `extension-transactions-argent.json` | `generate-mobile-transaction-vectors.ts` | `854103a684d841a7ed2949ac238283d17a934cd7cba9a9d29b522868959edb5f` |
@@ -210,7 +219,12 @@ all of `-signers.json` and the `calls` part of `-refusals.json`; `multisig_deplo
 (`multisig_import_mechanism.rs` builds on its `readyIntent` and `account`).
 `extension-multisig-import.jsonl` is read by `multisig_import_parity.rs` (every line; its
 `divergence` lines and the wallet-level cases mobile does not share are asserted as departures). See
-[P1](../../../../docs/PLAN.md#mobile-parity). The rest sit
+[P1](../../../../docs/PLAN.md#mobile-parity).
+`extension-strk20-multisig.jsonl` is read by bramble-core's `privacy/callsets/wire_parity_tests.rs`
+(parties, key wrap, co-signing, relay fragments, the twelve imports), `privacy/multisig_hold_parity_tests.rs`
+(held rows, quotes, plan checks) and `privacy/multisig_relay_parity_tests.rs` (relay, refresh, submit), and
+by wallet-core's `send/proof_relay_multisig_parity_tests.rs` (claim slots, the execute body); each
+file's module doc lists where this core departs from the extension. The rest sit
 here unused until their Phase 2 step moves the matching mobile parity test in (see `docs/PLAN.md`,
 Phase 1).
 
