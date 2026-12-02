@@ -386,6 +386,9 @@ fn the_review_names_a_multisig_running_another_class() {
     assert_eq!(failure(step), SendFailureCode::AccountClassUnrecognised);
 }
 
+/// A multisig's transfer is one member's signature only where the chain shows a threshold of 1
+/// and that member among its signers (`plan_probe_multisig`); here it needs two, so the plan
+/// refuses at review and nothing is estimated or signed.
 #[test]
 fn a_multisig_never_sends_on_one_key() {
     use starknet_wallet_core::send::plan::{Account, Authorization, Kind};
@@ -404,8 +407,25 @@ fn a_multisig_never_sends_on_one_key() {
     };
     let transfer = plan_support::transfer(&account, plan_support::ACCOUNT_1, &[]).unwrap();
     let mut plan = Plan::new(account, Kind::Transfer(Box::new(transfer)), SEND_POLICY);
-    assert_eq!(
-        failure(plan.advance(&member, StepReply::Start).unwrap()),
-        SendFailureCode::AccountClassUnsupported
-    );
+    let class = argent_multisig_class().class_hash().to_string();
+    let mut step = plan.advance(&member, StepReply::Start).unwrap();
+    let mut methods = Vec::new();
+    while let SendStep::Rpc { id, body, .. } = &step {
+        let sent: Value = serde_json::from_str(body).unwrap();
+        let method = sent["method"].as_str().unwrap().to_string();
+        let answer = match method.as_str() {
+            "starknet_chainId" => json!({ "result": "0x534e5f5345504f4c4941" }),
+            "starknet_blockHashAndNumber" => {
+                json!({ "result": { "block_hash": "0xb10c", "block_number": 7 } })
+            }
+            "starknet_getClassHashAt" => json!({ "result": class }),
+            "starknet_call" => json!({ "result": ["0x2"] }),
+            other => panic!("unexpected {other}"),
+        };
+        methods.push(method);
+        step = plan.advance(&member, reply(*id, &answer)).unwrap();
+    }
+    assert_eq!(failure(step), SendFailureCode::MultisigAuthorityChanged);
+    assert_eq!(methods.last().map(String::as_str), Some("starknet_call"));
+    assert!(member.signed.borrow().is_empty());
 }

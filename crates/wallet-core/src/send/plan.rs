@@ -73,6 +73,9 @@ pub(crate) enum Expect {
     Signers(Probe),
     DeferredRemoval(Probe),
     BlockTime(Probe),
+    /// An Argent multisig invoke: `get_threshold`, then `get_signer_guids` (`plan_probe_multisig`).
+    MultisigThreshold(Probe),
+    MultisigSigners(Probe),
     ReviewNonce,
     ReviewEstimate,
     ReviewDeployNonce,
@@ -324,9 +327,9 @@ impl Plan {
             next_id,
             ..Work::default()
         };
-        // A multisig authorises a send with its members' collected signatures, never one key's:
-        // this plan only deploys it.
-        if self.account.is_multisig() && self.is_invoke() {
+        // A multisig's invoke is one member's signature: never bundled with its deployment. The
+        // probe proves a threshold of 1 before anything is estimated or signed.
+        if self.account.is_multisig() && self.is_invoke() && self.account.deployment.is_some() {
             return self.fail(SendFailureCode::AccountClassUnsupported, None);
         }
         // The plan holds a batch to its own account, network and policy, whatever the host built
@@ -367,7 +370,9 @@ impl Plan {
             | Expect::Guardian(_)
             | Expect::Signers(_)
             | Expect::DeferredRemoval(_)
-            | Expect::BlockTime(_) => self.on_probe_reply(expect, answer),
+            | Expect::BlockTime(_)
+            | Expect::MultisigThreshold(_)
+            | Expect::MultisigSigners(_) => self.on_probe_reply(expect, answer),
             Expect::ReviewChain
             | Expect::ReviewNonce
             | Expect::ReviewEstimate

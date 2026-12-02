@@ -35,6 +35,7 @@ mod plan_deploy;
 pub mod plan_device;
 pub mod plan_gasless;
 pub mod plan_probe;
+mod plan_probe_multisig;
 pub(crate) mod plan_proof;
 mod plan_review;
 mod plan_submit;

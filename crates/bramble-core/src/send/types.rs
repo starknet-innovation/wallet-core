@@ -319,6 +319,10 @@ pub enum SendFailureCode {
     BraavosSignerListMalformed,
     /// Braavos: a 2FA signer is active (its removal, if requested, has not expired).
     BraavosStrongSigner,
+    /// Argent multisig invoke: the chain's threshold is no longer 1, or this wallet's signer is
+    /// no longer one of its signers (the extension's "This multisig changed since this request
+    /// was reviewed."). Nothing was signed.
+    MultisigAuthorityChanged,
 }
 
 /// A failure, with the hash of anything already accepted (a deployment, or an ambiguous write).
