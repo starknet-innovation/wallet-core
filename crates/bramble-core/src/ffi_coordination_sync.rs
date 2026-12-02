@@ -18,13 +18,17 @@ use crate::ffi_coordination::{
     not_found, CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, Stage,
 };
 use crate::multisig_rpc::MultisigStateRead;
+#[path = "ffi_coordination_authority.rs"]
+mod authority;
 use crate::multisig_store::Record;
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::multisig_key::{is_key_offer, AUTHORITY_MAX_AGE_MS};
+use crate::privacy::callsets::Authorization;
+use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_constants, multisig_intents, nostr, CoreError, WalletCore};
+use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
 
 /// A trusted package waiting for its read.
 struct Queued {
@@ -66,6 +70,10 @@ impl Importing {
 enum Package {
     Intent(Box<IntentPackage>),
     Key(Box<nostr::NostrEvent>),
+    CallSet {
+        authorization: Box<Authorization>,
+        sender: String,
+    },
 }
 
 /// What opening one wrap decided before any chain read.
@@ -90,7 +98,21 @@ fn triage(opened: &NostrApplicationData, saved: &[contacts::Entry], record: &Rec
                     Triage::Settled { is_final: true }
                 }
             }
-            (true, _) => Triage::Settled { is_final: false },
+            (true, _) => {
+                match Authorization::parse(&opened.content) {
+                    Some(auth) if auth.account_id == record.id => {
+                        Triage::Import(Package::CallSet {
+                            authorization: Box::new(auth),
+                            sender: sender.into(),
+                        })
+                    }
+                    // A relay invite waits for a build that imports it; anything else
+                    // that does not parse never will (the extension's `parsedPackage`).
+                    _ => Triage::Settled {
+                        is_final: !Authorization::is_relay(&opened.content),
+                    },
+                }
+            }
             _ => Triage::Settled { is_final: true },
         };
     }
@@ -229,6 +251,12 @@ impl WalletCore {
                 }),
             }
         }
+        // Install key offers first while preserving their relative order. A CallSet
+        // without an available key still holds back the checkpoint across syncs.
+        importing
+            .queue
+            .make_contiguous()
+            .sort_by_key(|item| !matches!(item.package, Package::Key(_)));
         *stage = Stage::Importing(Box::new(importing));
         self.advance_sync(&plan, &mut stage)
     }
@@ -259,6 +287,25 @@ impl WalletCore {
         let settled = match &next.package {
             Package::Intent(package) => self.sync_intent(importing, package, &read),
             Package::Key(event) => self.sync_key(importing, event, &read, &started),
+            Package::CallSet {
+                authorization,
+                sender,
+            } => {
+                let authority = fresh_authority(self, &read, &started);
+                match authority.map(|authority| {
+                    self.import_strk20_callset(
+                        importing.generation,
+                        &importing.record,
+                        sender,
+                        authority,
+                        *authorization.clone(),
+                    )
+                }) {
+                    Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
+                    Some(Ok(finalized)) => Ok(finalized),
+                    _ => Ok(false),
+                }
+            }
         };
         match settled {
             Ok(is_final) => importing.note(&next.event_id, next.created_at, is_final),
@@ -319,7 +366,8 @@ impl WalletCore {
                     if !importing.intent_ids.contains(&intent.id) {
                         importing.intent_ids.push(intent.id);
                     }
-                    Ok(true)
+                    Ok(!matches!(intent.state, IntentState::Ready)
+                        || intent.prepared.proof_facts.is_none())
                 }
                 Err(ImportRefusal::Wallet(CoreError::Locked)) => Err(CoreError::Locked),
                 Err(refusal) => Ok(is_final(&refusal)),
@@ -334,17 +382,7 @@ impl WalletCore {
         read: &MultisigStateRead,
         started: &ClockReading,
     ) -> Result<bool, CoreError> {
-        if !self
-            .now()
-            .elapsed_since(&started.boot_id, started.monotonic_ms)
-            .is_some_and(|age| age < AUTHORITY_MAX_AGE_MS)
-        {
-            return Ok(false);
-        }
-        let Some((authority, _)) = read.finished() else {
-            return Ok(false);
-        };
-        let Some((_, guids)) = authority.authority() else {
+        let Some((_, guids)) = fresh_authority(self, read, started) else {
             return Ok(false);
         };
         let guids = guids.iter().map(crate::felt::canonical).collect::<Vec<_>>();
@@ -384,12 +422,24 @@ impl WalletCore {
                     importing.note(&next.event_id, next.created_at, false);
                     continue;
                 };
-                if removed || !has_update(current.as_ref(), intent) {
+                if removed
+                    || (!needs_proof_observation(intent) && !has_update(current.as_ref(), intent))
+                {
                     importing.note(&next.event_id, next.created_at, true);
                     continue;
                 }
             }
-            let read = MultisigStateRead::new(importing.network, importing.record.address.clone())?;
+            let read = match &next.package {
+                Package::Intent(package) if needs_proof_observation(&package.intent) => {
+                    proof_observation_read(
+                        importing.network,
+                        &importing.record.address,
+                        &package.intent,
+                        importing.now,
+                    )?
+                }
+                _ => MultisigStateRead::new(importing.network, importing.record.address.clone())?,
+            };
             importing.pending = Some((next, read.clone(), self.now()));
             return Ok(CoordinationSyncStep::Read { read });
         }

@@ -2,16 +2,16 @@ use super::*;
 use crate::privacy::multisig_key::MultisigStrk20KeyStatus::{Absent, Conflict, Held};
 use wallet_core::privacy::plan::PrivacyHost;
 
-struct Pair {
-    dirs: [tempfile::TempDir; 2],
-    wallets: [Arc<WalletCore>; 2],
-    record: MultisigRecord,
-    read: Arc<MultisigAuthorityRead>,
-    guids: Vec<String>,
+pub(super) struct Pair {
+    pub(super) dirs: [tempfile::TempDir; 2],
+    pub(super) wallets: [Arc<WalletCore>; 2],
+    pub(super) record: MultisigRecord,
+    pub(super) read: Arc<MultisigAuthorityRead>,
+    pub(super) guids: Vec<String>,
 }
 
 impl Pair {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_ledger_recipient(false)
     }
 
@@ -75,7 +75,7 @@ impl Pair {
         }
     }
 
-    fn read_for(&self, core: &Arc<WalletCore>) -> Arc<MultisigAuthorityRead> {
+    pub(super) fn read_for(&self, core: &Arc<WalletCore>) -> Arc<MultisigAuthorityRead> {
         let read = core
             .clone()
             .multisig_strk20_authority_read(self.record.id.clone())
@@ -84,47 +84,58 @@ impl Pair {
         read
     }
 
-    fn import(&self, event: &Value, guids: &[String]) -> CoordinationSyncOutcome {
-        let recipient = &self.wallets[1];
+    pub(super) fn import(&self, event: &Value, guids: &[String]) -> CoordinationSyncOutcome {
+        self.sync(1, &[event], guids)
+    }
+
+    fn sync(&self, to: usize, events: &[&Value], guids: &[String]) -> CoordinationSyncOutcome {
+        let recipient = &self.wallets[to];
         let plan = recipient
             .coordination_sync_begin(self.record.id.clone(), NOW)
             .unwrap();
-        plan.accept_frame(0, json!(["EVENT", "mcw-1", event]).to_string());
+        for event in events {
+            plan.accept_frame(0, json!(["EVENT", "mcw-1", event]).to_string());
+        }
         plan.accept_frame(0, json!(["EOSE", "mcw-1"]).to_string());
         plan.relay_ended(1);
-        let step = recipient
+        let mut step = recipient
             .coordination_sync_open(plan.clone(), TokenPreferences::new(None))
             .unwrap();
-        let CoordinationSyncStep::Read { read } = step else {
-            panic!("expected a live authority read");
-        };
-        let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
-        signers.extend(guids.iter().map(|guid| json!(guid)));
-        for result in [
-            json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
-            json!({"block_hash":"0xabc","block_number":7}),
-            json!(argent_multisig::class_hash()),
-            json!([format!("0x{:x}", guids.len())]),
-            Value::Array(signers),
-            json!("0x0"),
-        ] {
-            let request = read.next_request().unwrap();
-            let body = json!({"jsonrpc":"2.0","id":request.id,"result":result}).to_string();
-            read.accept_response(request.id, body).unwrap();
+        loop {
+            let read = match step {
+                CoordinationSyncStep::Done { outcome } => return outcome,
+                CoordinationSyncStep::Read { read } => read,
+            };
+            let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
+            signers.extend(guids.iter().map(|guid| json!(guid)));
+            for result in [
+                json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+                json!({"block_hash":"0xabc","block_number":7}),
+                json!(argent_multisig::class_hash()),
+                json!([format!("0x{:x}", guids.len())]),
+                Value::Array(signers),
+                json!("0x0"),
+            ] {
+                let request = read.next_request().unwrap();
+                let body = json!({"jsonrpc":"2.0","id":request.id,"result":result}).to_string();
+                read.accept_response(request.id, body).unwrap();
+            }
+            step = recipient
+                .coordination_sync_import(plan.clone(), read)
+                .unwrap();
         }
-        let CoordinationSyncStep::Done { outcome } =
-            recipient.coordination_sync_import(plan, read).unwrap()
-        else {
-            panic!("expected a completed sync");
-        };
-        outcome
     }
 
-    fn share(&self) -> Value {
-        let key = self.wallets[0]
-            .share_multisig_strk20_key(self.record.id.clone(), self.read_for(&self.wallets[0]), NOW)
+    /// The sender's key share, as published: a relay took it.
+    pub(super) fn share(&self) -> Value {
+        let (sender, id) = (&self.wallets[0], &self.record.id);
+        let key = sender
+            .share_multisig_strk20_key(id.clone(), self.read_for(sender), NOW)
             .unwrap();
         assert_eq!(key.events.len(), 1);
+        sender
+            .confirm_multisig_strk20_key_shared(id.clone())
+            .unwrap();
         serde_json::from_str(&key.events[0]).unwrap()
     }
 }
@@ -291,26 +302,34 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
     assert_eq!(pair.share()["kind"], 1059);
 }
 
+#[path = "callsets_tests.rs"]
+mod callsets_tests;
+
 #[test]
-fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
+fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
     let pair = Pair::new();
-    let sender = &pair.wallets[0];
-    let id = &pair.record.id;
-    sender
-        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
-        .unwrap();
-    let vault = pair.dirs[0].path().join("vault.json");
-    let moved = pair.dirs[0].path().join("vault-test.json");
-    std::fs::rename(&vault, &moved).unwrap();
-    assert!(sender.remove_multisig(id.clone()).is_err());
-    std::fs::rename(moved, vault).unwrap();
-    assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
-    sender.remove_multisig(id.clone()).unwrap();
-    sender.add_multisig(pair.read.clone()).unwrap();
-    assert_eq!(
-        sender.multisig_strk20_key_status(id.clone()).unwrap(),
-        Absent
-    );
+    let wrap = |content: &str| -> Value {
+        let recipient = pair.wallets[1].nostr_public_key().unwrap();
+        let event = pair.wallets[0]
+            .with_phrase(|phrase| {
+                Ok(wallet_core::wrap_nostr_application_data(
+                    phrase,
+                    0,
+                    0,
+                    &recipient,
+                    crate::coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
+                    content,
+                    NOW,
+                    None,
+                )?)
+            })
+            .unwrap();
+        serde_json::from_str(&event).unwrap()
+    };
+    let garbage = wrap(r#"{"version":1,"kind":"call-set","authorization":{}}"#);
+    assert_eq!(pair.import(&garbage, &pair.guids).received, 1);
+    let relay = wrap(r#"{"version":1,"kind":"relay","invite":{}}"#);
+    assert_eq!(pair.import(&relay, &pair.guids).received, 0);
 }
 
 #[test]

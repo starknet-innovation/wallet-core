@@ -23,6 +23,9 @@ use crate::Felt;
 /// The pool's proof-bearing entrypoint.
 pub const APPLY_ACTIONS: &str = "apply_actions";
 
+/// Maximum number of proof facts in a SNIP-36 transaction.
+pub const MAX_PROOF_FACTS: usize = 4096;
+
 /// A proof as `STRK20_PROOF`: opaque data plus felt outputs and facts. Nothing here is secret:
 /// `data` and `proof_facts` go on chain with the transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]

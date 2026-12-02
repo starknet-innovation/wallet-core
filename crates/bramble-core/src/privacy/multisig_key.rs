@@ -7,6 +7,7 @@ use wallet_core::SecretFelt;
 use zeroize::Zeroizing;
 
 use super::{config, plan::PrivacyReadPlan, types::PrivacyError};
+use crate::account_store::VaultPayload;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::WalletCore;
@@ -74,6 +75,52 @@ fn scope_for(record: &Record) -> Result<(Scope, config::Route), CoreError> {
     Ok((Scope::new(record, &route), route))
 }
 
+pub(super) fn callset_key(
+    record: &Record,
+    route: &config::Route,
+    vault: &VaultPayload,
+) -> Option<SecretFelt> {
+    Scope::new(record, route).usable_key(vault)
+}
+
+/// Gift wraps of `content` for the saved contacts on `network_id` who are current signers.
+pub(super) fn cosigner_wraps(
+    vault: &VaultPayload,
+    saved: &[contacts::Entry],
+    network_id: &str,
+    guids: &[String],
+    identifier: &str,
+    content: &str,
+    now: u64,
+) -> Result<Vec<String>, CoreError> {
+    let phrase = vault.phrase()?;
+    let own = nostr::public_key(phrase)?;
+    let saved: Vec<_> = saved
+        .iter()
+        .map(|entry| coordination::AddressBookEntry {
+            id: entry.id.clone(),
+            network_id: entry.network_id.clone(),
+            nostr_public_key: entry.nostr_public_key.clone(),
+            public_key_x: entry.public_key_x.clone(),
+        })
+        .collect();
+    let recipients = coordination::coordination_recipients(&saved, network_id, &own, guids);
+    if recipients.is_empty() {
+        return Err(refused(
+            "save a co-signer wallet card before sharing securely",
+        ));
+    }
+    Ok(recipients
+        .iter()
+        .filter_map(|contact| contact.nostr_public_key.as_deref())
+        .map(|recipient| {
+            wallet_core::wrap_nostr_application_data(
+                phrase, 0, 0, recipient, identifier, content, now, None,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
 impl WalletCore {
     /// An offered key is committed under the generation that opened the encrypted event.
     /// False leaves the event eligible for another sync.
@@ -88,6 +135,7 @@ impl WalletCore {
             return Ok(false);
         };
         let saved = contacts::load(self.data_dir())?;
+        let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation {
                 return Err(CoreError::Locked);
@@ -114,7 +162,12 @@ impl WalletCore {
             if !scope.names(offered.multisig_id, offered.chain_id, offered.pool_address) {
                 return Ok(false);
             }
-            self.commit(session, |vault| scope.store(vault, offered.viewing_key))
+            let kept = self.commit(session, |vault| scope.store(vault, offered.viewing_key))?;
+            // The sender holds this key too, so this wallet's copy is not the only one.
+            if kept {
+                super::callsets::mark_key_shared(self.data_dir(), &record.id, true)?;
+            }
+            Ok(kept)
         })
     }
 
@@ -142,6 +195,7 @@ impl WalletCore {
     /// The keys first: a failure after them leaves the record, which removal can retry, never
     /// keys a later add of the same multisig would find again.
     pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
+        let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
             self.commit(session, |vault| {
                 vault
@@ -154,6 +208,7 @@ impl WalletCore {
                     .retain(|row| row.multisig_id != id);
                 Ok(())
             })?;
+            super::callsets::remove_account(self.data_dir(), id)?;
             crate::multisig_store::remove(self.data_dir(), id)
         })
     }
@@ -196,6 +251,7 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<MultisigStrk20KeyStatus, CoreError> {
+        let _file = super::maturity::lock_file();
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let (scope, _) = scope_for(&record)?;
@@ -204,6 +260,8 @@ impl WalletCore {
             if status != MultisigStrk20KeyStatus::Absent {
                 return Ok(status);
             }
+            // A new key is this wallet's alone until it is shared.
+            super::callsets::mark_key_shared(self.data_dir(), &multisig_id, false)?;
             let key = kms::fresh_viewing_key(&scope.chain_id, &scope.pool_address)?;
             self.commit(session, |vault| scope.store(vault, &key))?;
             Ok(MultisigStrk20KeyStatus::Held)
@@ -218,15 +276,6 @@ impl WalletCore {
         now: u64,
     ) -> Result<MultisigStrk20KeyShare, CoreError> {
         let saved = contacts::load(self.data_dir())?;
-        let saved: Vec<_> = saved
-            .into_iter()
-            .map(|entry| coordination::AddressBookEntry {
-                id: entry.id,
-                network_id: entry.network_id,
-                nostr_public_key: entry.nostr_public_key,
-                public_key_x: entry.public_key_x,
-            })
-            .collect();
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
@@ -239,15 +288,6 @@ impl WalletCore {
             let row = scope
                 .find(vault)
                 .ok_or_else(|| refused("multisig viewing key is absent"))?;
-            let phrase = vault.phrase()?;
-            let own = nostr::public_key(phrase)?;
-            let recipients =
-                coordination::coordination_recipients(&saved, &record.network_id, &own, &guids);
-            if recipients.is_empty() {
-                return Err(refused(
-                    "save a co-signer wallet card before sharing securely",
-                ));
-            }
             let package = Package {
                 chain_id: &scope.chain_id,
                 multisig_id: &scope.multisig_id,
@@ -259,30 +299,39 @@ impl WalletCore {
                 serde_json::to_string(&package)
                     .map_err(|_| refused("multisig viewing key package is invalid"))?,
             );
-            let events = recipients
-                .iter()
-                .filter_map(|contact| contact.nostr_public_key.as_deref())
-                .map(|recipient| {
-                    wallet_core::wrap_nostr_application_data(
-                        phrase,
-                        0,
-                        0,
-                        recipient,
-                        coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
-                        &content,
-                        now,
-                        None,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let events = cosigner_wraps(
+                vault,
+                &saved,
+                &record.network_id,
+                &guids,
+                coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
+                &content,
+                now,
+            )?;
             Ok(MultisigStrk20KeyShare { relay_urls, events })
+        })
+    }
+
+    /// Records that a relay accepted a `share_multisig_strk20_key` event for at least one
+    /// co-owner. Until then, or after this wallet creates or forgets the key, preparing a
+    /// registration is refused while the multisig has co-owners.
+    pub fn confirm_multisig_strk20_key_shared(&self, multisig_id: String) -> Result<(), CoreError> {
+        let _file = super::maturity::lock_file();
+        self.with_session(true, |session| {
+            let (scope, _) = scope_for(&self.multisig_record(&multisig_id)?)?;
+            if scope.status(&session.payload) != MultisigStrk20KeyStatus::Held {
+                return Err(refused("multisig viewing key is absent or in conflict"));
+            }
+            super::callsets::mark_key_shared(self.data_dir(), &multisig_id, true)
         })
     }
 
     /// Forgets this wallet’s key and conflict mark for the configured pool after consent.
     pub fn forget_multisig_strk20_key(&self, multisig_id: String) -> Result<(), CoreError> {
+        let _file = super::maturity::lock_file();
         self.with_session(true, |session| {
             let (scope, _) = scope_for(&self.multisig_record(&multisig_id)?)?;
+            super::callsets::mark_key_shared(self.data_dir(), &multisig_id, false)?;
             self.commit(session, |vault| {
                 scope.forget(vault);
                 Ok(())

@@ -20,6 +20,7 @@ use super::multisig_invoke::{
     MultisigInvokeError, PreparedInvoke, MAX_EXECUTE_CALLDATA_FELTS,
 };
 use super::multisig_review::require_safe_calls;
+use super::proof_invoke::Proof;
 use super::rpc_bodies::{self, InvokeTx};
 use super::types::{RpcPurpose, SendError, StepReply};
 use crate::accounts::multisig::{ArgentMultisigClass, ArgentMultisigConfig};
@@ -162,6 +163,7 @@ pub struct ProposePlan {
     calldata: Vec<Felt>,
     query_signature: Vec<Felt>,
     overhead: Overhead,
+    proof: Option<Proof>,
     nonce: Felt,
     next_id: u64,
     stage: Stage,
@@ -204,10 +206,23 @@ impl ProposePlan {
             calldata,
             query_signature,
             overhead,
+            proof: None,
             nonce: Felt::ZERO,
             next_id: 0,
             stage: Stage::Fresh,
         })
+    }
+
+    /// Attaches the proof to the estimate and commits its facts to the frozen hash.
+    pub fn with_proof(mut self, proof: Proof) -> Result<Self, MultisigInvokeError> {
+        if self.stage != Stage::Fresh
+            || proof.data.is_empty()
+            || !(1..=super::proof_invoke::MAX_PROOF_FACTS).contains(&proof.proof_facts.len())
+        {
+            return Err(MultisigInvokeError::InvalidPrepared);
+        }
+        self.proof = Some(proof);
+        Ok(self)
     }
 
     /// Feeds the last reply (`Start` first) and returns the next step. A reply that does not
@@ -233,7 +248,7 @@ impl ProposePlan {
                     nonce: &self.nonce,
                     bounds: None,
                     signature: &self.query_signature,
-                    proof: None,
+                    proof: self.proof.as_ref(),
                 };
                 (
                     rpc_bodies::estimate(id, Some(&query), None, false),
@@ -276,6 +291,7 @@ impl ProposePlan {
                     &self.calldata,
                     &self.nonce,
                     &bounds,
+                    self.proof.as_ref().map_or(&[], |proof| &proof.proof_facts),
                 )
                 .ok_or(MultisigFailure::BoundsOutOfRange)?;
                 Ok(MultisigStep::Prepared(Box::new(prepared)))
@@ -294,6 +310,7 @@ pub struct SubmitPlan {
     bounds: super::fees::Bounds,
     hash: Felt,
     signature: Vec<Felt>,
+    proof: Option<Proof>,
     next_id: u64,
     stage: Stage,
 }
@@ -310,7 +327,37 @@ impl SubmitPlan {
         class: &ArgentMultisigClass,
         max_summary_length: usize,
     ) -> Result<Self, MultisigInvokeError> {
+        Self::with_optional_proof(intent, config, class, max_summary_length, None)
+    }
+
+    /// Prepares a submission with locally available proof bytes that match the signed facts.
+    pub fn with_proof(
+        intent: &SigningIntent,
+        config: &ArgentMultisigConfig,
+        class: &ArgentMultisigClass,
+        max_summary_length: usize,
+        proof: Proof,
+    ) -> Result<Self, MultisigInvokeError> {
+        Self::with_optional_proof(intent, config, class, max_summary_length, Some(proof))
+    }
+
+    fn with_optional_proof(
+        intent: &SigningIntent,
+        config: &ArgentMultisigConfig,
+        class: &ArgentMultisigClass,
+        max_summary_length: usize,
+        proof: Option<Proof>,
+    ) -> Result<Self, MultisigInvokeError> {
         let prepared = &intent.prepared;
+        let facts = prepared
+            .checked_proof_facts()
+            .ok_or(MultisigInvokeError::InvalidPrepared)?;
+        match &proof {
+            None if facts.is_empty() => {}
+            Some(proof)
+                if !facts.is_empty() && facts == proof.proof_facts && !proof.data.is_empty() => {}
+            _ => return Err(MultisigInvokeError::InvalidPrepared),
+        }
         let (network, sender, calldata, nonce, bounds) = prepared
             .checked()
             .ok_or(MultisigInvokeError::InvalidPrepared)?;
@@ -332,6 +379,7 @@ impl SubmitPlan {
             bounds,
             hash,
             signature,
+            proof,
             next_id: 0,
             stage: Stage::Fresh,
         })
@@ -366,6 +414,21 @@ impl SubmitPlan {
         Ok(step)
     }
 
+    /// Estimates the signed calls before a proof-bearing write, without validating a query
+    /// signature over a hash that was frozen for submission.
+    pub fn proof_fee_request(&self, id: u64) -> Option<String> {
+        let proof = self.proof.as_ref()?;
+        let tx = InvokeTx {
+            sender: &self.sender,
+            calldata: &self.calldata,
+            nonce: &self.nonce,
+            bounds: None,
+            signature: &self.signature,
+            proof: Some(proof),
+        };
+        Some(rpc_bodies::estimate(id, Some(&tx), None, true))
+    }
+
     fn write(&mut self) -> MultisigStep {
         self.next_id += 1;
         let tx = InvokeTx {
@@ -374,7 +437,7 @@ impl SubmitPlan {
             nonce: &self.nonce,
             bounds: Some(&self.bounds),
             signature: &self.signature,
-            proof: None,
+            proof: self.proof.as_ref(),
         };
         let body = rpc_bodies::add_invoke(self.next_id, &tx);
         request(
