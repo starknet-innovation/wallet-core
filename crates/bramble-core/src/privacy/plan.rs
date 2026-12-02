@@ -73,24 +73,21 @@ impl PrivacyReadPlan {
             plan.close();
             return Err(PrivacyError::PlanClosed);
         };
-        if let Account::Multisig(binding) = &self.account {
-            if core
+        // A shared key can be replaced or put in conflict mid-read: hold it before and after.
+        let key_held = || match &self.account {
+            Account::Software(_) => true,
+            Account::Multisig(binding) => core
                 .multisig_viewing_key(self.generation, binding)
-                .is_none()
-            {
-                plan.close();
-                return Err(PrivacyError::Locked);
-            }
+                .is_some(),
+        };
+        if !key_held() {
+            plan.close();
+            return Err(PrivacyError::Locked);
         }
         let result = plan.advance(self, reply).map_err(PrivacyError::from)?;
-        if let Account::Multisig(binding) = &self.account {
-            if core
-                .multisig_viewing_key(self.generation, binding)
-                .is_none()
-            {
-                plan.close();
-                return Err(PrivacyError::Locked);
-            }
+        if !key_held() {
+            plan.close();
+            return Err(PrivacyError::Locked);
         }
         Ok(result)
     }

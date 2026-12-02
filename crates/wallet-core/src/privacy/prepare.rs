@@ -8,7 +8,8 @@
 //!    stops at `PrepareStep::Gate` and the host runs it. A simulation skips it, as it makes no
 //!    proof;
 //! 3. the proof job at that block (`ProofJob`: discovery, compile, nonce, signature, prove). A job
-//!    resuming a held multisig request skips step 1 and proves at the held block.
+//!    resuming a held multisig request still runs step 1's wait, to reconcile the scope's journal,
+//!    but proves at the held block, and is expired once a prior write landed at or past it.
 //!
 //! A round that ends throttled (a discovery or prover rate limit, a node's `-32005` on the pool
 //! nonce or the chain tip; `isRetryableStrk20ServiceError`) is run again from step 1 after
@@ -141,21 +142,6 @@ impl fmt::Debug for Prepared {
     }
 }
 
-/// A terminal handoff. Keep this value alive until the held request is durable.
-pub struct HeldPreparation {
-    pub held: HeldProof,
-    pub(super) claim: Option<LiveClaim>,
-}
-
-impl fmt::Debug for HeldPreparation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HeldPreparation")
-            .field("held", &self.held)
-            .field("claimed", &self.claim.is_some())
-            .finish()
-    }
-}
-
 /// The next thing the host must do for a preparation.
 #[derive(Debug)]
 pub enum PrepareStep {
@@ -170,7 +156,9 @@ pub enum PrepareStep {
         call: Call,
     },
     /// A multisig's request, held for its co-owners (`ProofStep::Held`).
-    Held(HeldPreparation),
+    Held {
+        held: HeldProof,
+    },
     /// A resumed request past the pool's window (`ProofStep::Expired`).
     Expired,
     Failed {

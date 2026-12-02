@@ -278,36 +278,25 @@ pub fn proof_base_block(facts: &[Felt]) -> Option<u64> {
     super::proof_facts::base_block(facts)
 }
 
-/// Rechecks the block and pool message carried by a local, previously judged proof.
-pub fn valid_stored_proof(
-    pool: Felt,
-    block: u64,
-    calldata: &[Felt],
-    data: &str,
-    output: &[Felt],
-    facts: &[Felt],
-) -> bool {
-    let limits = ProofLimits::CEILING;
-    let Some(payload) = output.get(1..) else {
-        return false;
-    };
-    if data.is_empty()
-        || crate::js::num::utf16_len(data) > limits.proof_data_characters
-        || calldata.len() > limits.invoke_calldata_felts
-        || output.len() < 2
-        || output.len() > limits.proof_output_felts
-        || facts.len() > limits.proof_facts
-        || !binds_pool_message(facts, block, pool, output)
-    {
-        return false;
-    }
-    match calldata.strip_prefix(payload) {
+/// Rechecks a local, previously judged proof: `judge_proof` under the ceiling, the pool message
+/// bound to `block`, and the calldata `call_and_proof` builds from that message.
+pub fn valid_stored_proof(pool: &Felt, block: u64, stored: &CallAndProof) -> bool {
+    let (call, proof) = (&stored.call, &stored.proof);
+    let suffix = proof
+        .output
+        .get(1..)
+        .and_then(|payload| call.calldata.strip_prefix(payload));
+    let screened = match suffix {
         Some([tag]) => *tag == Felt::ONE,
         Some([tag, issued_at, _, _]) => {
             *tag == Felt::ZERO && *issued_at <= Felt::from(MAX_SAFE_INTEGER)
         }
         _ => false,
-    }
+    };
+    screened
+        && proof.output.len() >= 2
+        && binds_pool_message(&proof.proof_facts, block, *pool, &proof.output)
+        && judge_proof(call.clone(), proof.clone(), pool, &ProofLimits::CEILING).is_ok()
 }
 
 fn felts(values: &[String]) -> Option<Vec<Felt>> {

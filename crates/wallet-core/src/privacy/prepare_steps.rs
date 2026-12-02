@@ -147,7 +147,7 @@ impl<E: Entropy> ProofPreparation<E> {
         })
     }
 
-    /// A round from its start: the maturity wait, or for a resumed request the gate.
+    /// A round from its start: the maturity wait.
     fn start_round(&mut self, host: &dyn PrepareHost, m: &MaturityHost<'_>) -> PrepareStep {
         if self
             .claim
@@ -347,21 +347,12 @@ impl<E: Entropy> ProofPreparation<E> {
             ProofStep::Finished { proof } if self.inputs.simulate => {
                 PrepareStep::Simulated { call: proof.call }
             }
-            ProofStep::Finished { proof } => {
-                let proving_block = match &self.resume {
-                    Some((held, _)) => held.proving_block,
-                    None => self.inputs.job.proving_block,
-                };
-                PrepareStep::Proved(Prepared {
-                    proof,
-                    proving_block,
-                    claim: self.claim.take(),
-                })
-            }
-            ProofStep::Held { held } => PrepareStep::Held(super::prepare::HeldPreparation {
-                held,
+            ProofStep::Finished { proof } => PrepareStep::Proved(Prepared {
+                proof,
+                proving_block: self.inputs.job.proving_block,
                 claim: self.claim.take(),
             }),
+            ProofStep::Held { held } => PrepareStep::Held { held },
             ProofStep::Expired => PrepareStep::Expired,
             ProofStep::Failed { refusal } => self.retry_or(refusal),
         }

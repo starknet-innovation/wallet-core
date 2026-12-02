@@ -12,7 +12,7 @@ use super::{
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::wallet_accounts::{sign_for, signing_record};
-use crate::{contacts, coordination, felt, nostr, CoreError, NetworkId, WalletCore};
+use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 
 pub(crate) mod account_intent;
 mod prepare;
@@ -268,47 +268,25 @@ impl WalletCore {
             let key = super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             auth.review(&record, &route, &authority, &key)?;
-            let phrase = session.payload.phrase()?;
-            let own = nostr::public_key(phrase)?;
             let guids = authority.1.iter().map(felt::canonical).collect::<Vec<_>>();
-            let contacts = saved
-                .iter()
-                .map(|entry| coordination::AddressBookEntry {
-                    id: entry.id.clone(),
-                    network_id: entry.network_id.clone(),
-                    nostr_public_key: entry.nostr_public_key.clone(),
-                    public_key_x: entry.public_key_x.clone(),
-                })
-                .collect::<Vec<_>>();
-            let recipients =
-                coordination::coordination_recipients(&contacts, &record.network_id, &own, &guids);
             let content = serde_json::to_string(&wire::Package {
                 version: 1,
                 kind: "call-set".into(),
                 authorization: auth,
             })
             .map_err(|_| refused("STRK20 CallSet package is invalid"))?;
-            if recipients.is_empty() || content.len() > 30_000 {
-                return Err(refused(
-                    "STRK20 CallSet cannot be shared with the saved co-signers",
-                ));
+            if content.len() > 30_000 {
+                return Err(refused("STRK20 CallSet package is too large to share"));
             }
-            let events = recipients
-                .iter()
-                .filter_map(|entry| entry.nostr_public_key.as_deref())
-                .map(|recipient| {
-                    wallet_core::wrap_nostr_application_data(
-                        phrase,
-                        0,
-                        0,
-                        recipient,
-                        coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
-                        &content,
-                        now,
-                        None,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let events = super::multisig_key::cosigner_wraps(
+                &session.payload,
+                &saved,
+                &record.network_id,
+                &guids,
+                coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
+                &content,
+                now,
+            )?;
             Ok(super::multisig_key::MultisigStrk20KeyShare { relay_urls, events })
         })
     }

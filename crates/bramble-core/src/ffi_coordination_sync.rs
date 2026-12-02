@@ -106,9 +106,11 @@ fn triage(opened: &NostrApplicationData, saved: &[contacts::Entry], record: &Rec
                             sender: sender.into(),
                         })
                     }
-                    Some(_) => Triage::Settled { is_final: true },
-                    // The identifier also carries relay authorizations.
-                    None => Triage::Settled { is_final: false },
+                    // A relay invite waits for a build that imports it; anything else
+                    // that does not parse never will (the extension's `parsedPackage`).
+                    _ => Triage::Settled {
+                        is_final: !Authorization::is_relay(&opened.content),
+                    },
                 }
             }
             _ => Triage::Settled { is_final: true },
