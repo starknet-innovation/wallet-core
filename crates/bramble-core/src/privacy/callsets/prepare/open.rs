@@ -126,7 +126,7 @@ impl WalletCore {
             let continuation = row
                 .held
                 .as_ref()
-                .ok_or_else(|| refused("STRK20 CallSet was prepared on another device"))?;
+                .ok_or_else(|| refused("STRK20 CallSet is not held on this device; prepare it again"))?;
             if auth.state != State::Ready || auth.request.kind != Strk20CallSetKind::Register {
                 return Err(refused("STRK20 registration CallSet is not ready"));
             }
