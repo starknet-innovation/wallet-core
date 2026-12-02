@@ -131,11 +131,6 @@ impl WalletCore {
                 },
                 class,
             )?;
-            super::super::multisig_key::require_local(
-                &session.payload,
-                route.network,
-                &snapshot.signer_guids,
-            )?;
             super::super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             let account = felt::parse_canonical_non_zero(&record.address)
