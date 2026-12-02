@@ -6,6 +6,7 @@ use wallet_core::privacy::{call_set::COMPILE_ACTIONS, held, proof::ReviewedActio
 use wallet_core::{stark_signature_is_valid, Felt, SecretFelt};
 
 use super::{refused, CoreError, Record, Route};
+use crate::account_names::{js_trim, utf16_len};
 use crate::{felt, multisig_constants, strk20::MULTISIG_STRK20_REDACTED_FELT as MARKER};
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -66,15 +67,21 @@ impl Request {
         })
     }
 
+    /// The extension's `multisigStrk20Summary`, which its merge compares verbatim.
     pub(super) fn summary(&self) -> String {
         match self.kind {
-            Strk20CallSetKind::Register => "Register the multisig viewing key",
-            Strk20CallSetKind::Deposit => "Shield tokens into the privacy pool",
-            Strk20CallSetKind::Transfer => "Send private tokens",
-            Strk20CallSetKind::Withdraw => "Unshield private tokens",
+            Strk20CallSetKind::Register => "Register this multisig's private balance",
+            Strk20CallSetKind::Deposit => "Deposit into this multisig's private balance",
+            Strk20CallSetKind::Transfer => "Transfer from this multisig's private balance",
+            Strk20CallSetKind::Withdraw => "Withdraw from this multisig's private balance",
         }
         .into()
     }
+}
+
+/// The extension's `isSummary`. A co-owner's text is kept as sent: its merge compares it.
+fn is_summary(text: &str) -> bool {
+    !text.is_empty() && utf16_len(text) <= 280 && js_trim(text) == text
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -173,6 +180,7 @@ impl Authorization {
             || call.contract_address != felt::canonical(&route.pool)
             || call.entrypoint != COMPILE_ACTIONS
             || call.calldata.len() > 256
+            || !is_summary(&self.summary)
         {
             return Err(invalid());
         }
@@ -239,6 +247,45 @@ impl Authorization {
         });
         if self.fragments.len() == self.threshold as usize {
             self.state = State::Ready;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summaries_are_the_extensions_texts() {
+        let summary = |kind| {
+            Request {
+                kind,
+                token: None,
+                recipient: None,
+                amount: None,
+            }
+            .summary()
+        };
+        // call-review.ts `multisigStrk20Summary`: its merge refuses any other text.
+        assert_eq!(
+            summary(Strk20CallSetKind::Register),
+            "Register this multisig's private balance"
+        );
+        assert_eq!(
+            summary(Strk20CallSetKind::Deposit),
+            "Deposit into this multisig's private balance"
+        );
+        assert_eq!(
+            summary(Strk20CallSetKind::Transfer),
+            "Transfer from this multisig's private balance"
+        );
+        assert_eq!(
+            summary(Strk20CallSetKind::Withdraw),
+            "Withdraw from this multisig's private balance"
+        );
+        assert!(is_summary("Shared by a co-owner"));
+        for text in ["", " padded", &"x".repeat(281)] {
+            assert!(!is_summary(text), "{text:?}");
         }
     }
 }

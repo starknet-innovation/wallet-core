@@ -63,10 +63,9 @@ impl Store {
     pub(super) fn upsert(
         &mut self,
         dir: &Path,
-        mut auth: Authorization,
+        auth: Authorization,
         held: Option<Continuation>,
     ) -> Result<bool, CoreError> {
-        auth.summary = auth.request.summary();
         if let Some(row) = self
             .rows
             .iter_mut()
