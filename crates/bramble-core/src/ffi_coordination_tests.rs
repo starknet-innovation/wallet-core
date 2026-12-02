@@ -160,7 +160,8 @@ fn a_strk20_wrap_from_a_saved_contact_is_left_for_later() {
         &c.cosigner,
         &c.ours,
         authorization,
-        "{}",
+        // A relay invite: the one authorization package this build cannot import yet.
+        r#"{"version":1,"kind":"relay","invite":{}}"#,
         NOW - 5 * DAY,
     )];
     let finished = [

@@ -273,3 +273,52 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
 
 #[path = "callsets_tests.rs"]
 mod callsets_tests;
+
+#[test]
+fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
+    let pair = Pair::new();
+    let wrap = |content: &str| -> Value {
+        let recipient = pair.wallets[1].nostr_public_key().unwrap();
+        let event = pair.wallets[0]
+            .with_phrase(|phrase| {
+                Ok(wallet_core::wrap_nostr_application_data(
+                    phrase,
+                    0,
+                    0,
+                    &recipient,
+                    crate::coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
+                    content,
+                    NOW,
+                    None,
+                )?)
+            })
+            .unwrap();
+        serde_json::from_str(&event).unwrap()
+    };
+    let garbage = wrap(r#"{"version":1,"kind":"call-set","authorization":{}}"#);
+    assert_eq!(pair.import(&garbage, &pair.guids).received, 1);
+    let relay = wrap(r#"{"version":1,"kind":"relay","invite":{}}"#);
+    assert_eq!(pair.import(&relay, &pair.guids).received, 0);
+}
+
+#[test]
+fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
+    let pair = Pair::new();
+    let sender = &pair.wallets[0];
+    let id = &pair.record.id;
+    sender
+        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
+        .unwrap();
+    let vault = pair.dirs[0].path().join("vault.json");
+    let moved = pair.dirs[0].path().join("vault-test.json");
+    std::fs::rename(&vault, &moved).unwrap();
+    assert!(sender.remove_multisig(id.clone()).is_err());
+    std::fs::rename(moved, vault).unwrap();
+    assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
+    sender.remove_multisig(id.clone()).unwrap();
+    sender.add_multisig(pair.read.clone()).unwrap();
+    assert_eq!(
+        sender.multisig_strk20_key_status(id.clone()).unwrap(),
+        Absent
+    );
+}
