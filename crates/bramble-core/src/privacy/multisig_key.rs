@@ -164,9 +164,10 @@ impl WalletCore {
         .flatten()
     }
 
+    /// The keys first: a failure after them leaves the record, which removal can retry, never
+    /// keys a later add of the same multisig would find again.
     pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
         self.with_session(false, |session| {
-            crate::multisig_store::remove(self.data_dir(), id)?;
             self.commit(session, |vault| {
                 vault
                     .kept
@@ -177,7 +178,8 @@ impl WalletCore {
                     .multisig_strk20_key_conflicts
                     .retain(|row| row.multisig_id != id);
                 Ok(())
-            })
+            })?;
+            crate::multisig_store::remove(self.data_dir(), id)
         })
     }
 }

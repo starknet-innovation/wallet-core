@@ -264,3 +264,25 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
         .is_err());
     assert_eq!(pair.share()["kind"], 1059);
 }
+
+#[test]
+fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
+    let pair = Pair::new();
+    let sender = &pair.wallets[0];
+    let id = &pair.record.id;
+    sender
+        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
+        .unwrap();
+    let vault = pair.dirs[0].path().join("vault.json");
+    let moved = pair.dirs[0].path().join("vault-test.json");
+    std::fs::rename(&vault, &moved).unwrap();
+    assert!(sender.remove_multisig(id.clone()).is_err());
+    std::fs::rename(moved, vault).unwrap();
+    assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
+    sender.remove_multisig(id.clone()).unwrap();
+    sender.add_multisig(pair.read.clone()).unwrap();
+    assert_eq!(
+        sender.multisig_strk20_key_status(id.clone()).unwrap(),
+        Absent
+    );
+}
