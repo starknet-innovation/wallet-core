@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn multisig_registration_callset_collects_two_signers_after_restart() {
-    use crate::{PrivacyReply, Strk20ProofPurpose, Strk20ProofStep};
+    use crate::{PrivacyReply, Strk20ProofStep};
     let pair = Pair::new();
     let [sender, recipient] = &pair.wallets;
     let account = &pair.record.id;
@@ -13,33 +13,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
         .clone()
         .prepare_multisig_strk20_registration(account.clone(), pair.read_for(sender))
         .unwrap();
-    let mut step = session.advance(PrivacyReply::Start { now_ms: 0 }).unwrap();
-    let review = loop {
-        let reply = match step {
-            Strk20ProofStep::Rpc { id, purpose, .. } => {
-                let result = match purpose {
-                    Strk20ProofPurpose::ChainId => json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
-                    Strk20ProofPurpose::Maturity => json!(7010),
-                    Strk20ProofPurpose::Readiness => json!("0x123"),
-                    Strk20ProofPurpose::Registration => json!(["0x0"]),
-                    Strk20ProofPurpose::PoolNonce => json!("0x2a"),
-                    _ => panic!("unexpected RPC request"),
-                };
-                PrivacyReply::Rpc { id, body: json!({"jsonrpc":"2.0","id":id,"result":result}).to_string(), now_ms: 0 }
-            }
-            Strk20ProofStep::Post { id, purpose: Strk20ProofPurpose::OutgoingState, .. } => {
-                PrivacyReply::Http {
-                    id,
-                    status: 200,
-                    body: br#"{"block_ref":7000,"channels":[],"cursor":{"channel_discovery_complete":true,"total_n_channels":0},"subchannels":[]}"#.to_vec(),
-                    now_ms: 0,
-                }
-            }
-            Strk20ProofStep::Held { review } => break review,
-            _ => panic!("unexpected preparation step"),
-        };
-        step = session.advance(reply).unwrap();
-    };
+    let review = hold(&session);
     assert!(review.prepared_here);
     assert_eq!((review.signed, review.threshold), (0, 2));
     // Even with the finished handle alive, a fresh preparation can take the scope.
@@ -118,11 +92,49 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
         .clone()
         .resume_multisig_strk20_callset(id.clone(), pair.read_for(&restarted))
         .is_err());
+    // `droppedAsStale`: a stale hold is dropped, its authorization kept, and the round can be
+    // prepared again. Each case starts from the same held row.
+    let journal = pair.dirs[0].path().join(crate::privacy::callsets::FILE);
+    let held = std::fs::read(&journal).unwrap();
+    let dropped = || {
+        assert!(restarted
+            .clone()
+            .resume_multisig_strk20_callset(id.clone(), pair.read_for(&restarted))
+            .is_err());
+        let card = restarted
+            .multisig_strk20_callsets(account.clone(), pair.read_for(&restarted))
+            .unwrap()
+            .into_iter()
+            .find(|card| card.id == *id)
+            .unwrap();
+        assert_eq!((card.signed, card.prepared_here), (2, false));
+        std::fs::write(&journal, &held).unwrap();
+    };
     let changed = advance_to_prove(&session, "0x2b", 7040, "0x100");
     assert!(matches!(changed, Err(Strk20ProofError::HeldProofExpired)));
+    dropped();
 
     let expired = advance_to_prove(&open(), "0x2a", 7040, "0x1");
     assert!(matches!(expired, Err(Strk20ProofError::HeldProofExpired)));
+    let again = hold(
+        &restarted
+            .clone()
+            .prepare_multisig_strk20_registration(account.clone(), pair.read_for(&restarted))
+            .unwrap(),
+    );
+    assert!(again.prepared_here && again.id != *id);
+    dropped();
+
+    let signers = restarted
+        .clone()
+        .multisig_strk20_authority_read(account.clone())
+        .unwrap();
+    finish_authority(&signers, NetworkId::Mainnet, 1, &pair.guids);
+    assert!(restarted
+        .clone()
+        .resume_multisig_strk20_callset(id.clone(), signers)
+        .is_err());
+    dropped();
 
     let unavailable_plan = open();
     let Strk20ProofStep::Post { id: post, .. } =
@@ -165,7 +177,6 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     assert_eq!(proving_block, 7000);
 
     // Reopen after a crash between the proof file and the index update.
-    let journal = pair.dirs[0].path().join(crate::privacy::callsets::FILE);
     let mut staged: Value = serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
     staged["rows"][0]["held"]["proved"] = json!(false);
     std::fs::write(journal, staged.to_string()).unwrap();
@@ -185,6 +196,37 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
             .unwrap()[0]
             .proof_ready
     );
+}
+
+fn hold(session: &crate::Strk20CallSetPreparation) -> crate::Strk20CallSetReview {
+    use crate::{PrivacyReply, Strk20ProofPurpose, Strk20ProofStep};
+    let mut step = session.advance(PrivacyReply::Start { now_ms: 0 }).unwrap();
+    loop {
+        let reply = match step {
+            Strk20ProofStep::Rpc { id, purpose, .. } => {
+                let result = match purpose {
+                    Strk20ProofPurpose::ChainId => json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+                    Strk20ProofPurpose::Maturity => json!(7010),
+                    Strk20ProofPurpose::Readiness => json!("0x123"),
+                    Strk20ProofPurpose::Registration => json!(["0x0"]),
+                    Strk20ProofPurpose::PoolNonce => json!("0x2a"),
+                    _ => panic!("unexpected RPC request"),
+                };
+                PrivacyReply::Rpc { id, body: json!({"jsonrpc":"2.0","id":id,"result":result}).to_string(), now_ms: 0 }
+            }
+            Strk20ProofStep::Post { id, purpose: Strk20ProofPurpose::OutgoingState, .. } => {
+                PrivacyReply::Http {
+                    id,
+                    status: 200,
+                    body: br#"{"block_ref":7000,"channels":[],"cursor":{"channel_discovery_complete":true,"total_n_channels":0},"subchannels":[]}"#.to_vec(),
+                    now_ms: 0,
+                }
+            }
+            Strk20ProofStep::Held { review } => return review,
+            _ => panic!("unexpected preparation step"),
+        };
+        step = session.advance(reply).unwrap();
+    }
 }
 
 fn advance_to_prove(

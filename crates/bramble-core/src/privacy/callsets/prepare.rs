@@ -138,7 +138,11 @@ impl Strk20CallSetPreparation {
                 plan: self,
                 wallet: &wallet,
             };
-            let step = self.step(&mut running, &host, &mut reply, now)?;
+            let step = self.step(&mut running, &host, &mut reply, now);
+            if matches!(step, Err(Strk20ProofError::HeldProofExpired)) {
+                self.drop_stale(&wallet)?;
+            }
+            let step = step?;
             if !matches!(
                 step,
                 Strk20ProofStep::Held { .. } | Strk20ProofStep::CallSetProved { .. }

@@ -85,6 +85,17 @@ impl Store {
         Ok(())
     }
 
+    /// `dropHeld`: a stale request is forgotten so the round can be prepared again. The
+    /// authorization stays; a proved continuation is a proof, not a hold, and stays too.
+    pub(super) fn drop_held(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let row = self.rows.iter_mut().find(|row| row.authorization.id == id);
+        if let Some(row) = row.filter(|row| row.held.as_ref().is_some_and(|held| !held.proved)) {
+            row.held = None;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn upsert(
         &mut self,
         dir: &Path,
