@@ -42,10 +42,34 @@ the multisig's own, so the vault account behind it is never served in its place.
 
 While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
 signer this wallet holds; approving it starts the multisig's authority read in the usual
-`DappSignStep::Read` loop, then the core returns the aggregate signature. A higher threshold, a
-missing signer, `wallet_addInvokeTransaction` (no multisig lane yet), `wallet_deploymentData` and
-the STRK20 methods are refused at once: code 163 with the extension's sentence as `message`
-(for example "This multisig needs more than one signer."). Show that message to the person.
+`DappSignStep::Read` loop, then the core returns the aggregate signature. A Ledger member signs
+it on its device through the usual `DappSignStep::Device` steps. A higher threshold, a missing
+signer, `wallet_deploymentData` and the STRK20 methods are refused at once: code 163 with the
+extension's sentence as `message` (for example "This multisig needs more than one signer.").
+Show that message to the person.
+
+`wallet_addInvokeTransaction` queues an ordinary `DappCard::Invoke` with `account_id` the
+multisig's id and `multisig_threshold` its stored threshold (a higher threshold over the intent
+budget, or a multisig whose signers are not known, is refused first). Say on the card what
+approving does: at 1 it submits; above 1 it saves the calls for the other signers and sends
+nothing. `approve_invoke` then returns:
+
+- Threshold 1: `Plan`, run like any batch (`fee_balance` is the multisig's STRK). The plan reads
+  the multisig's class, a threshold of exactly 1 and this wallet's member among its signers at
+  one block, at review and again before the member signs (a Ledger member through the plan's
+  `Device` steps). `MultisigAuthorityChanged` means the chain no longer allows one signature;
+  show "This multisig changed since this request was reviewed." `settle_invoke` answers the
+  page as for any batch. No member held: `Settled` with "This wallet doesn't hold a signer for
+  this multisig."
+- Above 1: `MultisigRead { read }`. Drive it (`next_request`, `accept_response`,
+  `transport_failed`) and call `propose_invoke(approval_id, read)`. That returns
+  `MultisigProposal { proposal, signer_account_id }`, or `Settled` when the chain's signers no
+  longer match. Run the proposal (`advance` from `Start`, as the wallet's own proposals) until
+  `Proposed`; nothing is signed or sent. Then `settle_invoke` answers the page with code 163,
+  "Multisig proposal saved. It was not submitted." When `signer_account_id` is set, offer to add
+  that member's signature to the stored intent the usual way (`multisig_intent_read`, then
+  `sign_multisig_intent`, or `sign_multisig_intent_on_device` for a Ledger member). The
+  intent's card shows its fee ceiling before anyone signs.
 
 ## The request loop
 

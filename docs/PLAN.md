@@ -1541,11 +1541,14 @@ Features, smallest and least dependent first:
     - A presented Argent multisig (branch `parity/multisig-dapp-lane`): the selection
       (`set_selected_multisig`) and its site grants live in one side file sealed under the
       vault's data key (`dapp_multisig.rs`, over `wallet-core`'s `side_file`), never the vault.
-      A site connects to it, and its typed data signs at threshold 1 with a held signer, after
-      the authority read (`dapp_multisig_sign.rs`); a higher threshold, a missing signer, an
-      invoke over the intent budget, deployment data and STRK20 are refused before any card
-      with the extension's sentences. Owed: the invoke lane (threshold 1 submitted, higher
-      frozen as an intent), refused with "This multisig can't make this request." until then.
+      A site connects to it, and its typed data signs at threshold 1 with a held signer
+      (a Ledger member on its device), after the authority read (`dapp_multisig_sign.rs`).
+      Its invoke (`dapp_multisig_invoke.rs`) submits at threshold 1 through the send plan as
+      the multisig (`Authorization::ArgentMultisig` now signs an invoke, once the plan reads a
+      threshold of 1 and the member among the signers at one block), and above 1 freezes the
+      calls as a stored intent through the wallet's own proposal path, broadcasting nothing.
+      A higher threshold's typed data, a missing signer, an invoke over the intent budget,
+      deployment data and STRK20 are refused before any card with the extension's sentences.
     - *Done* (#140): the connect-only slice is exported first, so Bramble can build and test
       the WebView bridge against real dapps while review and signing follow. Connect's card is
       a site and an account, so the slice does not wait on M19–M21.

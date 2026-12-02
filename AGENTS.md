@@ -336,9 +336,12 @@ Grep first; extend in place rather than adding a sibling.
     judge, cache, health) and when a site was first seen (`origin_history::OriginHistory`).
   - A presented Argent multisig: the selection and its site grants are `bramble-core`'s
     `dapp_multisig.rs` (one side file sealed under the vault's data key by `wallet-core`'s
-    `side_file`, never the vault; `presented`, `grant`, `forget`, `vault_still_granted` for a
-    vault account's dapp signing), its typed data `dapp_multisig_sign.rs` (threshold 1 with a
-    held signer, after the authority read in the sign loop).
+    `side_file`, never the vault; `presented`, `grant`, `forget`, `still_granted` for any
+    dapp signing), its typed data `dapp_multisig_sign.rs` (threshold 1 with a held signer, a
+    Ledger member on its device, after the authority read in the sign loop), its invoke
+    `dapp_multisig_invoke.rs` (threshold 1 through `TransferPlan::for_multisig` under
+    `Authorization::ArgentMultisig`, whose invoke reads are `wallet-core`'s
+    `send::plan_probe_multisig`; above 1 through `WalletCore::proposal_for`).
   Bramble's budgets, advertised versions, `mc_*` methods, site lists and feed are
   `bramble-core`'s `dapp.rs` (`DAPP_POLICY`, `DAPP_QUEUE_LIMITS`, `read_page_request`,
   `SITE_LISTS`, `PHISHING_FEED`).
