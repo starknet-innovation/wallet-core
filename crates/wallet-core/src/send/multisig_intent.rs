@@ -236,24 +236,25 @@ impl SigningIntent {
     }
 
     /// `mergeImportedArgentMultisigIntent`: a re-import of the same frozen hash. A terminal or
-    /// stale local intent is kept as it is; an open one gains the incoming signers it lacks, in
-    /// GUID order, up to the threshold, and keeps its own summary.
+    /// stale local intent is kept as it is; an open one keeps its own config snapshot, summary
+    /// and signatures, and gains incoming signers it lacks (by public key), in incoming order,
+    /// until its own threshold, sorted into GUID order and ready at that threshold. As in the
+    /// extension, an incoming snapshot that differs from the stored one is not compared: the
+    /// stored snapshot stays, so an incoming signature by a key outside it makes the result
+    /// fail [`is_valid`](SigningIntent::is_valid), which every caller checks before storing.
     ///
-    /// Two departures from the extension, which finds the local intent by id and merges every
-    /// signer: `None` when `incoming` is another intent (id, account, snapshot or prepared
-    /// transaction differ), so local signatures never join another hash; and local signers are
-    /// kept first and incoming ones added only until the threshold, so a local `{A}` and an
-    /// incoming `{B, C}` at threshold 2 merge to a ready `{A, B}`, not an invalid `{A, B, C}`.
+    /// One departure: `None` when `incoming` is another intent (id, account or prepared
+    /// transaction differ), so local signatures never join another hash; the extension finds
+    /// the local intent by id and has compared the prepared transactions before merging.
     ///
     /// This is one step of the extension's `importIntent`, not the whole of it (this keeps the
-    /// incoming lifecycle fields and summary as given): import a package read with
+    /// incoming lifecycle fields as given): import a package read with
     /// [`IntentPackage::parse`] (a text the caller has bounded) through
     /// `multisig_import::import_intent`, which derives it locally, checks the chain's authority
     /// and nonce, replaces the summary with the wallet's own review, merges, and validates.
     pub fn merge_imported(&self, incoming: &SigningIntent) -> Option<SigningIntent> {
         if incoming.id != self.id
             || incoming.account_id != self.account_id
-            || incoming.config_snapshot != self.config_snapshot
             || incoming.prepared != self.prepared
         {
             return None;
@@ -277,6 +278,7 @@ impl SigningIntent {
         signatures.sort_by_cached_key(|signature| guid_of(&signature.public_key));
         let ready = signatures.len() == threshold;
         Some(SigningIntent {
+            config_snapshot: self.config_snapshot.clone(),
             signatures,
             state: if ready {
                 IntentState::Ready

@@ -45,10 +45,6 @@ const DIVERGENCES: &[(&str, &str)] = &[
         "Argent multisig config unavailable",
     ),
     (
-        "a stored intent with another config snapshot",
-        "Argent multisig intent conflict",
-    ),
-    (
         "an approve to a contact's lookalike",
         "The address this allows closely mimics an address you saved or paid but is a different \
          account. Re-check every character before approving.",

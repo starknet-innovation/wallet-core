@@ -96,9 +96,9 @@ pub struct ImportContext<'a> {
 ///
 /// The remote's lifecycle claims are dropped (`locally_derived_imported`), its summary is
 /// replaced by this wallet's review of the frozen calls, and a stored intent is merged into
-/// (`merge_imported`, which keeps the stored summary). Refusals come in the extension's order; a
-/// stored intent `merge_imported` refuses (another snapshot) is `Conflict`, the answer the
-/// extension's store gives after its looser merge.
+/// (`merge_imported`, which keeps the stored summary and config snapshot, so every merged
+/// signature is checked against the stored snapshot by `is_valid`). Refusals come in the
+/// extension's order.
 pub fn import_intent(
     package: &IntentPackage,
     read: &MultisigAuthorityRead,
