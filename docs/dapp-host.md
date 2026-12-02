@@ -30,6 +30,23 @@ around them.
 - `now_ms` is the host's wall clock: site first-seen records and card warnings. Expiry and the
   idle lock run on the core's own monotonic clock.
 
+## A presented multisig
+
+`set_selected_multisig(Some(id))` on `WalletCore` presents a saved Argent multisig to sites in
+place of the active account, while the active account is on its network; `None` presents the
+active account again, and `selected_multisig()` reads it (both need an unlocked wallet). Show the
+presented account wherever the active one is shown beside a card, and echo its id as
+`reviewed_account_id`. A site sees it only after approving a connect card for it; its grant is
+the multisig's own, so the vault account behind it is never served in its place.
+`remove_multisig` drops its grants and the selection.
+
+While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
+signer this wallet holds; approving it starts the multisig's authority read in the usual
+`DappSignStep::Read` loop, then the core returns the aggregate signature. A higher threshold, a
+missing signer, `wallet_addInvokeTransaction` (no multisig lane yet), `wallet_deploymentData` and
+the STRK20 methods are refused at once: code 163 with the extension's sentence as `message`
+(for example "This multisig needs more than one signer."). Show that message to the person.
+
 ## The request loop
 
 `request(origin, method, params, shown, request_id)` returns a `DappReply`:
