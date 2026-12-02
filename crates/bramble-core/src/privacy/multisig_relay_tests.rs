@@ -291,3 +291,35 @@ fn refresh_keeps_a_fresh_proof_and_forgets_an_expired_one() {
     assert!(refreshed(&pair, &held.id, block + 11, 10).is_err());
     assert!(card(&pair).proof_ready);
 }
+
+#[test]
+fn a_ledger_co_owner_is_offered_share_not_sign() {
+    let pair = Pair::with_ledger_recipient(true);
+    let script = script(&pair);
+    let session = script.open(Strk20SpendKind::PrivateSend);
+    script.review(&session).unwrap();
+    let held = script.hold(&session.confirm_multisig().unwrap());
+    let [sender, co_owner] = &pair.wallets;
+    let signer = sender
+        .account_records(NetworkId::Mainnet)
+        .unwrap()
+        .remove(0)
+        .id;
+    sender
+        .sign_multisig_strk20_callset(held.id.clone(), signer, pair.read_for(sender))
+        .unwrap();
+    let shared = sender
+        .share_multisig_strk20_callset(held.id.clone(), pair.read_for(sender), NOW)
+        .unwrap();
+    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
+    assert_eq!(
+        pair.sync(1, &[&pair.share(), &wrap], &pair.guids).received,
+        2
+    );
+    // Its only signer is a Ledger account, which signs a CallSet only on its device.
+    let card = co_owner
+        .multisig_strk20_callsets(pair.record.id.clone(), pair.read_for(co_owner))
+        .unwrap()
+        .remove(0);
+    assert_eq!((card.signed, card.offer), (1, Offer::Share));
+}

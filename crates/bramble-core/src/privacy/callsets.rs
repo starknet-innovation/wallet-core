@@ -155,8 +155,11 @@ fn card(
     let (action, fee) = auth.review(record, route, authority, key)?;
     // The extension's relay row: this wallet's proof of a send or unshield.
     let relay = auth.request.is_relayed() && row.held.as_ref().is_some_and(|held| held.proved);
+    // A Ledger account signs a CallSet only on its device, which this wallet has no path for yet
+    // (`sign_multisig_strk20_callset` refuses it), so it is never offered `Sign`.
     let unsigned = vault.accounts.iter().any(|account| {
         account.network() == route.network
+            && !matches!(account.key, crate::account_store::KeySource::Ledger(_))
             && auth.signer_public_keys.contains(&account.public_key)
             && !auth
                 .fragments

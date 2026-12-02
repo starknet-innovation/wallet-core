@@ -17,7 +17,7 @@ impl Pair {
 
     /// With `ledger`, the recipient's only co-owner account is a Ledger one: its phrase account
     /// is not a signer.
-    fn with_ledger_recipient(ledger: bool) -> Self {
+    pub(super) fn with_ledger_recipient(ledger: bool) -> Self {
         let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
         let wallets = dirs.each_ref().map(new_core);
         let network = NetworkId::Mainnet;
