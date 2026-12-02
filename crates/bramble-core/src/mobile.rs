@@ -39,6 +39,7 @@ mod dapp_chain;
 mod dapp_expiry;
 mod dapp_invoke;
 mod dapp_multisig;
+mod dapp_multisig_invoke;
 mod dapp_multisig_sign;
 mod dapp_session;
 mod dapp_sign;

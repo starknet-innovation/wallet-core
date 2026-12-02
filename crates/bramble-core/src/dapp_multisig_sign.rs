@@ -14,8 +14,10 @@
 //!
 //! Refusals carry the extension's sentences with code 163 (`siteError`); losing the grant or the
 //! presentation is UNKNOWN_ERROR, as "origin not connected" maps. A signer this wallet holds is a
-//! vault account on the multisig's network whose key the vault holds (phrase-derived or imported)
-//! and whose GUID is a current signer; a Ledger member does not sign here.
+//! vault account on the multisig's network whose GUID is a current signer (`multisigMemberAccount`).
+//! A phrase or imported key signs inside the core; a Ledger member signs the same hash on its
+//! device (`dapp_sign_device`, as `accountHashSigner` routes it), and the verified signature is
+//! serialised only after the same checks run again (`device_signature`).
 
 use std::sync::Arc;
 
@@ -25,12 +27,15 @@ use starknet_wallet_core::accounts::multisig_read::{
 };
 use starknet_wallet_core::dapp::{Site, Stage, WalletRpcError};
 use starknet_wallet_core::js::json::JsValue;
+use starknet_wallet_core::ledger::VerifiedSignature;
 use starknet_wallet_core::send::multisig_invoke::{serialize_signature, MultisigSignature};
+use starknet_wallet_core::Felt;
 
-use crate::account_store::{KeySource, StoredAccount, VaultPayload};
+use crate::account_store::{StoredAccount, VaultPayload};
 use crate::dapp_multisig::{presented, Presented};
 use crate::dapp_session::DappSession;
 use crate::dapp_sign::{card_for, refused, reviewed_hash, Approved, ReviewInputs, SignCard};
+use crate::dapp_sign_device::DeviceStart;
 use crate::dapp_sign_read::{DappSignStep, PendingSign, SignStage};
 use crate::multisig_store::Record;
 use crate::networks::NetworkId;
@@ -38,7 +43,7 @@ use crate::wallet::guard;
 use crate::wallet_accounts::sign_for;
 use crate::{felt, multisig_constants};
 
-const SIGNER_MISSING: &str = "This wallet doesn't hold a signer for this multisig.";
+pub(crate) const SIGNER_MISSING: &str = "This wallet doesn't hold a signer for this multisig.";
 const THRESHOLD: &str = "This multisig needs more than one signer.";
 pub(crate) const SIGNERS_UNAVAILABLE: &str = "This multisig's signers aren't available yet.";
 /// The live class is not the pinned Argent multisig (`MULTISIG_CLASS`).
@@ -46,11 +51,12 @@ pub(crate) const CLASS: &str = "This multisig isn't the pinned account.";
 /// The live signer set no longer matches the watched record (`MULTISIG_CHANGED`).
 pub(crate) const CHANGED: &str = "This multisig changed since this request was reviewed.";
 
-fn saying(message: &'static str) -> WalletRpcError {
+pub(crate) fn saying(message: &'static str) -> WalletRpcError {
     WalletRpcError::unknown_saying(message)
 }
 
-/// `multisigMemberAccount`: a vault account on `network` whose held key is one of the signers.
+/// `multisigMemberAccount`: the first vault account on `network` whose key is one of the signers,
+/// whatever holds the key (a Ledger member signs on its device).
 pub(crate) fn member<'a>(
     payload: &'a VaultPayload,
     signer_public_keys: &[String],
@@ -63,7 +69,6 @@ pub(crate) fn member<'a>(
         .collect();
     payload.accounts.iter().find(|account| {
         account.network == network
-            && matches!(account.key, KeySource::Phrase(_) | KeySource::Imported)
             && guid(&account.public_key).is_some_and(|own| guids.contains(&own))
     })
 }
@@ -92,7 +97,7 @@ fn signer<'a>(
 
 /// The presented multisig the site may sign with now: granted (else UNKNOWN_ERROR, as "origin not
 /// connected") and still in the registry, with its network.
-fn granted<'a>(
+pub(crate) fn granted<'a>(
     site: &Site<'_>,
     multisig: &'a Presented,
 ) -> Result<(&'a Record, NetworkId), WalletRpcError> {
@@ -126,9 +131,13 @@ pub(crate) fn admit(
 }
 
 /// The authority read's verdict against the stored configuration (the extension's class check,
-/// then `freshSignerConfig`).
-fn live_refusal(read: &MultisigAuthorityRead, record: &Record) -> Option<WalletRpcError> {
-    match read.status() {
+/// then `freshSignerConfig`): `status` and `authority` are a decided read's.
+pub(crate) fn live_refusal(
+    status: Option<MultisigAuthorityStatus>,
+    authority: Option<(u32, Vec<Felt>)>,
+    record: &Record,
+) -> Option<WalletRpcError> {
+    match status {
         Some(MultisigAuthorityStatus::Available) => {}
         Some(MultisigAuthorityStatus::Undeployed | MultisigAuthorityStatus::UnsupportedClass) => {
             return Some(saying(CLASS))
@@ -140,22 +149,38 @@ fn live_refusal(read: &MultisigAuthorityRead, record: &Record) -> Option<WalletR
     let stored = record.current_config.as_ref().and(
         starknet_wallet_core::accounts::multisig_records::authority(record, class),
     );
-    let (Some(stored), Some((threshold, guids))) = (stored, read.authority()) else {
+    let (Some(stored), Some((threshold, guids))) = (stored, authority) else {
         return Some(saying(SIGNERS_UNAVAILABLE));
     };
     let guids: Vec<String> = guids.iter().map(felt::canonical).collect();
     (stored.threshold != threshold || stored.signer_guids != guids).then(|| saying(CHANGED))
 }
 
-/// The approved card's aggregate signature, if every check still holds under this session hold.
-fn sign(
+/// What an approved card's checks led to: the aggregate signature, or the hash a Ledger member
+/// signs on its device.
+enum Signed {
+    Json(JsValue),
+    Device(DeviceStart),
+}
+
+fn aggregate(
+    signature: MultisigSignature,
+    config: &ArgentMultisigConfig,
+) -> Result<JsValue, WalletRpcError> {
+    let class = multisig_constants::argent_multisig_class();
+    serialize_signature(&[signature], config, class)
+        .map(|felts| JsValue::Array(felts.into_iter().map(JsValue::String).collect()))
+        .map_err(|_| refused())
+}
+
+/// The approved card's member and configuration, if the cheap checks still hold under this
+/// session hold: the site, the grant, the presentation, the card's multisig.
+fn holder<'a>(
     site: &Site<'_>,
     multisig: Option<&Presented>,
-    payload: &VaultPayload,
+    payload: &'a VaultPayload,
     approved: &Approved,
-    read: &MultisigAuthorityRead,
-    inputs: Option<&ReviewInputs>,
-) -> Result<JsValue, WalletRpcError> {
+) -> Result<(ArgentMultisigConfig, &'a StoredAccount), WalletRpcError> {
     let card = &approved.card;
     if site.blocked || approved.reviewed_account_id != card.account_id {
         return Err(refused());
@@ -164,22 +189,63 @@ fn sign(
     if record.id != card.account_id || network != card.network {
         return Err(refused());
     }
-    let (hash, _) = reviewed_hash(
-        &card.address,
-        network,
-        &card.typed_data,
-        inputs,
-        Stage::Sign,
-    )?;
-    let (config, member) = signer(record, payload)?;
-    if let Some(refusal) = live_refusal(read, record) {
+    signer(record, payload)
+}
+
+/// The approved card's signature (or device start), after `holder`, the document's hash (an
+/// outside execution's review now refusing a lookalike payee) and the authority read.
+fn sign(
+    site: &Site<'_>,
+    multisig: Option<&Presented>,
+    payload: &VaultPayload,
+    approved: &Approved,
+    read: &MultisigAuthorityRead,
+    inputs: Option<&ReviewInputs>,
+) -> Result<Signed, WalletRpcError> {
+    let (config, member) = holder(site, multisig, payload, approved)?;
+    let card = &approved.card;
+    let stage = Stage::Sign;
+    let (hash, _) = reviewed_hash(&card.address, card.network, &card.typed_data, inputs, stage)?;
+    let record = multisig.and_then(|multisig| multisig.record.as_ref());
+    let refusal = record.map_or(Some(refused()), |record| {
+        live_refusal(read.status(), read.authority(), record)
+    });
+    if let Some(refusal) = refusal {
         return Err(refusal);
     }
+    if let Some(device) = crate::ledger::record_device(member) {
+        let public_key = felt::parse(&member.public_key).ok_or_else(refused)?;
+        return Ok(Signed::Device(DeviceStart {
+            device,
+            hash,
+            public_key,
+        }));
+    }
     let signature = sign_for(payload, member, &felt::canonical(&hash)).map_err(|_| refused())?;
-    let class = multisig_constants::argent_multisig_class();
-    serialize_signature(&[MultisigSignature::from(signature)], &config, class)
-        .map(|felts| JsValue::Array(felts.into_iter().map(JsValue::String).collect()))
-        .map_err(|_| refused())
+    aggregate(MultisigSignature::from(signature), &config).map(Signed::Json)
+}
+
+/// A Ledger member's verified signature as the aggregate, once the cheap checks hold again
+/// (`settle_device`, as a single signer's): the site, the grant, the presentation, and the member
+/// still the key that signed. The hash is the one `sign` computed and the device verified.
+pub(crate) fn device_signature(
+    site: &Site<'_>,
+    multisig: Option<&Presented>,
+    payload: &VaultPayload,
+    approved: &Approved,
+    public_key: Felt,
+    signature: &VerifiedSignature,
+) -> Result<JsValue, WalletRpcError> {
+    let (config, member) = holder(site, multisig, payload, approved)?;
+    if felt::parse(&member.public_key) != Some(public_key) {
+        return Err(refused());
+    }
+    let signature = MultisigSignature {
+        public_key: felt::canonical(&public_key),
+        r: felt::canonical(&signature.r()),
+        s: felt::canonical(&signature.s()),
+    };
+    aggregate(signature, &config)
 }
 
 impl DappSession {
@@ -222,15 +288,23 @@ impl DappSession {
             let session = session.ok_or(crate::CoreError::Locked)?;
             let multisig = presented(wallet.data_dir(), session);
             let payload = &session.payload;
-            Ok(sign(
+            let generation = wallet.lock_epoch.load(std::sync::atomic::Ordering::SeqCst);
+            let signed = sign(
                 site,
                 multisig.as_ref(),
                 payload,
                 &approved,
                 &read,
                 inputs.as_ref(),
-            ))
+            );
+            Ok(signed.map(|signed| (signed, generation)))
         });
-        approved.answer(signed.unwrap_or_else(|_| Err(refused())))
+        match signed.unwrap_or_else(|_| Err(refused())) {
+            Ok((Signed::Json(json), _)) => approved.answer(Ok(json)),
+            Ok((Signed::Device(start), generation)) => {
+                self.start_device(approval_id, approved, start, generation)
+            }
+            Err(refusal) => approved.answer(Err(refusal)),
+        }
     }
 }

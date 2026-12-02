@@ -184,7 +184,7 @@ impl Chain {
         }
     }
 
-    fn reply(&self, id: u64, body: &str) -> String {
+    pub fn reply(&self, id: u64, body: &str) -> String {
         let request: Value = serde_json::from_str(body).unwrap();
         let answer = match request["method"].as_str().unwrap() {
             "starknet_chainId" => json!({ "result": "0x534e5f5345504f4c4941" }),

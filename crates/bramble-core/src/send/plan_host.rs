@@ -29,7 +29,7 @@ impl PlanHost for TransferPlan {
         core.with_session(false, |session| {
             Ok(
                 core.lock_epoch.load(std::sync::atomic::Ordering::SeqCst) == self.generation
-                    && crate::dapp_multisig::vault_still_granted(
+                    && crate::dapp_multisig::still_granted(
                         core.data_dir(),
                         session,
                         &self.account_id,
@@ -45,8 +45,9 @@ impl PlanHost for TransferPlan {
     /// estimate alike, not only Confirm.
     fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal> {
         let core = self.core.upgrade().ok_or(SignRefusal::Locked)?;
-        core.plan_sign_bound(
+        core.plan_sign_scoped(
             self.generation,
+            &self.signer_id,
             &self.account_id,
             hash,
             renew,

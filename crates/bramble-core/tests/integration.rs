@@ -48,6 +48,7 @@ mod dapp_chain;
 mod dapp_connect_parity;
 mod dapp_invoke;
 mod dapp_multisig;
+mod dapp_multisig_invoke;
 mod dapp_request_parity;
 mod dapp_session;
 mod dapp_sign;

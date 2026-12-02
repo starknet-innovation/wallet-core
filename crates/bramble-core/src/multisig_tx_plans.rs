@@ -219,6 +219,13 @@ impl MultisigProposal {
     }
 }
 
+impl MultisigProposal {
+    /// Whether the plan has ended: stored, failed or cancelled.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.bound.lock().closed
+    }
+}
+
 /// A submission's plan, and whether it is reading the nonce again after a fee refusal.
 pub(crate) struct Submitting {
     plan: SubmitPlan,

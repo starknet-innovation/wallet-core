@@ -23,20 +23,13 @@ use serde::{Deserialize, Serialize};
 use wallet_core::container::SealedPayload;
 use wallet_core::dapp::grants::{with_origin_grant, OriginGrant};
 use wallet_core::dapp::DappAccount;
-use wallet_core::dapp::WalletRpcError;
-use wallet_core::send::calls::Call;
-use wallet_core::send::multisig_invoke::{
-    MAX_CALLS, MAX_CALL_CALLDATA_FELTS, MAX_TOTAL_CALLDATA_FELTS,
-};
 use wallet_core::side_file;
 
-use crate::dapp_session::{error, DappReply};
 use crate::multisig_store::{self, Record};
 use crate::multisig_tx_ops::refused;
-use crate::networks::NetworkId;
 use crate::vault_rules::{is_account_id, is_wallet_origin};
 use crate::wallet::{Session, WalletCore};
-use crate::{felt, public_store, CoreError};
+use crate::{public_store, CoreError};
 
 /// A presented multisig asked for something it has no lane for (`MULTISIG_REQUEST_UNAVAILABLE`).
 pub(crate) const REQUEST_UNAVAILABLE: &str = "This multisig can't make this request.";
@@ -233,80 +226,34 @@ pub(crate) fn presented(dir: &Path, session: &Session) -> Option<Presented> {
     })
 }
 
-/// `origin_still_granted` for a vault account signing for `origin`, and no multisig presented in
-/// its place (`presentedMultisigBlocksSingleSigner`): a site the person now shows a multisig is
-/// never served the vault account behind it. The wallet's own operations (`origin` `None`) pass.
-pub(crate) fn vault_still_granted(
+/// Whether `origin` may still be served `account_id`. With a multisig presented, only that
+/// multisig, and only while its grant still names the site; a vault account then never is
+/// (`presentedMultisigBlocksSingleSigner`): a site the person now shows a multisig is never
+/// served the vault account behind it. Otherwise the vault account's grant
+/// (`origin_still_granted`). The wallet's own operations (`origin` `None`) pass.
+pub(crate) fn still_granted(
     dir: &Path,
     session: &Session,
     account_id: &str,
     origin: Option<&str>,
 ) -> bool {
-    origin.is_none()
-        || (presented(dir, session).is_none()
-            && crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin))
-}
-
-/// `MULTISIG_PROPOSAL_CALL_LIMIT`.
-const PROPOSAL_CALL_LIMIT: &str =
-    "This multisig can't propose more than 16 calls in one transaction.";
-/// `MULTISIG_PROPOSAL_CALLDATA_LIMIT`.
-const PROPOSAL_CALLDATA_LIMIT: &str =
-    "This multisig can't propose that much calldata in one transaction.";
-
-/// `frozenMultisigProposalRefusal`: a higher threshold freezes the calls into an intent, which
-/// cannot hold more than `ARGENT_MULTISIG_INVOKE_LIMITS`. Counts calls and calldata only.
-fn proposal_refusal(calls: &[Call]) -> Option<&'static str> {
-    if calls.len() > MAX_CALLS {
-        return Some(PROPOSAL_CALL_LIMIT);
-    }
-    let mut total = 0;
-    for call in calls {
-        total += call.calldata.len();
-        if call.calldata.len() > MAX_CALL_CALLDATA_FELTS || total > MAX_TOTAL_CALLDATA_FELTS {
-            return Some(PROPOSAL_CALLDATA_LIMIT);
+    let Some(site) = origin else {
+        return true;
+    };
+    match presented(dir, session) {
+        Some(multisig) => {
+            multisig
+                .account()
+                .is_some_and(|account| account.id == account_id)
+                && multisig.grants.iter().any(|grant| {
+                    grant.origin == site && grant.account_ids.iter().any(|id| id == account_id)
+                })
         }
+        None => crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin),
     }
-    None
 }
 
 impl crate::dapp_session::DappSession {
-    /// A presented multisig's answer to `wallet_addInvokeTransaction`, refused before any card;
-    /// `None` when no multisig is presented, leaving the single-signer lane to run. In the
-    /// extension's order (`maybeQueueMultisigInvoke`): the grant (its loss, or a lock, is
-    /// UNKNOWN_ERROR, and the vault account behind it is never served instead), a higher
-    /// threshold's intent budget, then the self-call refusal. The core has no multisig submission
-    /// lane yet, so every batch that passes is refused with `REQUEST_UNAVAILABLE`.
-    pub(crate) fn multisig_invoke(&self, origin: &str, calls: &[Call]) -> Option<DappReply> {
-        let dir = self.wallet.data_dir();
-        let gated = self.with_site(origin, NetworkId::Mainnet, false, |site, session| {
-            let Some(multisig) = session.and_then(|session| presented(dir, session)) else {
-                return Ok(None);
-            };
-            let account = site.granted().zip(multisig.record);
-            Ok(Some(account.map(|(_, record)| record)))
-        });
-        let record = match gated {
-            Ok(None) => return None,
-            Ok(Some(Some(record))) => record,
-            Ok(Some(None)) | Err(_) => return Some(error(WalletRpcError::unknown_error())),
-        };
-        let threshold = record
-            .current_config
-            .as_ref()
-            .map_or(0, |config| config.threshold);
-        let budget = (threshold > 1).then(|| proposal_refusal(calls)).flatten();
-        let refusal = match (budget, felt::parse(&record.address)) {
-            (Some(message), _) => WalletRpcError::unknown_saying(message),
-            (None, Some(address)) if calls.iter().any(|call| call.contract_address == address) => {
-                WalletRpcError::unknown_error()
-            }
-            (None, Some(_)) => WalletRpcError::unknown_saying(REQUEST_UNAVAILABLE),
-            (None, None) => WalletRpcError::unknown_error(),
-        };
-        Some(error(refusal))
-    }
-
     /// Whether a multisig is presented now; `false` while locked.
     pub(crate) fn presents_multisig(&self) -> bool {
         let dir = self.wallet.data_dir();

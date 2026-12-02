@@ -1,6 +1,7 @@
 //! A presented Argent multisig in `DappSession` (`src/dapp_multisig.rs`,
 //! `src/dapp_multisig_sign.rs`) over a real vault: the selection and the sealed grants, connect,
-//! typed data at each threshold, and the methods it refuses. Names after the extension's
+//! typed data at each threshold, and the methods it refuses. Invokes are
+//! `dapp_multisig_invoke.rs`. Names after the extension's
 //! `tests/background/provider/multisig-dapp*.test.ts` where they fit.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
@@ -16,30 +17,34 @@ use serde_json::json;
 use starknet_wallet_core::accounts::multisig::signer_guid;
 use starknet_wallet_core::kms;
 
-const MULTISIG: &str = "0x4d0c4c2d0a1fd2bbb47aeea0d4a2d5e8a3ab0f4fbb5a3b2f6f4e9b7c3a2d1e0";
+pub(crate) const MULTISIG: &str =
+    "0x4d0c4c2d0a1fd2bbb47aeea0d4a2d5e8a3ab0f4fbb5a3b2f6f4e9b7c3a2d1e0";
 /// A Stark public key the published phrase does not hold.
-const STRANGER: &str = "0x33f45f07e1bd1a51b45fc24ec8c8c9908db9e42191be9e169bfcac0c0d99745";
+pub(crate) const STRANGER: &str =
+    "0x33f45f07e1bd1a51b45fc24ec8c8c9908db9e42191be9e169bfcac0c0d99745";
 const GET_THRESHOLD: &str = "0x1753cadb342b30cb76742fe738135a182b5c30e6e9eed2d3ee796b2accd34fd";
 const GET_SIGNER_GUIDS: &str = "0x3a9ed885a5e9d921d3c00451660d2f71142bd45d166d07b1414837e911096dd";
 
-fn multisig_id() -> String {
+pub(crate) fn multisig_id() -> String {
     format!("SN_SEPOLIA:{MULTISIG}")
 }
 
 /// Saves a Sepolia multisig with `keys` at `threshold`, as its watched record.
-fn save(dir: &Path, keys: &[&str], threshold: u32) {
+pub(crate) fn save(dir: &Path, keys: &[&str], threshold: u32) {
     assert_eq!(
         save_multisig(dir, "SN_SEPOLIA", MULTISIG, keys, threshold),
         multisig_id()
     );
 }
 
-fn own_key(core: &WalletCore) -> String {
+pub(crate) fn own_key(core: &WalletCore) -> String {
     core.active_account().unwrap().unwrap().public_key
 }
 
 /// A session presenting a one-signer multisig of the wallet's own key.
-fn presenting(threshold: u32) -> (tempfile::TempDir, std::sync::Arc<WalletCore>, DappSession) {
+pub(crate) fn presenting(
+    threshold: u32,
+) -> (tempfile::TempDir, std::sync::Arc<WalletCore>, DappSession) {
     let (dir, _clock, core) = imported();
     let own = own_key(&core);
     let keys: Vec<&str> = if threshold == 1 {
@@ -56,18 +61,18 @@ fn presenting(threshold: u32) -> (tempfile::TempDir, std::sync::Arc<WalletCore>,
     (dir, core, dapp)
 }
 
-fn ask(dapp: &DappSession, method: &str, params: Option<String>, id: u64) -> DappReply {
+pub(crate) fn ask(dapp: &DappSession, method: &str, params: Option<String>, id: u64) -> DappReply {
     dapp.request(SITE.into(), method.into(), params, NetworkId::Sepolia, id)
         .unwrap()
 }
 
-fn connect(dapp: &DappSession) -> Vec<String> {
+pub(crate) fn connect(dapp: &DappSession) -> Vec<String> {
     let card = pending_id(ask(dapp, "wallet_requestAccounts", None, 1));
     let settled = dapp.approve_connect(card, multisig_id(), NOW);
     signature(&settled[0].reply)
 }
 
-fn refusal(reply: &DappReply) -> (i64, String) {
+pub(crate) fn refusal(reply: &DappReply) -> (i64, String) {
     match reply {
         DappReply::Error { code, message, .. } => (*code, message.clone()),
         other => panic!("not an error: {other:?}"),
@@ -75,7 +80,7 @@ fn refusal(reply: &DappReply) -> (i64, String) {
 }
 
 /// The multisig's live reads: the pinned class, `threshold`, and `keys`' GUIDs.
-fn multisig_chain(class_hash: &str, threshold: u32, keys: &[String]) -> Chain {
+pub(crate) fn multisig_chain(class_hash: &str, threshold: u32, keys: &[String]) -> Chain {
     let mut guids: Vec<_> = keys
         .iter()
         .map(|key| signer_guid(&felt(key)).unwrap())
@@ -257,7 +262,7 @@ fn a_multisig_without_a_local_signer_refuses_a_login() {
     );
 }
 
-fn invoke(calls: usize) -> Option<String> {
+pub(crate) fn invoke(calls: usize) -> Option<String> {
     let call = json!({
         "contract_address": "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7",
         "entry_point": "transfer",
@@ -283,12 +288,10 @@ fn a_higher_threshold_refuses_more_than_16_calls_before_a_card_is_shown() {
 }
 
 #[test]
-fn an_invoke_and_deployment_data_have_no_multisig_lane_yet() {
+fn deployment_data_and_strk20_have_no_multisig_lane() {
     let (_dir, _core, dapp) = presenting(1);
     connect(&dapp);
     let unavailable = (163, "This multisig can't make this request.".to_string());
-    let reply = ask(&dapp, "wallet_addInvokeTransaction", invoke(1), 5);
-    assert_eq!(refusal(&reply), unavailable);
     let reply = ask(&dapp, "wallet_deploymentData", None, 6);
     assert_eq!(refusal(&reply), unavailable);
     // STRK20 requests are refused too, never served by the vault account behind it.
