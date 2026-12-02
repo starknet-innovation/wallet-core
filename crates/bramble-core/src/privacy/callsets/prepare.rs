@@ -139,7 +139,11 @@ impl Strk20CallSetPreparation {
                 plan: self,
                 wallet: &wallet,
             };
-            let step = self.step(&mut running, &host, &mut reply, now)?;
+            let step = self.step(&mut running, &host, &mut reply, now);
+            if matches!(step, Err(Strk20ProofError::HeldProofExpired)) {
+                self.drop_stale(&wallet)?;
+            }
+            let step = step?;
             if !matches!(
                 step,
                 Strk20ProofStep::Held { .. } | Strk20ProofStep::CallSetProved { .. }
@@ -410,7 +414,9 @@ impl Strk20CallSetPreparation {
                     pool_nonce: felt::canonical(&redacted.nonce),
                     proved: false,
                 };
-                if !store.upsert(wallet.data_dir(), auth, Some(continuation))? {
+                if !store.upsert(wallet.data_dir(), auth, Some(continuation), |row| {
+                    row.is_sound(&record, &self.route, &key)
+                })? {
                     return Err(refused("STRK20 CallSet authorization conflict"));
                 }
                 let review = card(store.get(&id)?, &record, &self.route, &self.authority, &key)?;

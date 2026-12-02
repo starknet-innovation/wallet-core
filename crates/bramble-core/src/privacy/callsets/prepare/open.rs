@@ -8,7 +8,7 @@ use wallet_core::send::multisig_invoke::{signature_felts, MultisigSignature};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::privacy::callsets::proof_record;
 use crate::privacy::callsets::{live_authority, route_for};
-use crate::privacy::multisig_key::{callset_key, require_local};
+use crate::privacy::multisig_key::callset_key;
 
 impl Strk20CallSetPreparation {
     fn open(
@@ -77,6 +77,20 @@ impl Strk20CallSetPreparation {
                 preparation,
             })),
         }))
+    }
+
+    /// The extension's `droppedAsStale`: a resumed request the pool can no longer accept is
+    /// dropped, so the registration is compiled and signed again.
+    pub(super) fn drop_stale(&self, wallet: &WalletCore) -> Result<(), Strk20ProofError> {
+        let resume = self.resume.as_ref().ok_or(Strk20ProofError::Refused)?;
+        let id = format!(
+            "{}:{}",
+            self.record.id,
+            felt::canonical(&resume.held.digest)
+        );
+        Store::load(wallet.data_dir())
+            .and_then(|mut store| store.drop_held(wallet.data_dir(), &id))
+            .map_err(|_| Strk20ProofError::Refused)
     }
 }
 
@@ -148,7 +162,7 @@ impl WalletCore {
             let continuation = row
                 .held
                 .as_ref()
-                .ok_or_else(|| refused("STRK20 CallSet was prepared on another device"))?;
+                .ok_or_else(|| refused("STRK20 CallSet is not held on this device; prepare it again"))?;
             if auth.state != State::Ready
                 || !matches!(
                     auth.request.kind,
@@ -163,6 +177,18 @@ impl WalletCore {
             let authority = live_authority(&self, &read, &record)?;
             let key = callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            // `droppedAsStale`: signed for a signer set or threshold the multisig no longer has.
+            let class = multisig_constants::argent_multisig_class();
+            let (signed_by, guids) = normalize(&auth.config(), class)?;
+            if authority != (signed_by.threshold, guids) {
+                let block = continuation.proving_block;
+                if proof_record::load(self.data_dir(), auth, &route, block)?.is_none() {
+                    store.drop_held(self.data_dir(), &id)?;
+                }
+                return Err(refused(
+                    "multisig signers changed; prepare the CallSet again",
+                ));
+            }
             auth.review(&record, &route, &authority, &key)?;
             let config = auth.config();
             let resume = Resume {
@@ -242,7 +268,6 @@ impl WalletCore {
                 },
                 class,
             )?;
-            require_local(&session.payload, route.network, &snapshot.signer_guids)?;
             callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             Strk20CallSetPreparation::open(self, record, route, config, authority, request, None)

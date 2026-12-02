@@ -215,6 +215,17 @@ impl Authorization {
         Ok(action)
     }
 
+    /// The extension's `isMultisigStrk20Authorization`: sound under its own signer set, whatever
+    /// the chain holds now.
+    pub(super) fn is_sound(&self, record: &Record, route: &Route, key: &SecretFelt) -> bool {
+        normalize(&self.config(), multisig_constants::argent_multisig_class()).is_ok_and(
+            |(config, guids)| {
+                self.review(record, route, &(config.threshold, guids), key)
+                    .is_ok()
+            },
+        )
+    }
+
     fn verify_fragments(&self, hash: &Felt) -> Option<()> {
         let mut previous = Felt::ZERO;
         for fragment in &self.fragments {

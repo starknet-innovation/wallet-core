@@ -12,27 +12,53 @@ struct Pair {
 
 impl Pair {
     fn new() -> Self {
+        Self::with_ledger_recipient(false)
+    }
+
+    /// With `ledger`, the recipient's only co-owner account is a Ledger one: its phrase account
+    /// is not a signer.
+    fn with_ledger_recipient(ledger: bool) -> Self {
         let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
         let wallets = dirs.each_ref().map(new_core);
         let network = NetworkId::Mainnet;
-        let accounts = wallets.each_ref().map(|core| {
+        let accounts = [0, 1].map(|index| {
+            let core = &wallets[index];
             drop(
                 core.create_wallet_on_network(PASSWORD.into(), 12, network)
                     .unwrap(),
             );
-            core.accounts(network).unwrap().remove(0)
+            if ledger && index == 1 {
+                let key = wallet_core::SecretFelt::new(wallet_core::Felt::from(0x1ed6e5_u64));
+                let added = core
+                    .add_ledger_account(
+                        crate::LedgerAccountRequest {
+                            network,
+                            family: crate::AccountFamily::Argent,
+                            scheme: crate::ledger::LedgerScheme::Ready,
+                            account_index: 0,
+                            public_key_x: wallet_core::sign_stark_hash(&key, "0x1")
+                                .unwrap()
+                                .public_key,
+                        },
+                        Vec::new(),
+                    )
+                    .unwrap();
+                return (added.address, added.public_key);
+            }
+            let account = core.accounts(network).unwrap().remove(0);
+            (account.address, account.public_key)
         });
         let guids: Vec<_> = accounts
             .iter()
-            .map(|account| argent_multisig::signer_guid_hex(&account.public_key).unwrap())
+            .map(|(_, public_key)| argent_multisig::signer_guid_hex(public_key).unwrap())
             .collect();
         for (our, their) in [(0, 1), (1, 0)] {
             wallets[our]
                 .save_contact(
                     network,
                     "Co-owner".into(),
-                    accounts[their].address.clone(),
-                    Some(accounts[their].public_key.clone()),
+                    accounts[their].0.clone(),
+                    Some(accounts[their].1.clone()),
                     Some(wallets[their].nostr_public_key().unwrap()),
                 )
                 .unwrap();
@@ -320,5 +346,40 @@ fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
     assert_eq!(
         sender.multisig_strk20_key_status(id.clone()).unwrap(),
         Absent
+    );
+}
+
+#[test]
+fn a_wallet_whose_only_co_owner_is_a_ledger_account_accepts_reads_and_shares_the_key() {
+    let pair = Pair::with_ledger_recipient(true);
+    let [sender, recipient] = &pair.wallets;
+    let id = &pair.record.id;
+    sender
+        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
+        .unwrap();
+    assert_eq!(pair.import(&pair.share(), &pair.guids).received, 1);
+    assert_eq!(
+        recipient.multisig_strk20_key_status(id.clone()).unwrap(),
+        Held
+    );
+
+    let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
+    let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
+    let plan = recipient
+        .clone()
+        .prepare_multisig_privacy_read(id.clone(), pair.read_for(recipient))
+        .unwrap();
+    assert!(plan.viewing_key(&chain, &route.pool_address).is_some());
+    let back = recipient
+        .share_multisig_strk20_key(id.clone(), pair.read_for(recipient), NOW)
+        .unwrap();
+    assert_eq!(back.events.len(), 1);
+
+    recipient.forget_multisig_strk20_key(id.clone()).unwrap();
+    assert_eq!(
+        recipient
+            .create_multisig_strk20_key(id.clone(), pair.read_for(recipient))
+            .unwrap(),
+        Held
     );
 }
