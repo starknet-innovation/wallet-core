@@ -41,6 +41,15 @@ fn registration_waits_for_a_share_and_the_recipient_is_not_held_back() {
         prepare(sender, id, pair.read_for(sender)),
         Err(SHARE_FIRST.into())
     );
+    // A deposit waits too.
+    let strk = wallet_core::portfolio::registry::strk_address(crate::networks::all()).unwrap();
+    let shield = sender.clone().prepare_multisig_strk20_shield(
+        id.clone(),
+        strk.to_string(),
+        "1".into(),
+        pair.read_for(sender),
+    );
+    assert!(matches!(shield, Err(CoreError::InvalidInput { reason }) if reason == SHARE_FIRST));
     // Wraps alone are not a share: nothing reached a co-owner until a relay took one.
     sender
         .share_multisig_strk20_key(id.clone(), pair.read_for(sender), NOW)

@@ -40,16 +40,16 @@ pub(super) fn proof_file(auth: &Authorization) -> Result<String, CoreError> {
     Ok(format!("{PREFIX}{}.json", auth.hash))
 }
 
-pub(super) fn recover(
+pub(super) fn load(
     dir: &Path,
     auth: &Authorization,
     route: &Route,
     block: u64,
-) -> Result<bool, CoreError> {
+) -> Result<Option<CallAndProof>, CoreError> {
     let unreadable = || files::storage("STRK20 CallSet proof record unreadable");
     let file = match std::fs::File::open(dir.join(proof_file(auth)?)) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(unreadable()),
     };
     let mut bytes = Vec::new();
@@ -78,7 +78,7 @@ pub(super) fn recover(
     {
         return Err(unreadable());
     }
-    Ok(true)
+    Ok(Some(stored))
 }
 
 pub(super) fn save(

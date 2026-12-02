@@ -2,7 +2,6 @@
 
 use super::*;
 use wallet_core::accounts::multisig::normalize;
-use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::send::multisig_intent::ConfigSnapshot;
 use wallet_core::send::multisig_invoke::{signature_felts, MultisigSignature};
 
@@ -18,8 +17,8 @@ impl Strk20CallSetPreparation {
         route: Route,
         config: ArgentMultisigConfig,
         authority: (u32, Vec<Felt>),
-        resume: Option<Resume>,
-        recovered: bool,
+        request: Request,
+        resume: Option<(Resume, bool)>,
     ) -> Result<Arc<Self>, CoreError> {
         let account = felt::parse_canonical_non_zero(&record.address)
             .ok_or_else(|| refused("invalid multisig address"))?;
@@ -31,6 +30,14 @@ impl Strk20CallSetPreparation {
             .live
             .claim(&scope)
             .ok_or_else(|| refused("an earlier private transaction is still unresolved"))?;
+        let action = request
+            .action()
+            .ok_or_else(|| refused("invalid STRK20 action"))?;
+        let historical = if request.kind == Strk20CallSetKind::Register {
+            HistoricalState::Registration
+        } else {
+            HistoricalState::Deposits
+        };
         let preparation = proof_preparation(
             account,
             ProofSigner::Multisig {
@@ -38,14 +45,18 @@ impl Strk20CallSetPreparation {
                 class: multisig_constants::argent_multisig_class().clone(),
             },
             &route,
-            vec![ReviewedAction::Register],
-            HistoricalState::Registration,
+            vec![action],
+            historical,
             claim,
         )
         .map_err(|_| refused("STRK20 CallSet preparation unavailable"))?;
-        let preparation = match &resume {
-            Some(resume) => preparation.resumed(resume.held.clone(), MARKER),
-            None => preparation,
+        let (preparation, resume, recovered) = match resume {
+            Some((resume, recovered)) => (
+                preparation.resumed(resume.held.clone(), MARKER),
+                Some(resume),
+                recovered,
+            ),
+            None => (preparation, None, false),
         };
         Ok(Arc::new(Self {
             wallet: Arc::downgrade(wallet),
@@ -53,6 +64,7 @@ impl Strk20CallSetPreparation {
             record,
             route,
             config,
+            request,
             authority,
             resume,
             maturity,
@@ -90,33 +102,50 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
-        let _file = maturity::lock_file();
-        self.with_session(false, |session| {
-            let record = self.multisig_record(&multisig_id)?;
-            let route = route_for(&record)?;
-            let authority = live_authority(&self, &read, &record)?;
-            let class = multisig_constants::argent_multisig_class();
-            let snapshot = ConfigSnapshot::new(class, authority.0, &authority.1);
-            let public = wallet_core::send::multisig_import::held_config(&record, &snapshot, class)
-                .ok_or_else(|| refused("multisig signer configuration unavailable"))?;
-            let (config, _) = normalize(
-                &ArgentMultisigConfig {
-                    threshold: public.threshold,
-                    signer_public_keys: public.signer_public_keys,
-                },
-                class,
-            )?;
-            callset_key(&record, &route, &session.payload)
-                .ok_or_else(|| refused("multisig viewing key unavailable"))?;
-            super::super::require_shared_key(
-                self.data_dir(),
-                &session.payload,
-                &record,
-                route.network,
-                &config.signer_public_keys,
-            )?;
-            Strk20CallSetPreparation::open(&self, record, route, config, authority, None, false)
-        })
+        self.open_multisig_callset(
+            multisig_id,
+            read,
+            Request {
+                kind: Strk20CallSetKind::Register,
+                token: None,
+                recipient: None,
+                amount: None,
+            },
+        )
+    }
+
+    /// Prepares a self-shield into a private balance already activated for this multisig.
+    pub fn prepare_multisig_strk20_shield(
+        self: Arc<Self>,
+        multisig_id: String,
+        token_address: String,
+        amount: String,
+        read: Arc<MultisigAuthorityRead>,
+    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let record = self.multisig_record(&multisig_id)?;
+        let route = route_for(&record)?;
+        let address =
+            felt::parse_non_zero(&token_address).ok_or_else(|| refused("unknown shield token"))?;
+        let canonical = felt::canonical(&address);
+        let token = crate::networks::info(route.network)
+            .tokens
+            .iter()
+            .find(|token| wallet_core::js::felt::same_felt(&token.address, &canonical))
+            .ok_or_else(|| refused("unknown shield token"))?;
+        let raw = wallet_core::send::calls::parse_token_amount(&amount, token.decimals)
+            .ok()
+            .filter(|amount| amount.high == 0)
+            .ok_or_else(|| refused("invalid shield amount"))?;
+        self.open_multisig_callset(
+            multisig_id,
+            read,
+            Request {
+                kind: Strk20CallSetKind::Deposit,
+                token: Some(canonical),
+                recipient: None,
+                amount: Some(raw.low.to_string()),
+            },
+        )
     }
 
     /// Resumes exactly this wallet's held request once its verified fragments reach the threshold.
@@ -133,8 +162,14 @@ impl WalletCore {
             let continuation = row.held.as_ref().ok_or_else(|| {
                 refused("STRK20 CallSet is not held on this device; prepare it again")
             })?;
-            if auth.state != State::Ready || auth.request.kind != Strk20CallSetKind::Register {
-                return Err(refused("STRK20 registration CallSet is not ready"));
+            if auth.state != State::Ready
+                || !matches!(
+                    auth.request.kind,
+                    Strk20CallSetKind::Register | Strk20CallSetKind::Deposit
+                )
+                || auth.request.recipient.is_some()
+            {
+                return Err(refused("STRK20 account CallSet is not ready"));
             }
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
@@ -146,7 +181,7 @@ impl WalletCore {
             let (signed_by, guids) = normalize(&auth.config(), class)?;
             if authority != (signed_by.threshold, guids) {
                 let block = continuation.proving_block;
-                if !proof_record::recover(self.data_dir(), auth, &route, block)? {
+                if proof_record::load(self.data_dir(), auth, &route, block)?.is_none() {
                     store.drop_held(self.data_dir(), &id)?;
                 }
                 return Err(refused(
@@ -187,7 +222,8 @@ impl WalletCore {
                 .map_err(|_| refused("STRK20 CallSet aggregate invalid"))?,
             };
             let recovered =
-                proof_record::recover(self.data_dir(), auth, &route, resume.held.proving_block)?;
+                proof_record::load(self.data_dir(), auth, &route, resume.held.proving_block)?
+                    .is_some();
             if !recovered && continuation.proved {
                 return Err(unreadable());
             }
@@ -197,13 +233,56 @@ impl WalletCore {
                 route,
                 config,
                 authority,
-                Some(resume),
-                recovered,
+                auth.request.clone(),
+                Some((resume, recovered)),
             )?;
             if recovered {
                 store.mark_proved(self.data_dir(), &id)?;
             }
             Ok(plan)
+        })
+    }
+}
+
+impl WalletCore {
+    fn open_multisig_callset(
+        self: &Arc<Self>,
+        multisig_id: String,
+        read: Arc<MultisigAuthorityRead>,
+        request: Request,
+    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let _file = maturity::lock_file();
+        self.with_session(false, |session| {
+            let record = self.multisig_record(&multisig_id)?;
+            let route = route_for(&record)?;
+            let authority = live_authority(self, &read, &record)?;
+            let class = multisig_constants::argent_multisig_class();
+            let snapshot = ConfigSnapshot::new(class, authority.0, &authority.1);
+            let public = wallet_core::send::multisig_import::held_config(&record, &snapshot, class)
+                .ok_or_else(|| refused("multisig signer configuration unavailable"))?;
+            let (config, _) = normalize(
+                &ArgentMultisigConfig {
+                    threshold: public.threshold,
+                    signer_public_keys: public.signer_public_keys,
+                },
+                class,
+            )?;
+            callset_key(&record, &route, &session.payload)
+                .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            // `soleKeyCopy` gates registering and depositing only.
+            if matches!(
+                request.kind,
+                Strk20CallSetKind::Register | Strk20CallSetKind::Deposit
+            ) {
+                super::super::require_shared_key(
+                    self.data_dir(),
+                    &session.payload,
+                    &record,
+                    route.network,
+                    &config.signer_public_keys,
+                )?;
+            }
+            Strk20CallSetPreparation::open(self, record, route, config, authority, request, None)
         })
     }
 }
