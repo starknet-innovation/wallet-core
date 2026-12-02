@@ -46,6 +46,7 @@ pub mod privacy;
 pub mod rpc;
 mod scrub;
 pub mod send;
+pub mod side_file;
 pub mod staking;
 pub mod stark_name;
 pub mod swap;
