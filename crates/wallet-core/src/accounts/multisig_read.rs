@@ -21,8 +21,10 @@ use crate::rpc::{envelope, Request};
 use crate::send::judge::{self, Answer, ChainAnswer};
 use crate::{felt, Error};
 
-const GET_THRESHOLD: &str = "0x1753cadb342b30cb76742fe738135a182b5c30e6e9eed2d3ee796b2accd34fd";
-const GET_SIGNER_GUIDS: &str = "0x3a9ed885a5e9d921d3c00451660d2f71142bd45d166d07b1414837e911096dd";
+pub(crate) const GET_THRESHOLD: &str =
+    "0x1753cadb342b30cb76742fe738135a182b5c30e6e9eed2d3ee796b2accd34fd";
+pub(crate) const GET_SIGNER_GUIDS: &str =
+    "0x3a9ed885a5e9d921d3c00451660d2f71142bd45d166d07b1414837e911096dd";
 const PINNED_READ_ATTEMPTS: u32 = 3;
 const CONTRACT_NOT_FOUND: i64 = 20;
 const BLOCK_NOT_FOUND: i64 = 24;

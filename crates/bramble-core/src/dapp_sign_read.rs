@@ -10,6 +10,7 @@
 //! the key is used; a refused read answers the pages UNKNOWN_ERROR (163). A Ledger account's
 //! hash then goes to its device (`Device`, `dapp_sign_device.rs`).
 
+use starknet_wallet_core::accounts::multisig_read::MultisigAuthorityRead;
 use starknet_wallet_core::ledger::HashSigning;
 use starknet_wallet_core::send::plan::{Kind, Plan};
 use starknet_wallet_core::send::plan_authorize::AuthorizeStep;
@@ -54,6 +55,8 @@ pub(crate) struct PendingSign {
 
 pub(crate) enum SignStage {
     Read(Box<Plan>),
+    /// A presented multisig's authority read (`dapp_multisig_sign.rs`).
+    Multisig(Box<MultisigAuthorityRead>),
     /// The hash on a Ledger, under the session `generation` that computed it, for the account
     /// whose stored key is `public_key`.
     Device {
@@ -128,14 +131,21 @@ impl DappSession {
             return done(Vec::new());
         };
         self.record_seen(&origin, now_ms);
-        let Ok(acting) = self.wallet.plan_account_for(&card.account_id, Use::Sign) else {
-            return done(settled(waiters, |_| refused()));
-        };
+        let multisig = card.multisig;
         let approved = Approved {
             origin,
             card,
             waiters,
             reviewed_account_id,
+        };
+        if multisig {
+            return self.start_multisig_sign(approval_id, approved);
+        }
+        let Ok(acting) = self
+            .wallet
+            .plan_account_for(&approved.card.account_id, Use::Sign)
+        else {
+            return done(settled(approved.waiters, |_| refused()));
         };
         if matches!(acting.account.authorization, Authorization::StarkPair) {
             return self.finish_sign(approval_id, approved, false);
@@ -147,12 +157,24 @@ impl DappSession {
     /// The reply to `approval_id`'s read `id` (`body` empty when the POST failed): the next read,
     /// or the pages' answers. An approval with no read outstanding answers nothing.
     pub fn answer_sign_read(&self, approval_id: String, id: u64, body: String) -> DappSignStep {
-        let Some(PendingSign {
-            approved,
-            stage: SignStage::Read(plan),
-        }) = self.take_sign(&approval_id, false)
-        else {
+        let Some(PendingSign { approved, stage }) = self.take_sign(&approval_id, false) else {
             return done(Vec::new());
+        };
+        let plan = match stage {
+            SignStage::Read(plan) => plan,
+            SignStage::Multisig(mut read) => {
+                let accepted = if body.is_empty() {
+                    read.transport_failed(id);
+                    true
+                } else {
+                    read.accept_response(id, &body).is_ok()
+                };
+                if !accepted {
+                    return done(settled(approved.waiters, |_| refused()));
+                }
+                return self.step_multisig_sign(approval_id, approved, *read);
+            }
+            SignStage::Device { .. } => return done(settled(approved.waiters, |_| refused())),
         };
         let now_ms = self.wallet.now().monotonic_ms;
         let reply = if body.is_empty() {

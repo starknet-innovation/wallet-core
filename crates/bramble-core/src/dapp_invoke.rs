@@ -32,9 +32,13 @@ use starknet_wallet_core::send::u256::U256;
 use crate::allowances::{ranking, trusted_tokens};
 use crate::dapp_cards::DappCard;
 use crate::dapp_chain::refused;
+use crate::dapp_multisig_invoke::PROPOSAL_SAVED;
+use crate::dapp_multisig_sign::CHANGED;
 use crate::dapp_session::{
     error, result, settled, Card, DappReply, DappSession, DappSettled, Shape, Waiter,
 };
+use crate::multisig_rpc::MultisigAuthorityRead;
+use crate::multisig_tx::MultisigProposal;
 use crate::networks::NetworkId;
 use crate::send::plan::{TransferPlan, SEND_POLICY};
 use crate::send::types::RiskFlag;
@@ -45,12 +49,15 @@ use crate::{felt, CoreError};
 /// An invoke card: the account it was reviewed for, the calls as the page sent them, and their
 /// review.
 pub(crate) struct InvokeCard {
-    account_id: String,
-    address: String,
-    network: NetworkId,
-    calls: Vec<Call>,
-    summaries: Vec<String>,
-    flags: Vec<RiskFlag>,
+    pub(crate) account_id: String,
+    pub(crate) address: String,
+    pub(crate) network: NetworkId,
+    pub(crate) calls: Vec<Call>,
+    pub(crate) summaries: Vec<String>,
+    pub(crate) flags: Vec<RiskFlag>,
+    /// A presented multisig's stored threshold when the card was queued (`reviewedThreshold`);
+    /// `None` for a vault account.
+    pub(crate) multisig_threshold: Option<u32>,
 }
 
 impl InvokeCard {
@@ -61,29 +68,63 @@ impl InvokeCard {
             network: self.network,
             call_summaries: self.summaries.clone(),
             flags: self.flags.clone(),
+            multisig_threshold: self.multisig_threshold,
         }
     }
 }
 
-/// An approved invoke card whose plan the host is running, with the requests waiting on it.
+/// What an approved invoke card is running.
+pub(crate) enum Work {
+    /// The plan that submits it (a vault account's batch, or a threshold-1 multisig's).
+    Plan(Arc<TransferPlan>),
+    /// A higher-threshold multisig's card, waiting on its authority read (`propose_invoke`).
+    Read {
+        origin: String,
+        card: Box<InvokeCard>,
+    },
+    /// The proposal that freezes and stores a higher-threshold multisig's batch.
+    Proposal(Arc<MultisigProposal>),
+}
+
+/// An approved invoke card whose work the host is running, with the requests waiting on it.
 pub(crate) struct InFlight {
     pub(crate) waiters: Vec<Waiter>,
-    plan: Arc<TransferPlan>,
+    pub(crate) work: Work,
 }
 
 impl InFlight {
-    /// Closes the plan, for a page that has gone: nothing more is signed for it.
+    /// Closes the work, for a page that has gone: nothing more is signed or stored for it.
     pub(crate) fn close(&self) {
-        self.plan.close();
+        match &self.work {
+            Work::Plan(plan) => plan.close(),
+            Work::Proposal(proposal) => proposal.close(),
+            Work::Read { .. } => {}
+        }
     }
 }
 
 /// What approving an invoke card gives the host: the plan to run, or the pages' answers when the
-/// approval was refused.
+/// approval was refused. A presented multisig above threshold 1 (`dapp_multisig_invoke`) first
+/// asks for its authority read, then (`propose_invoke`) hands over the proposal that stores it.
 #[derive(uniffi::Enum)]
 pub enum DappInvokeStart {
-    Plan { plan: Arc<TransferPlan> },
-    Settled { settled: Vec<DappSettled> },
+    Plan {
+        plan: Arc<TransferPlan>,
+    },
+    Settled {
+        settled: Vec<DappSettled>,
+    },
+    /// Drive `read` to its end (`next_request`, `accept_response`), then call `propose_invoke`.
+    MultisigRead {
+        read: Arc<MultisigAuthorityRead>,
+    },
+    /// Run `proposal` (`advance` from `Start`); nothing it does is signed or broadcast. Once it
+    /// is `Proposed`, `signer_account_id` (the member this wallet holds, if any) may co-sign the
+    /// stored intent as any intent is co-signed.
+    MultisigProposal {
+        proposal: Arc<MultisigProposal>,
+        signer_account_id: Option<String>,
+    },
 }
 
 /// The granted active account's id, or the refusal; a site that holds a grant on another
@@ -112,6 +153,9 @@ impl DappSession {
     ) -> Result<DappReply, CoreError> {
         if self.blocked(origin) || !self.can_admit(origin) {
             return Ok(refused());
+        }
+        if let Some(reply) = self.multisig_invoke(origin, calls, request_id) {
+            return Ok(reply);
         }
         // The shown network answers nothing here: only an unlocked session queues an invoke.
         let granted = self.with_site(origin, NetworkId::Mainnet, false, |site, _| {
@@ -153,6 +197,7 @@ impl DappSession {
                 .map(RiskFlag::from)
                 .collect(),
             summaries: reviewed.into_iter().map(|call| call.summary).collect(),
+            multisig_threshold: None,
         })
     }
 
@@ -214,6 +259,15 @@ impl DappSession {
             };
         };
         self.record_seen(&origin, now_ms);
+        if card.multisig_threshold.is_some() {
+            return self.approve_multisig_invoke(
+                approval_id,
+                origin,
+                card,
+                waiters,
+                fee_balance.as_deref(),
+            );
+        }
         let plan = (!self.blocked(&origin))
             .then(|| self.invoke_plan(&origin, card, fee_balance.as_deref()))
             .flatten();
@@ -226,7 +280,7 @@ impl DappSession {
             approval_id,
             InFlight {
                 waiters,
-                plan: plan.clone(),
+                work: Work::Plan(plan.clone()),
             },
         );
         DappInvokeStart::Plan { plan }
@@ -241,12 +295,20 @@ impl DappSession {
         let Some(flight) = state.in_flight.get(&approval_id) else {
             return Vec::new();
         };
-        let plan = &flight.plan;
-        let reply = match plan.accepted_invoke() {
-            Some(hash) => result(&invoke_result(&hash)),
-            None if !plan.is_closed() => return Vec::new(),
-            None if plan.signatures_made() == 0 => error(WalletRpcError::user_refused_op()),
-            None => refused(),
+        let reply = match &flight.work {
+            Work::Plan(plan) => match plan.accepted_invoke() {
+                Some(hash) => result(&invoke_result(&hash)),
+                None if !plan.is_closed() => return Vec::new(),
+                None if plan.multisig_changed() => error(WalletRpcError::unknown_saying(CHANGED)),
+                None if plan.signatures_made() == 0 => error(WalletRpcError::user_refused_op()),
+                None => refused(),
+            },
+            Work::Read { .. } => return Vec::new(),
+            Work::Proposal(proposal) => match proposal.intent() {
+                Some(_) => error(WalletRpcError::unknown_saying(PROPOSAL_SAVED)),
+                None if !proposal.is_closed() => return Vec::new(),
+                None => refused(),
+            },
         };
         let Some(flight) = state.in_flight.remove(&approval_id) else {
             return Vec::new();

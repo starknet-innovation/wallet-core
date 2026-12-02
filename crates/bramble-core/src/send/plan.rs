@@ -60,9 +60,12 @@ pub(crate) const SEND_POLICY: wallet_core::send::plan::Policy = wallet_core::sen
 #[derive(uniffi::Object)]
 pub struct TransferPlan {
     pub(crate) core: Weak<WalletCore>,
-    /// The vault record's id, `<networkId>:<address>` (the extension's account id). It scopes
-    /// activity and is what every signature for this plan is requested by.
+    /// The account's id, `<networkId>:<address>` (the extension's account id). It scopes
+    /// activity and a site's grant: the vault record, or a presented multisig (`for_multisig`).
     pub(crate) account_id: String,
+    /// The vault record every signature for this plan is requested by: `account_id` itself, or
+    /// the member that signs a threshold-1 multisig's invoke.
+    pub(crate) signer_id: String,
     pub(crate) network: NetworkId,
     /// The session generation (`lock_epoch`) the plan was prepared in.
     pub(crate) generation: u64,
@@ -107,6 +110,7 @@ impl TransferPlan {
             .map(|_| MaturityAccess::new(core));
         Arc::new(Self {
             core: Arc::downgrade(core),
+            signer_id: acting.account_id.clone(),
             account_id: acting.account_id,
             network: acting.network,
             generation: acting.generation,
@@ -116,6 +120,27 @@ impl TransferPlan {
             maturity,
             dapp_origin: None,
         })
+    }
+
+    /// A threshold-1 multisig's dapp invoke (`dapp_multisig_invoke`): signed by `member`, its
+    /// device included, and recorded and granted under `multisig_id` for `origin`.
+    pub(crate) fn for_multisig(
+        core: &Arc<WalletCore>,
+        member: PlanAccount,
+        plan: Plan,
+        multisig_id: String,
+        origin: &str,
+        ranking: Ranking,
+    ) -> Arc<Self> {
+        let mut built = Self::with_plan(core, member, plan, ranking);
+        // Just built: nothing else holds it yet.
+        if let Some(inner) = Arc::get_mut(&mut built) {
+            inner.account_id = multisig_id;
+            inner.dapp_origin = Some(origin.into());
+        } else {
+            built.close();
+        }
+        built
     }
 
     pub(super) fn lock_plan(&self) -> MutexGuard<'_, Plan> {
@@ -160,6 +185,12 @@ impl TransferPlan {
     /// The invoke's hash once the node accepted it (`Plan::accepted_invoke`).
     pub(crate) fn accepted_invoke(&self) -> Option<Felt> {
         self.lock_plan().accepted_invoke()
+    }
+
+    /// Whether a multisig's plan ended on the chain's refusal of one signature
+    /// (`Plan::multisig_changed`).
+    pub(crate) fn multisig_changed(&self) -> bool {
+        self.lock_plan().multisig_changed()
     }
 
     /// Whether the plan ended with nothing to follow (`Plan::is_closed`).

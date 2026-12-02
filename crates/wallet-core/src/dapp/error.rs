@@ -61,6 +61,15 @@ impl WalletRpcError {
             ..self
         }
     }
+
+    /// UNKNOWN_ERROR's code with the wallet's own sentence as its message: the refusals the
+    /// extension hands a site verbatim (`siteError`, a multisig's "This multisig ..." lines).
+    pub fn unknown_saying(message: &'static str) -> Self {
+        Self {
+            message,
+            ..Self::unknown_error()
+        }
+    }
 }
 
 #[cfg(test)]

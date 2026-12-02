@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 pub use wallet_core::accounts::multisig_change::ConfigChange;
 use wallet_core::send::fees::{fee_amount, FeeAmount};
 use wallet_core::send::multisig_intent::SigningIntent;
-pub use wallet_core::send::multisig_intent::{IntentState, StaleReason};
+pub use wallet_core::send::multisig_intent::{IntentState, StaleOutcome, StaleReason};
 pub use wallet_core::send::multisig_invoke::MultisigCall;
 use wallet_core::send::multisig_invoke_plan::{MultisigFailure, MultisigStep};
 
@@ -71,6 +71,17 @@ pub enum StaleReason {
     Proof,
 }
 
+/// What the chain said about a stale version's own signed hash (`ArgentMultisigStaleOutcome`),
+/// for the card's settled-stale action (`settledStaleAction`): `Rejected` or `Reverted` offers
+/// "Propose again" (or "Continue new proposal" when a replacement exists), never "Try unchanged
+/// fee again". `RejectedNonceUnused` is a rejection whose nonce the account has not used yet.
+#[uniffi::remote(Enum)]
+pub enum StaleOutcome {
+    Rejected,
+    RejectedNonceUnused,
+    Reverted,
+}
+
 /// One signer-management operation (`ArgentMultisigConfigChange`). Keys are public keys.
 #[uniffi::remote(Enum)]
 pub enum ConfigChange {
@@ -124,6 +135,8 @@ pub struct MultisigIntent {
     pub state: IntentState,
     /// Why it went stale, once it is.
     pub stale_reason: Option<StaleReason>,
+    /// What the chain said about this stale version's own hash, once recovery read it.
+    pub stale_outcome: Option<StaleOutcome>,
     /// This wallet's own review of the calls, never a co-signer's text.
     pub summary: String,
     pub transaction_hash: String,
@@ -173,6 +186,7 @@ pub(crate) fn intent_view(intent: &SigningIntent, record: Option<&Record>) -> Mu
         multisig_id: intent.account_id.clone(),
         state: intent.state,
         stale_reason: intent.stale_reason,
+        stale_outcome: intent.stale_outcome,
         summary: intent.summary.clone(),
         transaction_hash: prepared.transaction_hash.clone(),
         sender: prepared.sender_address.clone(),

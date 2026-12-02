@@ -174,7 +174,8 @@ impl DappSession {
         request: Strk20Request,
         request_id: u64,
     ) -> DappReply {
-        if !self.can_admit(origin) {
+        // A presented multisig has no STRK20 lane, and its vault account is not served instead.
+        if !self.can_admit(origin) || self.presents_multisig() {
             return refused();
         }
         let card = self.with_site(origin, NetworkId::Mainnet, false, |site, _| {

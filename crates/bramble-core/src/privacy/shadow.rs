@@ -14,7 +14,7 @@ use super::proof_host::{public_rpc, RPC_TIMEOUT_MS};
 use super::proof_open::account_scope;
 use super::proof_steps::{Strk20ProofPurpose, Strk20ProofStep};
 use super::types::PrivacyReply;
-use crate::dapp_strk20::origin_still_granted;
+use crate::dapp_multisig::still_granted;
 use crate::send::wallet_ext::PlanAccount;
 use crate::strk20::{shadow_dapp_name, MAINNET_ANONYMIZER};
 use crate::vault_rules::{MAX_SHADOW_NONCES, MAX_SHADOW_SCOPES};
@@ -101,7 +101,7 @@ pub(super) fn record_scope(
     };
     core.with_session(false, |session| {
         if core.lock_epoch.load(Ordering::SeqCst) != acting.generation
-            || !origin_still_granted(&session.payload, &acting.account_id, Some(origin))
+            || !still_granted(core.data_dir(), session, &acting.account_id, Some(origin))
             || session.payload.record(&acting.account_id).is_none()
         {
             return Err(CoreError::Locked);

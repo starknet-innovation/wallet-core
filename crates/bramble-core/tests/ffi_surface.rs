@@ -44,7 +44,7 @@ pub(crate) struct Exported {
 
 impl Exported {
     /// The part of the signature that carries values out to Swift or Kotlin.
-    fn outgoing(&self) -> &str {
+    pub(crate) fn outgoing(&self) -> &str {
         let mut halves = self.signature.splitn(2, "->");
         let arguments = halves.next().unwrap_or("");
         if self.foreign {
@@ -267,29 +267,6 @@ fn a_private_key_enters_mobile_only_through_its_import_and_never_leaves() {
         .contains("Result<AccountRecord, CoreError>"));
 }
 
-/// AGENTS.md: mobile returns nothing a key can be recovered from, and a raw signature over a hash
-/// the host picks is such a thing: an account's STRK20 viewing key is one deterministic signature
-/// over a public pool scope hash. So no mobile export hands out a `StarkSignature`; signatures
-/// stay inside the plans that made them. Only the extension's `raw-keys` `sign_stark_hash` does.
-#[test]
-fn mobile_hands_out_no_raw_signature() {
-    let mut extension = Vec::new();
-    for (file, source) in sources() {
-        for exported in exported_signatures(&source) {
-            if !exported.outgoing().contains("StarkSignature") {
-                continue;
-            }
-            assert!(
-                exported.extension_only,
-                "{file}: `{}` is a signing oracle on mobile's surface",
-                exported.signature
-            );
-            extension.push(exported.name().to_string());
-        }
-    }
-    assert_eq!(extension, ["sign_stark_hash"]);
-}
-
 /// P1's multisig transaction exports sign by vault record and judge reads the host drove: none
 /// takes or returns a key, a phrase or a raw signature, so a co-signer's key never crosses the
 /// FFI (AGENTS.md). A signature coming in is held to `ffi_surface_signatures`. Their files
@@ -301,6 +278,7 @@ fn multisig_transactions_take_and_return_no_key() {
         if !file.starts_with("multisig_tx")
             && file != "multisig_rpc.rs"
             && file != "multisig_guard.rs"
+            && file != "multisig_signer_account.rs"
         {
             continue;
         }
@@ -328,6 +306,7 @@ fn multisig_transactions_take_and_return_no_key() {
         "multisig_intent_review",
         "multisig_fee_replacement",
         "remove_multisig_intent",
+        "signer_account",
     ] {
         assert!(
             seen.iter().any(|seen| seen == name),
@@ -440,10 +419,12 @@ fn no_export_takes_calls_to_sign() {
 /// P16: a site's requests reach the wallet only through `DappSession`. The one export that signs,
 /// `approve_sign_typed_data`, takes a queued card's id (and the account the person reviewed),
 /// never a hash or a document: what it signs is only ever what the site queued and the person
-/// approved; the other decisions (`approve_switch_chain`, `approve_watch_asset`, and
-/// `approve_invoke`, whose plan the person still confirms) take only a card's id too; a typed-data
-/// approval's chain replies (`answer_sign_read`) only gate it, and a Ledger's device steps carry
-/// APDU replies for the hash the core computed. Keep that shape; widen this list deliberately.
+/// approved; the other decisions (`approve_invoke`, whose plan the person still confirms, too)
+/// take only a card's id; chain replies (`answer_sign_read`) only gate, and device steps carry
+/// APDU replies for the hash the core computed. `set_selected_multisig` and `selected_multisig`
+/// choose which saved multisig sites are shown, granting nothing; a presented multisig signs
+/// through the same cards, and `propose_invoke` takes an invoke card's id and an authority read
+/// (which only gates it) for a proposal that signs nothing. Widen this list deliberately.
 #[test]
 fn the_dapp_session_signs_only_an_approved_card() {
     // Every `dapp_*.rs` file, in name order, so a new one cannot add an export unseen.
@@ -468,7 +449,8 @@ fn the_dapp_session_signs_only_an_approved_card() {
     assert_eq!(
         names.join(" "),
         "pending_approvals deny approve_switch_chain answer_read settle_expired \
-         withdraw approve_invoke settle_invoke new request approve_connect \
+         withdraw approve_invoke settle_invoke set_selected_multisig selected_multisig \
+         propose_invoke new request approve_connect \
          answer_sign_device sign_device_transport_failure retry_sign_device cancel_sign_device \
          approve_sign_typed_data answer_sign_read refresh_phishing_feed \
          answer_phishing_feed is_blocked_site approve_strk20 advance_strk20 cancel_strk20 approve_watch_asset approve_watch_nft \

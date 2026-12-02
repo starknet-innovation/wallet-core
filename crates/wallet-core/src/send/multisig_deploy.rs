@@ -74,6 +74,7 @@ pub fn deployment_plan(
         authorization: Authorization::ArgentMultisig {
             class_hash: class.hash(),
             query_signer: members[0],
+            signer_guids: Vec::new(),
         },
         deployment: Some(deployment),
     };

@@ -66,12 +66,18 @@ pub enum DappCard {
     /// Submit a call batch from `account_id` on `network` (echoed by the card's id alone): each
     /// call's summary and the review's flags. Approving starts a plan whose own review shows the
     /// fee and takes the person's confirm.
+    ///
+    /// `multisig_threshold` is set for a presented Argent multisig (`account_id` is its id): 1
+    /// submits through the same plan, signed by this wallet's member; above 1 approving saves the
+    /// calls as a proposal the other signers finish, and nothing is sent (the extension's
+    /// `multisigThreshold`).
     Invoke {
         account_id: String,
         address: String,
         network: NetworkId,
         call_summaries: Vec<String>,
         flags: Vec<RiskFlag>,
+        multisig_threshold: Option<u32>,
     },
     Strk20Register {
         account_id: String,

@@ -17,6 +17,7 @@ use starknet_wallet_core::js::json::JsValue;
 use starknet_wallet_core::send::sign::Deployment;
 
 use crate::dapp::DAPP_QUEUE_LIMITS;
+use crate::dapp_multisig::REQUEST_UNAVAILABLE;
 use crate::dapp_session::{
     error, result, settled, Card, DappReply, DappSession, DappSettled, Shape, VERSIONS,
 };
@@ -105,8 +106,14 @@ impl DappSession {
                 Ok(account) => account,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let Some(record) = session.and_then(|session| session.payload.record(&account.id))
-            else {
+            let Some(session) = session else {
+                return Ok(Err(WalletRpcError::unknown_error()));
+            };
+            // `presentedVaultAccount`: a presented multisig has no deployment-data lane.
+            if crate::dapp_multisig::presented(self.wallet.data_dir(), session).is_some() {
+                return Ok(Err(WalletRpcError::unknown_saying(REQUEST_UNAVAILABLE)));
+            }
+            let Some(record) = session.payload.record(&account.id) else {
                 return Ok(Err(WalletRpcError::unknown_error()));
             };
             let deployment = felt::parse_non_zero(&record.public_key)

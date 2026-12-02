@@ -44,7 +44,12 @@ impl WalletCore {
     ) -> Result<SecretFelt, CoreError> {
         self.with_session(false, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation
-                || !crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin)
+                || !crate::dapp_multisig::still_granted(
+                    self.data_dir(),
+                    session,
+                    account_id,
+                    origin,
+                )
             {
                 return Err(CoreError::Locked);
             }

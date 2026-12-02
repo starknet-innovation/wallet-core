@@ -140,11 +140,24 @@ fn a_merge_refuses_another_intent() {
     other_hash.prepared.nonce = "0x6".into();
     let mut other_id = ready.clone();
     other_id.id = format!("{}0", ready.id);
-    let mut other_snapshot = ready.clone();
-    other_snapshot.config_snapshot.threshold = 3;
-    for incoming in [other_hash, other_id, other_snapshot] {
+    for incoming in [other_hash, other_id] {
         assert_eq!(local(&ready).merge_imported(&incoming), None);
     }
+}
+
+#[test]
+fn a_merge_keeps_the_stored_snapshot() {
+    // `mergeImportedArgentMultisigIntent` never compares snapshots: the stored one stays, and
+    // with it the stored threshold the incoming signatures are counted against.
+    let ready = ready();
+    let mut stored = local(&ready);
+    stored.config_snapshot.threshold = 3;
+    let merged = stored.merge_imported(&ready).unwrap();
+    assert_eq!(merged.config_snapshot, stored.config_snapshot);
+    assert_eq!(merged.signatures, ready.signatures);
+    assert_eq!(merged.state, IntentState::Collecting, "2 of the stored 3");
+    assert!(merged.is_valid(&class(), summary_length()));
+    assert!(stored.can_replace(&merged, &class(), summary_length()));
 }
 
 #[test]

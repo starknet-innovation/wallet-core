@@ -372,19 +372,20 @@ Needed now:
   read does, so nothing in the core binds it to an address); and showing the fee before
   co-signing (the extension's import also returns `feeReview`; the core returns only the
   intent, whose `PreparedInvoke::fee()` the wallet shows). The mobile export must route every
-  import through `import_intent`. The import departs from the extension in four ways: the
+  import through `import_intent`. The import departs from the extension in three ways: the
   record must be the frozen transaction's account by address and network as well as by id
   (`UnknownAccount`; the extension's lookup cannot miss); an authority read of another address,
   network or class is `ReadForAnotherAccount` (no counterpart: the extension builds its read
-  from the record); a read that ends other than `Available` is `AuthorityUnavailable`, the
-  extension's fixed fallback sentence, where the extension shows whatever its read threw; and a
-  stored intent with another snapshot is `Conflict` straight from the stricter merge, the
-  answer the extension's store gives after its looser one. Two refusals deliberately differ: a
+  from the record); and a read that ends other than `Available` is `AuthorityUnavailable`, the
+  extension's fixed fallback sentence, where the extension shows whatever its read threw. A
+  stored intent with another snapshot merges as the extension's does: the stored snapshot,
+  summary and signatures stay, and every merged signature is checked against that snapshot
+  (`Invalid` for a signer outside it), in an import and in a coordination sync alike. Two refusals deliberately differ: a
   non-member deployer is
   refused before any read, and a write answered with another hash is `HashMismatch`. The merge
   and submit deliberately differ too, closing gaps the extension has: `merge_imported` refuses
-  another intent and stops at the threshold (the extension merged past it into an invalid
-  intent; Bramble #1003, closed 2026-11-22, so G7a checks whether the two now agree), and `SubmitPlan` takes the `SigningIntent` and verifies it rather than trusting loose
+  another intent (by id, account or prepared transaction) and stops at the threshold (as the
+  extension now does, since Bramble #1003), and `SubmitPlan` takes the `SigningIntent` and verifies it rather than trusting loose
   signatures. So does the deployment review, which refuses an address running another class
   (`AccountClassUnrecognised`) where the extension reports it as already deployed; and
   `ProposePlan` applies `require_safe_calls` itself rather than relying on the host's review.
@@ -1291,28 +1292,66 @@ Features, smallest and least dependent first:
        authority, nonce, fee bounds and proof window before broadcasting and journal the write
        first. Observe co-owner pool writes from signed intents so a later proof waits for their
        state to mature even when this wallet did not broadcast them.
-    4. **Relay private send and unshield.** Freeze the quoted fee withdrawal with the action
-       before `CallSet` collection, then bind the proved withdrawals to the review. Cover the
-       relay shapes in Bramble's pinned handlers. `apply_action` uses the proved call and fee
-       withdrawal. A route that supplies typed data needs a distinct, locally decoded and
-       reviewed relay authorization threshold, with invite and fragment exchange over Nostr.
-       Keep proof bytes local on both routes. Recheck authority, quote and proof expiry at
-       send time. Reuse the call commitment and `WriteOnce` slot maturity journal, and keep
-       ambiguous writes guarded through restart. Refresh only when the previous attempt is
-       known to be unsent or resolved and can safely be repeated.
-    5. **Ship the mobile journeys.** Export key status, decoded reviews, signer progress,
-       share, sign, resume, fee review, submit and refresh or recovery through `bramble-core`.
-       Drive the same Rust steps from both apps and cover a 2-of-2 flow between the extension
-       and each app, including reopening while waiting for co-signers. Keep multisig private
-       actions gated until their journeys and a maintainer-authorized smoke for the enabled
-       submission routes pass with explicit amount and fee caps.
+    Steps 1–3 merged (#243–#246) for registration and shield. What follows is left. The
+    oracle is the extension's `multisig-strk20-{prove,send,relay,held,import,cards}.ts` and
+    `packages/features/privacy/src/multisig/`.
 
-    Generate Bramble fixtures for the key and authorization wraps, held rows, proof-bearing
-    intent and relay packages, and the exact RPC and relay bodies. Reuse S7 for engine parity.
-    Exercise reordered and duplicate wraps, key conflicts, altered calls and fees, wrong
-    scope, signer rotation, threshold or nonce changes, missing local proof, expired proofs
-    and quotes, lock during sync, and a lost submit reply followed by restart. Check vault
-    round-trip and FFI surfaces for secret handling, and run `bash tools/check.sh all`.
+    4. **Relay private send and unshield.** Three PRs. The typed-data route fails closed for
+       now (decided 2026-12-02), as single-signer mobile already does: `proof_relay`'s quote
+       judge accepts only `type: "apply_action"`.
+       - *4a, freeze the fee before collection.* `prepare_multisig_strk20_send` and
+         `_unshield` follow `proveRelay`: quote through `send::proof_relay`, compile
+         `actions + feeAction`, and when co-owners are needed hold the `CallSet` with the
+         frozen plan. The held row gains the extension's optional `plan`
+         (`multisigStrk20HeldPlan`); resume uses it and never quotes again, and a row whose plan
+         is no longer live is dropped so the action is quoted afresh (`isRelayPlanLive`). The
+         proved withdrawals, the fee withdrawal included, bind to the review through the
+         existing `pool_actions` and `spend_review` binding, not a second checker.
+       - *4b, relay request, submit, refresh, recovery.* A `MultisigStrk20RelayRequest` row
+         (call, `feeAction`, signer set and threshold, proof; `collecting`, `ready` or
+         `submitted`), counted in the eight-proof cap. Without typed data it is frozen
+         straight to `ready` after proving. Submit refuses anything but `ready`, rechecks
+         pinned authority, proof window and quote expiry, takes the slots from the call
+         (`relayClaimSlots`), journals the write through the existing claim and `WriteOnce`
+         journal, then executes through `private_invoke_transport`; once the relay accepts, the
+         row is `submitted` even if the session has lapsed. Refresh re-proves only from
+         `collecting`, `ready` or `stale`, marking the intent stale before its proof is
+         dropped. A lost reply leaves the claim guarded through restart; "Unlock anyway" is the
+         existing path. Proof bytes never leave the device.
+       - *4c, the typed-data relay authorization (deferred).* Teach the quote judge the
+         `invoke` + `typed_data` reply (which also unblocks single-signer), then port
+         `typed-review.ts`, `relay-invite.ts` and the relay fragment merge in `records.ts`,
+         hashing through `dapp::typed_data`. Import `kind: "relay"` packages (detected and left
+         waiting today, `callsets/wire.rs`) in `NostrSyncPlan`; merge only distinct valid
+         fragments over the same `messageHash`; bind to the live signer set again before every
+         signature; at submit, sign the paymaster's typed data only when its hash, recomputed
+         under the hold, equals the stored one. Done once, for single-signer and multisig.
+    5. **Ship the mobile journeys.** Key status, share, sign and resume are exported. This
+       repository still owes: `prepare_multisig_strk20_send` and `_unshield` as a step plan with
+       a fee review card (like `Strk20AccountProposal`); relay cards with signer progress and
+       the `sign`, `share` or `send` offer in `multisig_strk20_callsets`;
+       `submit_multisig_strk20_relay` as a step plan over the host's HTTP;
+       `refresh_multisig_strk20` and relay recovery; and `ffi_surface` rows keeping proof bytes
+       and the viewing scalar off the surface. 4c adds `sign_` and `share_multisig_strk20_relay`.
+       The apps must also wire `confirm_multisig_strk20_key_shared`. Drive the same Rust steps
+       from both apps and cover a 2-of-2 flow between the extension and each app, including
+       reopening while waiting for co-signers. `CAPABILITIES` stays false for multisig private
+       actions until their journeys and a maintainer-authorized mainnet smoke (a 2-of-2 the
+       maintainer deploys, explicit amount and fee caps, each transaction confirmed) pass.
+
+    Fixtures: a Bramble generator (`scripts/mobile-strk20-multisig.ts`), run alongside 4a,
+    writes the key and authorization wraps, held rows with and without `plan`, proof-bearing
+    intents (beyond what #246 already reads), relay requests, and the exact RPC, quote and
+    execute bodies; they are copied here unchanged with their README rows. Reuse S7 for engine
+    parity. Exercise reordered and duplicate wraps, key conflicts, altered calls and fees,
+    wrong scope, signer rotation, threshold or nonce changes, missing local proof, expired
+    proofs and quotes and fee plans, lock during sync, a typed-data quote (refused), and a lost
+    submit reply followed by restart. Check vault round-trip and FFI surfaces for secret
+    handling, and run `bash tools/check.sh all`.
+
+    Order: generator with 4a, then 4b, then step 5's send and unshield exports, then the
+    fixture copy and adversarial tests, then the smoke; 4c when the typed-data route is taken
+    up.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).
@@ -1598,6 +1637,17 @@ Features, smallest and least dependent first:
       the person approved, and the host contract is written down in `docs/dapp-host.md`.
       What remains is outside the core's P16: the STRK20 methods (P15), and Bramble's items
       below.
+    - A presented Argent multisig (branch `parity/multisig-dapp-lane`): the selection
+      (`set_selected_multisig`) and its site grants live in one side file sealed under the
+      vault's data key (`dapp_multisig.rs`, over `wallet-core`'s `side_file`), never the vault.
+      A site connects to it, and its typed data signs at threshold 1 with a held signer
+      (a Ledger member on its device), after the authority read (`dapp_multisig_sign.rs`).
+      Its invoke (`dapp_multisig_invoke.rs`) submits at threshold 1 through the send plan as
+      the multisig (`Authorization::ArgentMultisig` now signs an invoke, once the plan reads a
+      threshold of 1 and the member among the signers at one block), and above 1 freezes the
+      calls as a stored intent through the wallet's own proposal path, broadcasting nothing.
+      A higher threshold's typed data, a missing signer, an invoke over the intent budget,
+      deployment data and STRK20 are refused before any card with the extension's sentences.
     - *Done* (#140): the connect-only slice is exported first, so Bramble can build and test
       the WebView bridge against real dapps while review and signing follow. Connect's card is
       a site and an account, so the slice does not wait on M19–M21.
@@ -1720,9 +1770,18 @@ Not parity:
   (the wallet is saved before the backup check, where the extension checks first) is a
   difference #990 lists and nobody has decided; it is Bramble's to settle, and needs nothing
   here.
-- Two of #990's smaller differences are decided with P1's export: whether a Braavos key can be a
-  multisig co-signer on mobile, and the class check before a multisig is created
-  (`accounts::multisig_declared` already reads it).
+- Two of #990's smaller differences are decided, both as the extension does. A Braavos (or
+  Ledger) account's key is a multisig signer and deployer like any other (`local_public_keys`
+  in `ffi_nostr_multisig.rs`; only the funding list leaves Braavos out, a screen's choice), and
+  the class check before a multisig is created: `accounts::multisig_declared` re-hashes the
+  declared CASM (Blake2s, through `starknet-rust-core`, which Krusty already brings) against the
+  pinned compiled class hash. Bramble's catalog may carry that pin as `compiledClassHash` (read
+  first; `class_declared.rs`'s literal is the fallback until the generator emits it), and
+  `tests/class_declared.rs` holds the pin to the published CASM.
+- Adding a co-signer by account address (`getMultisigSignerAccount`) is
+  `accounts::signer_account`, exported as `MultisigSignerAccountRead`: the class at a pinned
+  block, then OpenZeppelin's `get_public_key` or the Argent Stark owner; anything else is refused
+  with the extension's sentences.
 
 ## Generic and Bramble
 
@@ -2192,7 +2251,9 @@ Each phase names the crate a module lands in; the table above decides anything n
       of it); the name-length limit is an argument to `is_record`; the reads are plain `&mut self`
       values; replies go through `send::judge::answer` and `judge::chain`, while the block pin,
       the class check (a zero class is unsupported, not undeployed) and code-only not-found
-      matching keep mobile's judging, since `send::judge`'s would change those verdicts; the
+      matching keep mobile's judging (the class-declared read has since matched the
+      extension's: code 28 or "class hash not found", then the CASM re-hash), since
+      `send::judge`'s would change those verdicts; the
       records keep serde (they are the extension's stored JSON shape); the observed-authority
       fallback and the registry file stay in mobile; `lenient_hex_felt` moved from mobile's
       `contact_card.rs` into `js::felt`. **2.5b, the coordination** (done, #48), the rest of this
