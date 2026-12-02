@@ -21,9 +21,12 @@ fn invalid() -> Error {
     Error::storage("side file is invalid")
 }
 
-/// Whether `scope` may name a side file: non-empty and none of the container's own scopes.
+/// Whether `scope` may name a side file: non-empty, free of NUL (the additional data joins its
+/// parts with NUL, so one could stand for another scope's), and none of the container's own.
 fn is_side_scope(scope: &str) -> bool {
-    !scope.is_empty() && ![V1_SCOPE, DEK_SCOPE, PAYLOAD_SCOPE, BIOMETRIC_SCOPE].contains(&scope)
+    !scope.is_empty()
+        && !scope.contains('\0')
+        && ![V1_SCOPE, DEK_SCOPE, PAYLOAD_SCOPE, BIOMETRIC_SCOPE].contains(&scope)
 }
 
 /// Seals `plaintext` under `dek` for the vault of `lineage`, as a side file of `scope`. Fails
@@ -101,7 +104,14 @@ mod tests {
     #[test]
     fn refuses_the_containers_own_scopes() {
         let dek = [7u8; 32];
-        for scope in ["", V1_SCOPE, DEK_SCOPE, PAYLOAD_SCOPE, BIOMETRIC_SCOPE] {
+        for scope in [
+            "",
+            "test\0side",
+            V1_SCOPE,
+            DEK_SCOPE,
+            PAYLOAD_SCOPE,
+            BIOMETRIC_SCOPE,
+        ] {
             assert!(seal(&dek, LINEAGE, scope, b"x").is_err(), "{scope}");
         }
         // The vault's own payload never opens as a side file of its scope.
