@@ -66,7 +66,8 @@ impl Plan {
     pub(crate) fn invoke_estimate_body(&self, id: u64, deployed: bool) -> String {
         let nonce = self.work.nonce;
         let query = self.account.query_signature();
-        let skip = !self.account.is_argent();
+        // Ready and a multisig validate their query signature (`argentQueryAccount`).
+        let skip = !self.account.is_argent() && !self.account.is_multisig();
         if deployed {
             return rpc_bodies::estimate(id, self.invoke_tx(&nonce, &query).as_ref(), None, skip);
         }

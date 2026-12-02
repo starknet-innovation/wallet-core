@@ -305,6 +305,25 @@ impl WalletCore {
         tokens: Arc<TokenPreferences>,
         confirm_resend: bool,
     ) -> Result<Arc<MultisigProposal>, CoreError> {
+        let calls = |record: &Record, trusted: &[TokenConfig]| match &request {
+            MultisigProposalRequest::Repropose { intent_id } => self.stale_calls(intent_id, record),
+            request => Ok(vec![proposal_call(record, trusted, request)?]),
+        };
+        self.proposal_for(&read, calls, &tokens, confirm_resend)
+    }
+}
+
+impl WalletCore {
+    /// `propose_multisig_transaction` for the calls `calls` builds from the multisig `read`
+    /// names and the person's trusted tokens on its network: a wallet request's one call, a stale
+    /// intent's, or a site's reviewed batch (`dapp_multisig_invoke`). Every check is the same.
+    pub(crate) fn proposal_for(
+        self: &Arc<Self>,
+        read: &MultisigAuthorityRead,
+        calls: impl FnOnce(&Record, &[TokenConfig]) -> Result<Vec<MultisigCall>, CoreError>,
+        tokens: &TokenPreferences,
+        confirm_resend: bool,
+    ) -> Result<Arc<MultisigProposal>, CoreError> {
         let unavailable = || refused(ImportError::AuthorityUnavailable.message());
         let network = read.network();
         let record = self.multisig_record(&multisig_store::record_id(network, &read.address())?)?;
@@ -318,13 +337,8 @@ impl WalletCore {
         }
         let current = held_config(&record, &snapshot, class())
             .ok_or_else(|| refused("Argent multisig signer configuration changed on-chain"))?;
-        let trusted = trusted_tokens(&tokens, network);
-        let calls = match &request {
-            MultisigProposalRequest::Repropose { intent_id } => {
-                self.stale_calls(intent_id, &record)?
-            }
-            request => vec![proposal_call(&record, &trusted, request)?],
-        };
+        let trusted = trusted_tokens(tokens, network);
+        let calls = calls(&record, &trusted)?;
         let calls = normalize_calls(&calls).map_err(|error| refused(&error.to_string()))?;
         let infos = token_infos(&trusted);
         let known = Known {
@@ -363,7 +377,7 @@ impl WalletCore {
             }),
         };
         Ok(MultisigProposal::new(
-            &self,
+            self,
             generation,
             plan,
             record,
@@ -372,7 +386,10 @@ impl WalletCore {
             confirm_resend,
         ))
     }
+}
 
+#[uniffi::export]
+impl WalletCore {
     /// Co-signs a collecting intent with the vault record `signer_account_id` (`signIntent`):
     /// the record must be on the multisig's network, its key a member of the snapshot that has
     /// not signed yet, and `state` (`multisig_intent_read` of this intent, driven to its end) must

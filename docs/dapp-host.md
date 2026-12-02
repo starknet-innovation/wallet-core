@@ -30,6 +30,55 @@ around them.
 - `now_ms` is the host's wall clock: site first-seen records and card warnings. Expiry and the
   idle lock run on the core's own monotonic clock.
 
+## A presented multisig
+
+`set_selected_multisig(Some(id))` on `WalletCore` presents a saved Argent multisig to sites in
+place of the active account, while the active account is on its network; `None` presents the
+active account again, and `selected_multisig()` reads it (both need an unlocked wallet). Show the
+presented account wherever the active one is shown beside a card, and echo its id as
+`reviewed_account_id`. A site sees it only after approving a connect card for it; its grant is
+the multisig's own, so the vault account behind it is never served in its place.
+`remove_multisig` drops its grants and the selection.
+
+The selection and the multisig's grants live in one file sealed under the vault's key. If that
+file exists but cannot be opened, sites see no account at all until the person clears the
+selection (`set_selected_multisig(None)`) or removes the multisig. Either of those replaces the
+file; the vault account behind the multisig is never shown in the meantime. Like the vault (and
+the extension's ledger), the file has no anti-rollback: someone who can write the app's storage
+can restore an older sealed copy for the same vault and bring back grants removed since. This is
+an accepted property.
+
+While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
+signer this wallet holds; approving it starts the multisig's authority read in the usual
+`DappSignStep::Read` loop, then the core returns the aggregate signature. A Ledger member signs
+it on its device through the usual `DappSignStep::Device` steps. A higher threshold, a missing
+signer, `wallet_deploymentData` and the STRK20 methods are refused at once: code 163 with the
+extension's sentence as `message` (for example "This multisig needs more than one signer.").
+Show that message to the person.
+
+`wallet_addInvokeTransaction` queues an ordinary `DappCard::Invoke` with `account_id` the
+multisig's id and `multisig_threshold` its stored threshold (a higher threshold over the intent
+budget, or a multisig whose signers are not known, is refused first). Say on the card what
+approving does: at 1 it submits; above 1 it saves the calls for the other signers and sends
+nothing. `approve_invoke` then returns:
+
+- Threshold 1: `Plan`, run like any batch (`fee_balance` is the multisig's STRK). The plan reads
+  the multisig's class, a threshold of exactly 1 and this wallet's member among its signers at
+  one block, at review and again before the member signs (a Ledger member through the plan's
+  `Device` steps). `MultisigAuthorityChanged` means the chain no longer allows one signature;
+  show "This multisig changed since this request was reviewed." `settle_invoke` answers the
+  page as for any batch. No member held: `Settled` with "This wallet doesn't hold a signer for
+  this multisig."
+- Above 1: `MultisigRead { read }`. Drive it (`next_request`, `accept_response`,
+  `transport_failed`) and call `propose_invoke(approval_id, read)`. That returns
+  `MultisigProposal { proposal, signer_account_id }`, or `Settled` when the chain's signers no
+  longer match. Run the proposal (`advance` from `Start`, as the wallet's own proposals) until
+  `Proposed`; nothing is signed or sent. Then `settle_invoke` answers the page with code 163,
+  "Multisig proposal saved. It was not submitted." When `signer_account_id` is set, offer to add
+  that member's signature to the stored intent the usual way (`multisig_intent_read`, then
+  `sign_multisig_intent`, or `sign_multisig_intent_on_device` for a Ledger member). The
+  intent's card shows its fee ceiling before anyone signs.
+
 ## The request loop
 
 `request(origin, method, params, shown, request_id)` returns a `DappReply`:

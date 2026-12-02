@@ -2,8 +2,9 @@
 //! `isCompatibleAccountDeployed` makes them:
 //!
 //! - OpenZeppelin: `starknet_getClassHashAt` at `latest`; any class means deployed.
-//! - Argent multisig (its deployment only): the class at `latest`, which must be exactly the
-//!   pinned class; any other is refused.
+//! - Argent multisig deployment: the class at `latest`, which must be exactly the pinned class;
+//!   any other is refused. A multisig invoke reads the same class at one accepted block, then
+//!   its threshold and signer GUIDs at that block (`plan_probe_multisig`).
 //! - Ready (Argent): the latest accepted block (`starknet_blockHashAndNumber`), then the class
 //!   at that block. A deployed account must run a class whose authorization this wallet
 //!   produces (`requireAuthorizableArgentClass`: Argent 0.4.0's signer array), and, at the same
@@ -132,7 +133,7 @@ impl Plan {
     pub(crate) fn probe(&mut self, probe: Probe) -> SendStep {
         self.work.pin_attempts = 0;
         let address = self.account.address;
-        if !self.account.is_argent() && !self.account.is_braavos() {
+        if !self.pinned() {
             return self.rpc(
                 Expect::Class(probe),
                 RpcPurpose::ClassHashAt,
@@ -148,7 +149,15 @@ impl Plan {
         )
     }
 
-    fn signer_read(&mut self, expect: Expect, name: &str) -> SendStep {
+    /// Whether the account-state reads are pinned to one accepted block: Ready, Braavos, and a
+    /// multisig's invoke (its deployment reads the class at `latest`).
+    fn pinned(&self) -> bool {
+        self.account.is_argent()
+            || self.account.is_braavos()
+            || (self.account.is_multisig() && self.is_invoke())
+    }
+
+    pub(super) fn signer_read(&mut self, expect: Expect, name: &str) -> SendStep {
         let (address, block, selector) = (self.account.address, self.work.block, selector(name));
         self.rpc(expect, RpcPurpose::AccountSigner, false, |_, id| {
             rpc_bodies::call_at_block(id, &address, &selector, &block)
@@ -164,8 +173,10 @@ impl Plan {
         answer: &Option<Answer>,
     ) -> Option<SendStep> {
         let probe = match expect {
-            Expect::Class(probe) if self.account.is_argent() || self.account.is_braavos() => *probe,
+            Expect::Class(probe) if self.pinned() => *probe,
             Expect::Owner(probe)
+            | Expect::MultisigThreshold(probe)
+            | Expect::MultisigSigners(probe)
             | Expect::OwnerType(probe)
             | Expect::Guardian(probe)
             | Expect::Signers(probe)
@@ -211,8 +222,10 @@ impl Plan {
             },
             Expect::Class(probe) if self.account.is_multisig() => {
                 let outcome = self.multisig_class(judge::class_value(answer));
-                self.probed(probe, outcome)
+                self.multisig_classed(probe, outcome)
             }
+            Expect::MultisigThreshold(probe) => self.multisig_threshold(probe, answer),
+            Expect::MultisigSigners(probe) => self.multisig_signers(probe, answer),
             Expect::Class(probe) if !self.account.is_argent() && !self.account.is_braavos() => {
                 let outcome = match judge::class_hash(answer) {
                     ClassHashAnswer::Deployed => Outcome::Deployed,
@@ -347,7 +360,7 @@ impl Plan {
         }
     }
 
-    fn read_failed(node: bool) -> Outcome {
+    pub(super) fn read_failed(node: bool) -> Outcome {
         if node {
             Outcome::NodeError
         } else {
@@ -356,7 +369,7 @@ impl Plan {
     }
 
     /// Hands a finished account-state read to the step it belongs to.
-    fn probed(&mut self, probe: Probe, outcome: Outcome) -> SendStep {
+    pub(super) fn probed(&mut self, probe: Probe, outcome: Outcome) -> SendStep {
         match probe {
             Probe::Review => self.review_probed(outcome),
             Probe::ReviewDeploy => self.review_deploy_probed(outcome),

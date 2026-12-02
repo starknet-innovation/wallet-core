@@ -63,6 +63,7 @@ fn plan(start: DappInvokeStart) -> Arc<TransferPlan> {
     match start {
         DappInvokeStart::Plan { plan } => plan,
         DappInvokeStart::Settled { settled } => panic!("refused: {settled:?}"),
+        _ => panic!("a multisig start for a vault account"),
     }
 }
 

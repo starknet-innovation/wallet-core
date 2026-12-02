@@ -205,8 +205,9 @@ impl WalletCore {
 
     /// The account whose activity is read: a vault record (`plan_account_for`, `Use::Read`), or
     /// else a saved multisig, whose submitted intents are filed under its id
-    /// (`multisig_guard::journal`). A multisig's account holds no key: nothing reading it signs,
-    /// and `Plan` refuses a multisig invoke anyway.
+    /// (`multisig_guard::journal`) and a site's threshold-1 batches recorded (`for_multisig`). A
+    /// multisig's account holds no key: nothing reading it signs, and a signature asked under its
+    /// id finds no vault record (`signing_record`).
     pub(crate) fn activity_account_for(&self, account_id: &str) -> Result<PlanAccount, SendError> {
         match self.plan_account_for(account_id, Use::Read) {
             Err(SendError::UnknownAccount) => {}
@@ -228,6 +229,7 @@ impl WalletCore {
                 authorization: Authorization::ArgentMultisig {
                     class_hash: crate::multisig_constants::argent_multisig_class().hash(),
                     query_signer: Felt::ZERO,
+                    signer_guids: Vec::new(),
                 },
                 deployment: None,
             },
@@ -262,14 +264,29 @@ impl WalletCore {
         renew: bool,
         origin: Option<&str>,
     ) -> Result<kms::Signature, CoreError> {
+        self.plan_sign_scoped(generation, account_id, account_id, hash, renew, origin)
+    }
+
+    /// `plan_sign_bound` for a plan whose signer is not the account it acts for: the vault record
+    /// `signer_id` signs while `origin` still holds `scope_id` (a presented multisig, or the
+    /// signer itself), checked under the same session hold (`dapp_multisig::still_granted`).
+    pub(crate) fn plan_sign_scoped(
+        &self,
+        generation: u64,
+        signer_id: &str,
+        scope_id: &str,
+        hash: &Felt,
+        renew: bool,
+        origin: Option<&str>,
+    ) -> Result<kms::Signature, CoreError> {
         self.with_session(renew, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation
-                || !crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin)
+                || !crate::dapp_multisig::still_granted(self.data_dir(), session, scope_id, origin)
             {
                 return Err(CoreError::Locked);
             }
             let payload = &session.payload;
-            let record = signing_record(payload, account_id)?;
+            let record = signing_record(payload, signer_id)?;
             sign_for(payload, record, &felt::canonical(hash))
         })
     }

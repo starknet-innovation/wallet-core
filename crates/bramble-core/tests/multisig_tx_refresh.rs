@@ -9,7 +9,7 @@ use crate::multisig_tx_support;
 
 use bramble_core::{
     ArgentMultisigConfig, CoreError, IntentState, MultisigAuthorityRead, MultisigIntent,
-    MultisigProposalRequest, MultisigTxFailure, MultisigTxStep, StepReply,
+    MultisigProposalRequest, MultisigTxFailure, MultisigTxStep, StaleOutcome, StepReply,
 };
 use multisig_support::{decode, fixture};
 use multisig_tx_support::*;
@@ -223,6 +223,40 @@ fn a_reverted_stale_intent_is_proposed_again_without_confirming() {
         panic!("{step:?}")
     };
     assert_eq!(stored(&wallet, &intent_id).calls, stale.calls);
+}
+
+/// `settledStaleAction` reads `staleOutcome`: once recovery reads what the chain said about a
+/// stale version's own hash, the card sees it, so a rejected or reverted version offers "Propose
+/// again" rather than "Try unchanged fee again". A rejection whose nonce is still the account's
+/// is told apart (`RejectedNonceUnused`).
+#[test]
+fn a_stale_intents_chain_outcome_reaches_the_card() {
+    let rejected = || serde_json::json!({"result": {"finality_status": "REJECTED"}});
+    let cases = [
+        (rejected(), false, StaleOutcome::Rejected),
+        (rejected(), true, StaleOutcome::RejectedNonceUnused),
+        (
+            status("ACCEPTED_ON_L2", "REVERTED"),
+            false,
+            StaleOutcome::Reverted,
+        ),
+    ];
+    for (chain, nonce_unused, outcome) in cases {
+        let wallet = wallet(&fixture()["networks"][0]);
+        let stale = stale_after_cosigner(&wallet, not_found());
+        assert_eq!(stored(&wallet, &stale.id).stale_outcome, None);
+        let nonce = if nonce_unused {
+            stale.nonce.as_str()
+        } else {
+            "0x6"
+        };
+        propose_at(&wallet, repropose(&stale.id), nonce, chain, false);
+        assert_eq!(
+            stored(&wallet, &stale.id).stale_outcome,
+            Some(outcome),
+            "{outcome:?}"
+        );
+    }
 }
 
 /// The calls are reviewed again against the configuration the chain holds now: a stale

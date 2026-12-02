@@ -18,6 +18,8 @@ pub(crate) struct Work {
     pub owner: Option<judge::CallAnswer>,
     /// Braavos: when the requested 2FA removal expires, held until the block's timestamp answers.
     pub expire_at: Felt,
+    /// An Argent multisig invoke: the chain refused one signature (`MultisigAuthorityChanged`).
+    pub multisig_changed: bool,
     pub fee: Option<FeeQuote>,
     pub deploy_fee: Option<FeeQuote>,
     pub requires_deployment: bool,

@@ -80,6 +80,7 @@ pub fn remove_all(dir: &Path) -> Result<(), CoreError> {
         crate::privacy::callsets::FILE,
         crate::dapp::ORIGIN_HISTORY_FILE,
         crate::ffi_nft_watched::NFT_FILE,
+        crate::dapp_multisig::MULTISIG_DAPP_FILE,
     ]
     .into_iter()
     .try_for_each(|file| remove(dir, file))

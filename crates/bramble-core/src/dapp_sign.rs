@@ -19,8 +19,8 @@
 //! Accounts it signs for: any whose key the vault holds (phrase-derived or imported), and a
 //! Ledger account (`accountHashSigner`). OpenZeppelin signs at once; Ready (Argent) and Braavos
 //! sign only once the live account accepts the signature (`dapp_sign_read.rs`,
-//! `requireLiveAuthorizableClass`), whatever class is stored. Refused: a multisig, which is never
-//! a vault record and so never the granted account here.
+//! `requireLiveAuthorizableClass`), whatever class is stored. A presented multisig is its own
+//! lane (`dapp_multisig_sign.rs`), sharing the card (`card_for`) and the hash (`reviewed_hash`).
 
 use std::sync::atomic::Ordering;
 
@@ -40,6 +40,7 @@ use crate::account_store::{KeySource, StoredAccount, VaultPayload};
 use crate::allowances::{token_infos, trusted_tokens, with_allowance_log};
 use crate::dapp::DAPP_POLICY;
 use crate::dapp_cards::DappCard;
+use crate::dapp_multisig::presented;
 use crate::dapp_session::{error, result, settled, Card, DappReply, DappSession, Shape, Waiter};
 use crate::dapp_sign_device::DeviceStart;
 use crate::dapp_sign_read::DappSignStep;
@@ -78,15 +79,17 @@ fn sign_rows(block: sign_rows::SignBlock) -> Vec<SignRow> {
 /// A typed-data card: the account it was reviewed for and the document as the page sent it.
 pub(crate) struct SignCard {
     pub(crate) account_id: String,
-    address: String,
+    pub(crate) address: String,
     pub(crate) network: NetworkId,
     summary: String,
-    typed_data: JsValue,
+    pub(crate) typed_data: JsValue,
     domain: Vec<SignRow>,
     message: Vec<SignRow>,
     outside_execution: bool,
     call_summaries: Vec<String>,
     flags: Vec<RiskFlag>,
+    /// Reviewed for a presented multisig (`dapp_multisig_sign.rs`), not a vault account.
+    pub(crate) multisig: bool,
 }
 
 impl SignCard {
@@ -121,7 +124,7 @@ fn signs_typed_data(record: &StoredAccount) -> bool {
 
 /// A SNIP-9 OutsideExecution authorises calls the site can submit later without a prompt
 /// (`isOutsideExecution`), so its calls are reviewed as an invoke's are.
-fn is_outside_execution(typed_data: &JsValue) -> bool {
+pub(crate) fn is_outside_execution(typed_data: &JsValue) -> bool {
     matches!(typed_data.get("primaryType"), Some(JsValue::String(name)) if name == "OutsideExecution")
 }
 
@@ -181,20 +184,20 @@ impl DappSession {
     }
 }
 
-/// The record's message hash for `typed_data`, bound to the record's network, with an outside
-/// execution's review at `stage`. The document's gate and chain binding refuse as
+/// The message hash for `typed_data` signed by the account at `address` on `network`, bound to that
+/// network, with an outside execution's review at `stage`. The document's gate and chain binding refuse as
 /// INVALID_REQUEST_PAYLOAD; an outside execution without review inputs for the record's network
 /// (one unreadable, or the active network moved since they were read) is refused, never signed
 /// unreviewed.
-fn reviewed_hash(
-    record: &StoredAccount,
+pub(crate) fn reviewed_hash(
+    address: &str,
+    network: NetworkId,
     typed_data: &JsValue,
     inputs: Option<&ReviewInputs>,
     stage: Stage,
 ) -> Result<(Felt, Option<OutsideExecutionReview>), WalletRpcError> {
     let checked = CheckedTypedData::check(typed_data, &DAPP_POLICY.typed_data)?;
-    let address = felt::parse_non_zero(&record.address).ok_or_else(refused)?;
-    let network = record.network();
+    let address = felt::parse_non_zero(address).ok_or_else(refused)?;
     let hash = checked.message_hash_for_chain(&address, &network.chain_id())?;
     let review = match inputs.filter(|inputs| inputs.network == network) {
         Some(inputs) => {
@@ -283,6 +286,19 @@ impl DappSession {
         let inputs = self.review_inputs(typed_data, network);
         // The shown network answers nothing here: only an unlocked session signs.
         let card = self.with_site(origin, NetworkId::Mainnet, false, |site, session| {
+            let dir = self.wallet.data_dir();
+            let session = session.map(|session| &*session);
+            if let Some((session, multisig)) =
+                session.and_then(|session| Some((session, presented(dir, session)?)))
+            {
+                return Ok(crate::dapp_multisig_sign::admit(
+                    site,
+                    &multisig,
+                    &session.payload,
+                    typed_data,
+                    inputs.as_ref(),
+                ));
+            }
             Ok(admit(
                 site,
                 session.map(|session| &session.payload),
@@ -310,7 +326,28 @@ fn admit(
     inputs: Option<&ReviewInputs>,
 ) -> Result<SignCard, WalletRpcError> {
     let record = granted_signer(site, payload)?;
-    let (_, review) = reviewed_hash(record, typed_data, inputs, Stage::Queue)?;
+    let network = record.network();
+    card_for(
+        &record.id,
+        &record.address,
+        network,
+        typed_data,
+        inputs,
+        false,
+    )
+}
+
+/// The card `typed_data` queues as for the account `account_id` at `address` on `network`: the
+/// document's gate and chain binding, an outside execution's review, and its decoded rows.
+pub(crate) fn card_for(
+    account_id: &str,
+    address: &str,
+    network: NetworkId,
+    typed_data: &JsValue,
+    inputs: Option<&ReviewInputs>,
+    multisig: bool,
+) -> Result<SignCard, WalletRpcError> {
+    let (_, review) = reviewed_hash(address, network, typed_data, inputs, Stage::Queue)?;
     // A value the card could not place withholds Sign in the extension; here it is never queued.
     let rows = CheckedTypedData::check(typed_data, &DAPP_POLICY.typed_data)?
         .sign_rows()
@@ -323,9 +360,9 @@ fn admit(
         )
     });
     Ok(SignCard {
-        account_id: record.id.clone(),
-        address: record.address.clone(),
-        network: record.network(),
+        account_id: account_id.to_owned(),
+        address: address.to_owned(),
+        network,
         summary: describe_typed_data(typed_data),
         typed_data: typed_data.clone(),
         domain: sign_rows(rows.domain),
@@ -333,6 +370,7 @@ fn admit(
         outside_execution: is_outside_execution(typed_data),
         call_summaries,
         flags,
+        multisig,
     })
 }
 
@@ -358,7 +396,8 @@ fn sign(
         return Err(refused());
     }
     let payload = payload.ok_or_else(refused)?;
-    let (hash, _) = reviewed_hash(record, &card.typed_data, inputs, Stage::Sign)?;
+    let (address, network) = (&record.address, record.network());
+    let (hash, _) = reviewed_hash(address, network, &card.typed_data, inputs, Stage::Sign)?;
     if let Some(device) = crate::ledger::record_device(record) {
         let public_key = felt::parse(&record.public_key).ok_or_else(refused)?;
         return Ok(Signed::Device(DeviceStart {

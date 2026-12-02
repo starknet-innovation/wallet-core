@@ -18,6 +18,7 @@ pub mod multisig_read;
 pub mod multisig_records;
 pub mod scan;
 mod scan_rules;
+pub mod signer_account;
 
 use krusty_kms::{
     AccountClass, ArgentAccount, ArgentConstructorLayout, BraavosAccount, OpenZeppelinAccount,

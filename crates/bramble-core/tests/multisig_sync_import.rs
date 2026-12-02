@@ -424,6 +424,44 @@ fn a_saved_signer_forging_the_snapshot_is_refused_for_good_by_the_chain() {
 }
 
 #[test]
+fn a_package_over_a_stored_intent_with_another_snapshot_merges_into_it() {
+    // `importSharedIntent` imports through `mergeImportedArgentMultisigIntent`, which keeps the
+    // stored snapshot. Stored under a 3-of-3 the chain held then; the ready 2-of-3 package
+    // arrives once the chain is back at 2-of-3.
+    let wallet = cosigned();
+    let proposal = proposal_package(&wallet);
+    let nonce = nonce_of(&proposal);
+    let mut higher: Value = serde_json::from_str(&proposal).unwrap();
+    higher["intent"]["configSnapshot"]["threshold"] = json!(3);
+    let three_of_three = |read: &MultisigStateRead| {
+        let mut replies = wallet.authority_replies(3, &wallet.guids());
+        replies.push(json!(nonce));
+        for result in replies {
+            let request = read.next_request().unwrap();
+            read.accept_response(request.id, body(request.id, result))
+                .unwrap();
+        }
+    };
+    let (outcome, _) = sync(
+        &wallet,
+        &[share(&wallet, &higher.to_string())],
+        &three_of_three,
+    );
+    assert_eq!(outcome.imported, 1);
+
+    let (merged, _) = sync(
+        &wallet,
+        &[share(&wallet, &ready_package(&wallet))],
+        &chain_at(&wallet, &nonce),
+    );
+    assert_eq!((merged.received, merged.imported), (1, 1));
+    let stored = wallet.core.multisig_intents(wallet.multisig_id()).unwrap();
+    assert_eq!(stored[0].threshold, 3, "the stored snapshot stays");
+    assert_eq!(stored[0].signed_public_keys.len(), 2);
+    assert_eq!(stored[0].state, IntentState::Collecting);
+}
+
+#[test]
 fn an_unreadable_multisig_store_mid_sync_is_retried_not_receipted() {
     let wallet = cosigned();
     let proposal = proposal_package(&wallet);
