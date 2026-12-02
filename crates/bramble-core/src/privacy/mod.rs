@@ -146,7 +146,8 @@ pub fn receive_pool_notice(
 /// host has run the read a `Discovering` answer asked for. `strk_funded` is the loaded public STRK
 /// balance being above zero, `None` while it has not loaded: only a loaded zero turns an
 /// undeployed account's `Deploy` blocker into `Fund`. The extension's "Send in Shield mode" and
-/// "activation" become the `Unsupported` blocker while the capabilities are false.
+/// "activation" are `Shield` and `Activate` once `privacy_capabilities()` allows them, the
+/// `Unsupported` blocker before.
 #[uniffi::export]
 pub fn privacy_entry(
     network: NetworkId,

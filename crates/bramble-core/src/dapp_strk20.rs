@@ -269,7 +269,7 @@ impl DappSession {
             }
             (Work::Prove(plan), DappStrk20Reply::Privacy { reply }) => {
                 match plan.advance(reply).map_err(|_| refused())? {
-                    Strk20ProofStep::Review { mut plan } => {
+                    Strk20ProofStep::Review { mut plan, .. } => {
                         Arc::get_mut(&mut plan).ok_or_else(refused)?.dapp_origin =
                             Some(flight.origin.clone());
                         let step = advance_registration(&plan, network, StepReply::Start)?;

@@ -1,8 +1,8 @@
 //! Privacy gates: pure functions over public facts and the wallet's catalogs (the network
 //! catalog, `crate::catalog`, and the privacy routes, `config::Route`). Each first computes the
 //! extension's own outcome (pinned by `extension-privacy-rules.json` `gates`), then
-//! `privacy_entry` applies this core's capabilities, which turn "Send in Shield mode" and
-//! "activation" into the `Unsupported` blocker.
+//! `privacy_entry` applies this core's capabilities, which keep "Send in Shield mode" and
+//! "activation" as the `Unsupported` blocker until they are allowed.
 //!
 //! Sources: `wallet-shell.ts` `shieldTile`, `home-tabs.ts` `privateBreakdownFor`, `receive-view.ts`
 //! `privacyPoolNotice` + `flows.ts` `poolNoticeAction`, `token-flows.ts` `tokenDetailFlow` +

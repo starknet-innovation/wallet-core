@@ -116,7 +116,7 @@ pub const CAPABILITIES: PrivacyCapabilities = PrivacyCapabilities {
 /// run the read a `Discovering` answer asked for. `strk_funded` is the loaded public STRK balance
 /// being above zero, `None` while it has not loaded: only a loaded zero turns an undeployed
 /// account's `Deploy` blocker into `Fund`. The extension's "Send in Shield mode" and "activation"
-/// become the `Unsupported` blocker while the capabilities are false.
+/// are `Shield` and `Activate` once `CAPABILITIES` allows them, the `Unsupported` blocker before.
 pub fn privacy_entry(
     routes: &[Route],
     network: NetworkId,
@@ -125,22 +125,28 @@ pub fn privacy_entry(
     reading: PrivacyReading,
     after_read: bool,
 ) -> PrivacyEntry {
-    match gates::entry_outcome(
+    let outcome = gates::entry_outcome(
         routes,
         network,
         deployment,
         strk_funded,
         reading,
         after_read,
-    ) {
+    );
+    entry_for(outcome, CAPABILITIES)
+}
+
+fn entry_for(outcome: Outcome, capabilities: PrivacyCapabilities) -> PrivacyEntry {
+    let unsupported = PrivacyEntry::Blocked {
+        blocker: PrivacyBlocker::Unsupported,
+    };
+    match outcome {
         Outcome::Blocked(blocker) => PrivacyEntry::Blocked { blocker },
         Outcome::CheckDeployment => PrivacyEntry::CheckDeployment,
         Outcome::Discovering => PrivacyEntry::Discovering,
-        // When §9 lands these gain their own variants (open Send in Shield mode, run activation)
-        // behind `CAPABILITIES`; until then there is nothing a wallet can do but say so.
-        Outcome::OpenShield | Outcome::Activate => PrivacyEntry::Blocked {
-            blocker: PrivacyBlocker::Unsupported,
-        },
+        Outcome::OpenShield if capabilities.can_shield => PrivacyEntry::Shield,
+        Outcome::Activate if capabilities.can_register => PrivacyEntry::Activate,
+        Outcome::OpenShield | Outcome::Activate => unsupported,
     }
 }
 
@@ -153,6 +159,39 @@ pub fn shielded_balances_included(
     home::visible_private(reading, state, hidden_token_addresses)
         .iter()
         .any(|entry| !entry.balance.trim_start_matches('0').is_empty())
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::*;
+
+    const ALL: PrivacyCapabilities = PrivacyCapabilities {
+        can_register: true,
+        can_shield: true,
+        can_send_privately: true,
+        can_unshield: true,
+    };
+
+    #[test]
+    fn activate_and_shield_are_told_apart_only_when_allowed() {
+        assert_eq!(entry_for(Outcome::Activate, ALL), PrivacyEntry::Activate);
+        assert_eq!(entry_for(Outcome::OpenShield, ALL), PrivacyEntry::Shield);
+        let unsupported = PrivacyEntry::Blocked {
+            blocker: PrivacyBlocker::Unsupported,
+        };
+        for outcome in [Outcome::Activate, Outcome::OpenShield] {
+            assert_eq!(entry_for(outcome, CAPABILITIES), unsupported);
+        }
+        let shield_only = PrivacyCapabilities {
+            can_register: false,
+            ..ALL
+        };
+        assert_eq!(entry_for(Outcome::Activate, shield_only), unsupported);
+        assert_eq!(
+            entry_for(Outcome::OpenShield, shield_only),
+            PrivacyEntry::Shield
+        );
+    }
 }
 
 #[cfg(test)]
