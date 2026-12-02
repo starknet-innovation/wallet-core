@@ -78,7 +78,7 @@ pub(super) fn proved(pair: &Pair, kind: Strk20SpendKind) -> (Strk20CallSetReview
     (held, block)
 }
 
-fn submit(pair: &Pair, id: &str) -> Result<Arc<Strk20RelaySubmission>, CoreError> {
+pub(super) fn submit(pair: &Pair, id: &str) -> Result<Arc<Strk20RelaySubmission>, CoreError> {
     let sender = &pair.wallets[0];
     sender
         .clone()
@@ -106,7 +106,7 @@ fn checked(submission: &Strk20RelaySubmission, tip: u64, validity: u64) -> Resul
 
 type Error = crate::Strk20SpendError;
 
-fn card(pair: &Pair) -> Strk20CallSetReview {
+pub(super) fn card(pair: &Pair) -> Strk20CallSetReview {
     let sender = &pair.wallets[0];
     sender
         .multisig_strk20_callsets(pair.record.id.clone(), pair.read_for(sender))
