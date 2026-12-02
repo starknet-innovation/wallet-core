@@ -114,6 +114,44 @@ pub(super) fn callset_key(
     Scope::new(record, route).usable_key(vault)
 }
 
+/// Gift wraps of `content` for the saved contacts on `network_id` who are current signers.
+pub(super) fn cosigner_wraps(
+    vault: &VaultPayload,
+    saved: &[contacts::Entry],
+    network_id: &str,
+    guids: &[String],
+    identifier: &str,
+    content: &str,
+    now: u64,
+) -> Result<Vec<String>, CoreError> {
+    let phrase = vault.phrase()?;
+    let own = nostr::public_key(phrase)?;
+    let saved: Vec<_> = saved
+        .iter()
+        .map(|entry| coordination::AddressBookEntry {
+            id: entry.id.clone(),
+            network_id: entry.network_id.clone(),
+            nostr_public_key: entry.nostr_public_key.clone(),
+            public_key_x: entry.public_key_x.clone(),
+        })
+        .collect();
+    let recipients = coordination::coordination_recipients(&saved, network_id, &own, guids);
+    if recipients.is_empty() {
+        return Err(refused(
+            "save a co-signer wallet card before sharing securely",
+        ));
+    }
+    Ok(recipients
+        .iter()
+        .filter_map(|contact| contact.nostr_public_key.as_deref())
+        .map(|recipient| {
+            wallet_core::wrap_nostr_application_data(
+                phrase, 0, 0, recipient, identifier, content, now, None,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
 impl WalletCore {
     /// An offered key is committed under the generation that opened the encrypted event.
     /// False leaves the event eligible for another sync.
@@ -265,15 +303,6 @@ impl WalletCore {
         now: u64,
     ) -> Result<MultisigStrk20KeyShare, CoreError> {
         let saved = contacts::load(self.data_dir())?;
-        let saved: Vec<_> = saved
-            .into_iter()
-            .map(|entry| coordination::AddressBookEntry {
-                id: entry.id,
-                network_id: entry.network_id,
-                nostr_public_key: entry.nostr_public_key,
-                public_key_x: entry.public_key_x,
-            })
-            .collect();
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
@@ -287,15 +316,6 @@ impl WalletCore {
             let row = scope
                 .find(vault)
                 .ok_or_else(|| refused("multisig viewing key is absent"))?;
-            let phrase = vault.phrase()?;
-            let own = nostr::public_key(phrase)?;
-            let recipients =
-                coordination::coordination_recipients(&saved, &record.network_id, &own, &guids);
-            if recipients.is_empty() {
-                return Err(refused(
-                    "save a co-signer wallet card before sharing securely",
-                ));
-            }
             let package = Package {
                 chain_id: &scope.chain_id,
                 multisig_id: &scope.multisig_id,
@@ -307,22 +327,15 @@ impl WalletCore {
                 serde_json::to_string(&package)
                     .map_err(|_| refused("multisig viewing key package is invalid"))?,
             );
-            let events = recipients
-                .iter()
-                .filter_map(|contact| contact.nostr_public_key.as_deref())
-                .map(|recipient| {
-                    wallet_core::wrap_nostr_application_data(
-                        phrase,
-                        0,
-                        0,
-                        recipient,
-                        coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
-                        &content,
-                        now,
-                        None,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let events = cosigner_wraps(
+                vault,
+                &saved,
+                &record.network_id,
+                &guids,
+                coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
+                &content,
+                now,
+            )?;
             Ok(MultisigStrk20KeyShare { relay_urls, events })
         })
     }
