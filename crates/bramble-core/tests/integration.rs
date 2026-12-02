@@ -43,6 +43,7 @@ mod backup_pending;
 mod biometric;
 mod calls_review_parity;
 mod catalogs;
+mod class_declared;
 mod create_lock_race;
 mod dapp_chain;
 mod dapp_connect_parity;

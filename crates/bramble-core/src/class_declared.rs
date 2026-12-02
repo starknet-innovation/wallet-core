@@ -13,7 +13,8 @@ use crate::rpc_request::RpcRequest;
 use crate::{multisig_constants, CoreError};
 
 /// Bramble's `ARGENT_MULTISIG_CONTRACT.compiledClassHash` (`account-contracts.ts`), restated
-/// until `generated/multisig.json` carries it; `wallet_core`'s test hashes the pinned CASM to it.
+/// until `generated/multisig.json` carries it (`argentMultisig.compiledClassHash`, which wins
+/// once present). `tests/class_declared.rs` holds whichever is used to the pinned CASM.
 const ARGENT_MULTISIG_COMPILED_CLASS_HASH: &str =
     "0x010972dc21f31635a6e90d524295e4e356a565e21dd1dbe986c476dbe9d0f8c9";
 
@@ -33,9 +34,16 @@ impl ClassDeclaredRead {
     }
 }
 
-#[expect(clippy::expect_used, reason = "a literal felt")]
+#[expect(
+    clippy::expect_used,
+    reason = "a literal felt, or the bundled catalog's, checked when it loads"
+)]
 fn compiled_class_hash() -> Felt {
-    wallet_core::felt::parse(ARGENT_MULTISIG_COMPILED_CLASS_HASH)
+    let generated = multisig_constants::get()
+        .argent_multisig
+        .compiled_class_hash
+        .as_deref();
+    wallet_core::felt::parse(generated.unwrap_or(ARGENT_MULTISIG_COMPILED_CLASS_HASH))
         .expect("pinned compiled class hash")
 }
 
