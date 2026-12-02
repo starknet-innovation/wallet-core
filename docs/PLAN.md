@@ -1661,10 +1661,12 @@ Not parity:
   (the wallet is saved before the backup check, where the extension checks first) is a
   difference #990 lists and nobody has decided; it is Bramble's to settle, and needs nothing
   here.
-- Two of #990's smaller differences are decided with P1's export: whether a Braavos key can be a
-  multisig co-signer on mobile, and the class check before a multisig is created, which now
-  matches the extension: `accounts::multisig_declared` re-hashes the declared CASM (Blake2s, through
-  `starknet-rust-core`, which Krusty already brings) against the pinned compiled class hash.
+- Two of #990's smaller differences are decided, both as the extension does. A Braavos (or
+  Ledger) account's key is a multisig signer and deployer like any other (`local_public_keys`
+  in `ffi_nostr_multisig.rs`; only the funding list leaves Braavos out, a screen's choice), and
+  the class check before a multisig is created: `accounts::multisig_declared` re-hashes the
+  declared CASM (Blake2s, through `starknet-rust-core`, which Krusty already brings) against the
+  pinned compiled class hash.
 
 ## Generic and Bramble
 

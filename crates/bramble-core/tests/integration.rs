@@ -78,6 +78,7 @@ mod ledger_parity;
 mod ledger_reader;
 mod ledger_wallet;
 mod mainnet;
+mod multisig_braavos_signer;
 mod multisig_deploy_parity;
 mod multisig_import_checks;
 mod multisig_import_mechanism;
