@@ -271,6 +271,15 @@ mod tests {
         let mut typed_data = valid.clone();
         typed_data["result"]["typed_data"] = Value::Null;
         assert!(check(&typed_data, FeeBound::Exact(5)).is_err());
+        // The typed-data route (an `invoke` quote the account signs) fails closed for now.
+        let mut invoke = valid.clone();
+        invoke["result"]["type"] = json!("invoke");
+        invoke["result"]["typed_data"] = json!({});
+        invoke["result"]
+            .as_object_mut()
+            .unwrap()
+            .remove("fee_action");
+        assert!(check(&invoke, FeeBound::AtMost(u128::MAX)).is_err());
         assert_eq!(
             judge_execute(
                 17,
