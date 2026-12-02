@@ -38,7 +38,7 @@ pub(super) fn http(id: u64, body: Value) -> PrivacyReply {
     }
 }
 
-fn notes() -> Value {
+pub(super) fn notes() -> Value {
     let key = SecretFelt::new(Felt::from(0x77u64));
     let id = compute_note_id(&key, &felt::parse(STRK).unwrap(), 0);
     json!({
@@ -80,7 +80,7 @@ impl Script<'_> {
         .unwrap()
     }
 
-    fn answer(&self, purpose: Purpose, body: &str) -> Value {
+    pub(super) fn answer(&self, purpose: Purpose, body: &str) -> Value {
         let request: Value = serde_json::from_str(body).unwrap();
         match purpose {
             Purpose::ChainId => json!(CHAIN),
@@ -169,7 +169,7 @@ impl Script<'_> {
     }
 
     /// The multisig's own channel, and the recipient's for a private send.
-    fn outgoing(&self) -> Value {
+    pub(super) fn outgoing(&self) -> Value {
         let own = felt::parse(&self.pair.record.address).unwrap();
         let own_key = felt::parse(&self.own_key).unwrap();
         let channel = wallet_core::compute_channel_key(&own, &self.key, &own, &own_key);

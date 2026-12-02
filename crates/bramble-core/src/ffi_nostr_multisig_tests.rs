@@ -252,3 +252,9 @@ mod multisig_relay_tests;
 
 #[path = "privacy/multisig_adversarial_tests.rs"]
 mod multisig_adversarial_tests;
+
+#[path = "privacy/multisig_hold_parity_tests.rs"]
+mod multisig_hold_parity_tests;
+
+#[path = "privacy/multisig_relay_parity_tests.rs"]
+mod multisig_relay_parity_tests;

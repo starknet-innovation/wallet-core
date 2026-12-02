@@ -232,6 +232,10 @@ mod journal;
 pub use journal::{PendingRelay, RelaySpend};
 
 #[cfg(test)]
+#[path = "proof_relay_multisig_parity_tests.rs"]
+mod multisig_parity_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
