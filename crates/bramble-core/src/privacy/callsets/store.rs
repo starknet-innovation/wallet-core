@@ -16,6 +16,8 @@ const MAX_ROWS: usize = 25;
 pub(super) struct Continuation {
     pub(super) proving_block: u64,
     pub(super) pool_nonce: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) proved: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -51,6 +53,14 @@ impl Store {
 
     pub(super) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
         let before = (self.rows.len(), self.shared_keys.len());
+        for row in self
+            .rows
+            .iter()
+            .filter(|row| row.authorization.account_id == id && row.held.is_some())
+        {
+            let file = super::proof_record::proof_file(&row.authorization)?;
+            public_store::remove(dir, &file)?;
+        }
         self.rows.retain(|row| row.authorization.account_id != id);
         self.shared_keys.retain(|shared| shared != id);
         if (self.rows.len(), self.shared_keys.len()) != before {
@@ -84,6 +94,31 @@ impl Store {
             .iter()
             .find(|row| row.authorization.id == id)
             .ok_or_else(|| refused("STRK20 CallSet authorization not found"))
+    }
+
+    pub(super) fn mark_proved(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let held = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == id)
+            .and_then(|row| row.held.as_mut())
+            .ok_or_else(|| refused("STRK20 CallSet request not found"))?;
+        if !held.proved {
+            held.proved = true;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// `dropHeld`: a stale request is forgotten so the round can be prepared again. The
+    /// authorization stays; a proved continuation is a proof, not a hold, and stays too.
+    pub(super) fn drop_held(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let row = self.rows.iter_mut().find(|row| row.authorization.id == id);
+        if let Some(row) = row.filter(|row| row.held.as_ref().is_some_and(|held| !held.proved)) {
+            row.held = None;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
     }
 
     pub(super) fn upsert(
@@ -208,6 +243,7 @@ mod tests {
         let held = Continuation {
             proving_block: 7,
             pool_nonce: "0x2a".into(),
+            proved: false,
         };
         assert!(store
             .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)

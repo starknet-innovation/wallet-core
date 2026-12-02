@@ -15,6 +15,7 @@ use crate::wallet_accounts::{sign_for, signing_record};
 use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 
 mod prepare;
+pub(crate) mod proof_record;
 mod store;
 mod wire;
 pub use prepare::Strk20CallSetPreparation;
@@ -36,6 +37,7 @@ pub struct Strk20CallSetReview {
     pub threshold: u32,
     pub signed: u32,
     pub prepared_here: bool,
+    pub proof_ready: bool,
 }
 
 // The caller holds the maturity lock and the unlocked session.
@@ -167,6 +169,7 @@ fn card(
         threshold: auth.threshold,
         signed: auth.fragments.len() as u32,
         prepared_here: row.held.is_some(),
+        proof_ready: row.held.as_ref().is_some_and(|held| held.proved),
     })
 }
 
