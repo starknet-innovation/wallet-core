@@ -4,8 +4,10 @@ use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use wallet_core::privacy::proof::{CallAndProof, ProofLimits};
-use wallet_core::send::proof_invoke::APPLY_ACTIONS;
+use wallet_core::privacy::proof::CallAndProof;
+use wallet_core::privacy::prover::valid_stored_proof;
+use wallet_core::send::calls::Call;
+use wallet_core::send::proof_invoke::{Proof, APPLY_ACTIONS};
 use wallet_core::Felt;
 
 use super::{Authorization, CoreError, Route};
@@ -58,16 +60,21 @@ pub(super) fn recover(
         return Err(unreadable());
     }
     let record: ProofRecord = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    let stored = CallAndProof {
+        call: Call {
+            contract_address: route.pool,
+            entrypoint: APPLY_ACTIONS.into(),
+            calldata: record.calldata,
+        },
+        proof: Proof {
+            data: record.data,
+            output: record.output,
+            proof_facts: record.facts,
+        },
+    };
     if record.id != auth.id
         || record.proving_block != block
-        || !wallet_core::privacy::prover::valid_stored_proof(
-            route.pool,
-            block,
-            &record.calldata,
-            &record.data,
-            &record.output,
-            &record.facts,
-        )
+        || !valid_stored_proof(&route.pool, block, &stored)
     {
         return Err(unreadable());
     }
@@ -81,17 +88,7 @@ pub(super) fn save(
     block: u64,
     result: CallAndProof,
 ) -> Result<(), CoreError> {
-    if result.call.entrypoint != APPLY_ACTIONS
-        || result.call.contract_address != route.pool
-        || !wallet_core::privacy::prover::valid_stored_proof(
-            route.pool,
-            block,
-            &result.call.calldata,
-            &result.proof.data,
-            &result.proof.output,
-            &result.proof.proof_facts,
-        )
-    {
+    if !valid_stored_proof(&route.pool, block, &result) {
         return Err(super::refused("invalid STRK20 proof"));
     }
     let record = ProofRecord {
@@ -103,9 +100,6 @@ pub(super) fn save(
         facts: result.proof.proof_facts,
         next: Next::AccountApproval,
     };
-    if record.data.len() > ProofLimits::CEILING.proof_data_characters * 4 {
-        return Err(super::refused("STRK20 proof exceeds storage limit"));
-    }
     let bytes =
         serde_json::to_vec(&record).map_err(|_| files::storage("encode STRK20 CallSet proof"))?;
     if bytes.len() as u64 > MAX_BYTES {
