@@ -452,6 +452,7 @@ impl Strk20ProofSession {
                             &self.acting,
                             self.route.pool,
                         )?,
+                        pool_fee_fri: state.pool_fee.to_string(),
                     })
                 }
             }

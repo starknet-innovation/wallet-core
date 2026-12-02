@@ -123,7 +123,7 @@ fn registration_hands_the_proof_and_live_claim_to_the_journaled_send_plan() {
         }
     });
     crate::strk20_support::bind_scripted_reply(&mut response, block);
-    let Strk20ProofStep::Review { plan } = session
+    let Strk20ProofStep::Review { plan, pool_fee_fri } = session
         .advance(PrivacyReply::Http {
             id,
             body: response.to_string().into_bytes(),
@@ -154,6 +154,8 @@ fn registration_hands_the_proof_and_live_claim_to_the_journaled_send_plan() {
             .collect::<Vec<_>>(),
         ["approve", "apply_actions"]
     );
+    // The review carries the `Fee` read (0x2a) that the approve above was built from.
+    assert_eq!(pool_fee_fri, "42");
     let transcript = &crate::strk20_invoke_parity::of_kind("rpc")[1];
     let advance_reads = |mut step: SendStep, phase: &str| {
         while let SendStep::Rpc {

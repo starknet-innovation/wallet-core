@@ -102,8 +102,10 @@ pub enum Strk20ProofStep {
         proving_block: u64,
     },
     /// Terminal. Run the standard send plan from `Start` and show its review before `Confirm`.
+    /// `pool_fee_fri` is the registration fee the plan approves, read at `Fee` (0: no approval).
     Review {
         plan: Arc<TransferPlan>,
+        pool_fee_fri: String,
     },
     /// Terminal. Show the frozen sponsor authorization before confirming.
     SponsoredShieldReview {

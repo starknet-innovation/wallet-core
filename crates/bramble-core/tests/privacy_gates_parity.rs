@@ -278,6 +278,8 @@ fn journey_outcomes_match_the_bound_extension() {
             }
         };
         assert_eq!(outcome, text(&row["outcome"]), "{row}");
+        // Until the capabilities allow them, both remain the `Unsupported` blocker; the mapping
+        // to `Shield` and `Activate` is `wallet_core::privacy`'s `entry_tests`.
         if outcome == "open-shield" || outcome == "activate" {
             assert_eq!(
                 privacy_entry(&routes, network, dep, None, read, after_read),

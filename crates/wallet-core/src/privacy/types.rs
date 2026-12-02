@@ -299,6 +299,10 @@ pub enum PrivacyEntry {
     CheckDeployment,
     /// Show the preparing screen until the reading settles, then ask again.
     Discovering,
+    /// Registered with a pool on this network: open Send in Shield mode (`openBucketSend`).
+    Shield,
+    /// Not registered yet: run activation (`prepare_strk20_registration`).
+    Activate,
 }
 
 /// Token detail's private summary line.
