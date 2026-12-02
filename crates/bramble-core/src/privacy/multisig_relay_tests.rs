@@ -17,7 +17,7 @@ use wallet_core::Felt;
 const HASH: &str = "0x123abc";
 
 /// A CallSet both owners signed, with a stored proof of `[slot, fee, unshield?]` at its block.
-fn proved(pair: &Pair, kind: Strk20SpendKind) -> (Strk20CallSetReview, u64) {
+pub(super) fn proved(pair: &Pair, kind: Strk20SpendKind) -> (Strk20CallSetReview, u64) {
     let script = script(pair);
     let session = script.open(kind);
     script.review(&session).unwrap();
