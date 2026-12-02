@@ -174,7 +174,7 @@ pub use multisig_signer_account::{MultisigSignerAccount, MultisigSignerAccountRe
 pub use multisig_tx::{
     ConfigChange, IntentState, MultisigCall, MultisigCallReview, MultisigIntent,
     MultisigIntentReview, MultisigProposal, MultisigProposalRequest, MultisigSubmission,
-    MultisigTxFailure, MultisigTxStep, StaleReason,
+    MultisigTxFailure, MultisigTxStep, StaleOutcome, StaleReason,
 };
 pub use multisig_tx_device::{MultisigDeviceSigning, MultisigDeviceStep};
 pub use networks::{NetworkInfo, TokenInfo};
