@@ -159,10 +159,9 @@ impl WalletCore {
             let mut store = Store::load(self.data_dir())?;
             let row = store.get(&id)?;
             let auth = &row.authorization;
-            let continuation = row
-                .held
-                .as_ref()
-                .ok_or_else(|| refused("STRK20 CallSet is not held on this device; prepare it again"))?;
+            let continuation = row.held.as_ref().ok_or_else(|| {
+                refused("STRK20 CallSet is not held on this device; prepare it again")
+            })?;
             if auth.state != State::Ready
                 || !matches!(
                     auth.request.kind,
