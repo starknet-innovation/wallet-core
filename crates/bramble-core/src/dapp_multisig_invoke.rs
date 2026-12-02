@@ -36,7 +36,6 @@
 
 use std::sync::Arc;
 
-use starknet_wallet_core::accounts::multisig::signer_guid;
 use starknet_wallet_core::dapp::WalletRpcError;
 use starknet_wallet_core::js::felt::same_felt;
 use starknet_wallet_core::send::calls::Call;
@@ -53,8 +52,9 @@ use crate::argent_multisig::ArgentMultisigConfig;
 use crate::dapp_cards::settled;
 use crate::dapp_invoke::{DappInvokeStart, InFlight, InvokeCard, Work};
 use crate::dapp_multisig::presented;
-use crate::dapp_multisig_sign::{granted, live_refusal, member, saying, CHANGED};
-use crate::dapp_multisig_sign::{SIGNERS_UNAVAILABLE, SIGNER_MISSING};
+use crate::dapp_multisig_sign::{
+    granted, live_refusal, member, saying, CHANGED, SIGNERS_UNAVAILABLE, SIGNER_MISSING,
+};
 use crate::dapp_session::{error, Card, DappReply, DappSession, Shape, Waiter};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
@@ -98,22 +98,14 @@ fn multisig_account(
     config: &ArgentMultisigConfig,
     member_key: Felt,
 ) -> Option<Account> {
-    let mut signers = config
-        .signer_public_keys
-        .iter()
-        .map(|key| {
-            let key = felt::parse(key)?;
-            Some((signer_guid(&key).ok()?, key))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    signers.sort();
+    let (sorted, _) = crate::argent_multisig::normalize(config).ok()?;
     Some(Account {
         network,
         address: felt::parse_non_zero(&record.address)?,
         public_key: member_key,
         authorization: Authorization::ArgentMultisig {
             class_hash: multisig_constants::argent_multisig_class().hash(),
-            query_signer: signers.first()?.1,
+            query_signer: felt::parse(sorted.signer_public_keys.first()?)?,
         },
         deployment: None,
     })
