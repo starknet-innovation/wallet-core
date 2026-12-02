@@ -141,6 +141,12 @@ impl Authorization {
         (package.version == 1 && package.kind == "call-set").then_some(package.authorization)
     }
 
+    /// A relay invite, the identifier's other package, which this build does not import yet.
+    pub(crate) fn is_relay(content: &str) -> bool {
+        serde_json::from_str::<serde_json::Value>(content)
+            .is_ok_and(|package| package["version"] == 1 && package["kind"] == "relay")
+    }
+
     pub(super) fn config(&self) -> ArgentMultisigConfig {
         ArgentMultisigConfig {
             threshold: self.threshold,

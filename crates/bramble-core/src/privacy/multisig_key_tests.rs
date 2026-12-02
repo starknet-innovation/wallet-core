@@ -377,3 +377,30 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     assert_eq!((cards[0].signed, cards[0].threshold), (2, 2));
     assert!(cards[0].prepared_here);
 }
+
+#[test]
+fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
+    let pair = Pair::new();
+    let wrap = |content: &str| -> Value {
+        let recipient = pair.wallets[1].nostr_public_key().unwrap();
+        let event = pair.wallets[0]
+            .with_phrase(|phrase| {
+                Ok(wallet_core::wrap_nostr_application_data(
+                    phrase,
+                    0,
+                    0,
+                    &recipient,
+                    crate::coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
+                    content,
+                    NOW,
+                    None,
+                )?)
+            })
+            .unwrap();
+        serde_json::from_str(&event).unwrap()
+    };
+    let garbage = wrap(r#"{"version":1,"kind":"call-set","authorization":{}}"#);
+    assert_eq!(pair.import(&garbage, &pair.guids).received, 1);
+    let relay = wrap(r#"{"version":1,"kind":"relay","invite":{}}"#);
+    assert_eq!(pair.import(&relay, &pair.guids).received, 0);
+}
