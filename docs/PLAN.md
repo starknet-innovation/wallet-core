@@ -1666,7 +1666,13 @@ Not parity:
   in `ffi_nostr_multisig.rs`; only the funding list leaves Braavos out, a screen's choice), and
   the class check before a multisig is created: `accounts::multisig_declared` re-hashes the
   declared CASM (Blake2s, through `starknet-rust-core`, which Krusty already brings) against the
-  pinned compiled class hash.
+  pinned compiled class hash. Bramble's catalog may carry that pin as `compiledClassHash` (read
+  first; `class_declared.rs`'s literal is the fallback until the generator emits it), and
+  `tests/class_declared.rs` holds the pin to the published CASM.
+- Adding a co-signer by account address (`getMultisigSignerAccount`) is
+  `accounts::signer_account`, exported as `MultisigSignerAccountRead`: the class at a pinned
+  block, then OpenZeppelin's `get_public_key` or the Argent Stark owner; anything else is refused
+  with the extension's sentences.
 
 ## Generic and Bramble
 

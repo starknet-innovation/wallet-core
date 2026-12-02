@@ -94,6 +94,7 @@ mod multisig_proposal_parity;
 mod multisig_refusals_parity;
 mod multisig_remove_intent;
 mod multisig_signature_import;
+mod multisig_signer_account;
 mod multisig_signers_parity;
 mod multisig_sync_import;
 mod multisig_tx_binding;

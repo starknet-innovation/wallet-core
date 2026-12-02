@@ -70,6 +70,7 @@ pub use kms::Ladder;
 mod multisig_guard;
 mod multisig_intents;
 mod multisig_rpc;
+mod multisig_signer_account;
 mod multisig_store;
 mod multisig_tx;
 mod multisig_tx_device;
@@ -166,6 +167,7 @@ pub use ledger_reader::{
 };
 pub use ledger_wallet::{ledger_account_activity_requests, LedgerAccountRequest};
 pub use multisig_rpc::{MultisigAuthorityRead, MultisigAuthorityStatus, MultisigStateRead};
+pub use multisig_signer_account::{MultisigSignerAccount, MultisigSignerAccountRead};
 pub use multisig_tx::{
     ConfigChange, IntentState, MultisigCall, MultisigCallReview, MultisigIntent,
     MultisigIntentReview, MultisigProposal, MultisigProposalRequest, MultisigSubmission,

@@ -301,6 +301,7 @@ fn multisig_transactions_take_and_return_no_key() {
         if !file.starts_with("multisig_tx")
             && file != "multisig_rpc.rs"
             && file != "multisig_guard.rs"
+            && file != "multisig_signer_account.rs"
         {
             continue;
         }
@@ -328,6 +329,7 @@ fn multisig_transactions_take_and_return_no_key() {
         "multisig_intent_review",
         "multisig_fee_replacement",
         "remove_multisig_intent",
+        "signer_account",
     ] {
         assert!(
             seen.iter().any(|seen| seen == name),
