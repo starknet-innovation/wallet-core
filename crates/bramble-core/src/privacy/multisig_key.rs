@@ -11,9 +11,7 @@ use crate::account_store::VaultPayload;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::WalletCore;
-use crate::{
-    argent_multisig, contacts, coordination, felt, kms, networks, nostr, CoreError, NetworkId,
-};
+use crate::{contacts, coordination, felt, kms, networks, nostr, CoreError, NetworkId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum MultisigStrk20KeyStatus {
@@ -68,25 +66,6 @@ fn signer_guids(
         .authority()
         .ok_or_else(|| refused("multisig authority unavailable"))?;
     Ok(guids.iter().map(felt::canonical).collect())
-}
-
-pub(super) fn require_local(
-    vault: &VaultPayload,
-    network: NetworkId,
-    guids: &[String],
-) -> Result<(), CoreError> {
-    if vault.accounts.iter().any(|account| {
-        account.network() == network
-            && crate::wallet_accounts::signing_record(vault, &account.id).is_ok()
-            && account.family() != crate::AccountFamily::Braavos
-            && crate::ledger::record_device(account).is_none()
-            && argent_multisig::signer_guid_hex(&account.public_key)
-                .is_ok_and(|guid| guids.contains(&guid))
-    }) {
-        Ok(())
-    } else {
-        Err(refused("wallet has no local multisig signer"))
-    }
 }
 
 fn scope_for(record: &Record) -> Result<(Scope, config::Route), CoreError> {
@@ -152,7 +131,7 @@ impl WalletCore {
         event: &nostr::NostrEvent,
         guids: &[String],
     ) -> Result<bool, CoreError> {
-        let Ok((scope, route)) = scope_for(record) else {
+        let Ok((scope, _)) = scope_for(record) else {
             return Ok(false);
         };
         let saved = contacts::load(self.data_dir())?;
@@ -162,9 +141,6 @@ impl WalletCore {
             }
             // Recheck after the chain read, before mutating the encrypted vault.
             self.multisig_record(&record.id)?;
-            if require_local(&session.payload, route.network, guids).is_err() {
-                return Ok(false);
-            }
             let Some(mut opened) = nostr::open(session.payload.phrase()?, event) else {
                 return Ok(false);
             };
@@ -263,7 +239,7 @@ impl WalletCore {
         })
     }
 
-    /// Creates a scoped viewing key for a live local signer, or reports the existing state.
+    /// Creates a scoped viewing key under a live authority read, or reports the existing state.
     pub fn create_multisig_strk20_key(
         &self,
         multisig_id: String,
@@ -271,12 +247,8 @@ impl WalletCore {
     ) -> Result<MultisigStrk20KeyStatus, CoreError> {
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
-            let (scope, route) = scope_for(&record)?;
-            require_local(
-                &session.payload,
-                route.network,
-                &signer_guids(self, &record, &read)?,
-            )?;
+            let (scope, _) = scope_for(&record)?;
+            signer_guids(self, &record, &read)?;
             let status = scope.status(&session.payload);
             if status != MultisigStrk20KeyStatus::Absent {
                 return Ok(status);
@@ -298,10 +270,9 @@ impl WalletCore {
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
-            let (scope, route) = scope_for(&record)?;
+            let (scope, _) = scope_for(&record)?;
             let guids = signer_guids(self, &record, &read)?;
             let vault = &session.payload;
-            require_local(vault, route.network, &guids)?;
             if scope.status(vault) != MultisigStrk20KeyStatus::Held {
                 return Err(refused("multisig viewing key is absent or in conflict"));
             }
@@ -357,9 +328,7 @@ impl WalletCore {
                         .map_err(|_| PrivacyError::UnknownAccount)?;
                     let (scope, route) =
                         scope_for(&record).map_err(|_| PrivacyError::NotConfigured)?;
-                    let guids = signer_guids(&self, &record, &read)
-                        .map_err(|_| PrivacyError::UnknownAccount)?;
-                    require_local(&session.payload, route.network, &guids)
+                    signer_guids(&self, &record, &read)
                         .map_err(|_| PrivacyError::UnknownAccount)?;
                     let identity = scope
                         .usable_key(&session.payload)

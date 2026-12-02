@@ -6,7 +6,8 @@ use wallet_core::SecretFelt;
 use crate::vault_rules::{scope_id, MAX_MULTISIG_KEYS, MULTISIG_VIEWING_KEY_SCHEME};
 use crate::vault_wire::{MultisigConflict, MultisigKey};
 
-use super::{config, felt, refused, CoreError, MultisigStrk20KeyStatus, Record, VaultPayload};
+use super::{config, felt, refused, CoreError, MultisigStrk20KeyStatus, Record};
+use crate::account_store::VaultPayload;
 
 #[derive(Clone)]
 pub(super) struct Scope {
