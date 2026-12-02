@@ -9,6 +9,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     sender
         .create_multisig_strk20_key(account.clone(), pair.read_for(sender))
         .unwrap();
+    pair.share();
     let session = sender
         .clone()
         .prepare_multisig_strk20_registration(account.clone(), pair.read_for(sender))

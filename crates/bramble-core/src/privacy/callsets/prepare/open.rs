@@ -108,6 +108,13 @@ impl WalletCore {
             )?;
             callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
+            super::super::require_shared_key(
+                self.data_dir(),
+                &session.payload,
+                &record,
+                route.network,
+                &config.signer_public_keys,
+            )?;
             Strk20CallSetPreparation::open(&self, record, route, config, authority, None, false)
         })
     }

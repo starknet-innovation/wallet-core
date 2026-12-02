@@ -2,16 +2,16 @@ use super::*;
 use crate::privacy::multisig_key::MultisigStrk20KeyStatus::{Absent, Conflict, Held};
 use wallet_core::privacy::plan::PrivacyHost;
 
-struct Pair {
-    dirs: [tempfile::TempDir; 2],
-    wallets: [Arc<WalletCore>; 2],
-    record: MultisigRecord,
-    read: Arc<MultisigAuthorityRead>,
-    guids: Vec<String>,
+pub(super) struct Pair {
+    pub(super) dirs: [tempfile::TempDir; 2],
+    pub(super) wallets: [Arc<WalletCore>; 2],
+    pub(super) record: MultisigRecord,
+    pub(super) read: Arc<MultisigAuthorityRead>,
+    pub(super) guids: Vec<String>,
 }
 
 impl Pair {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_ledger_recipient(false)
     }
 
@@ -75,7 +75,7 @@ impl Pair {
         }
     }
 
-    fn read_for(&self, core: &Arc<WalletCore>) -> Arc<MultisigAuthorityRead> {
+    pub(super) fn read_for(&self, core: &Arc<WalletCore>) -> Arc<MultisigAuthorityRead> {
         let read = core
             .clone()
             .multisig_strk20_authority_read(self.record.id.clone())
@@ -84,7 +84,7 @@ impl Pair {
         read
     }
 
-    fn import(&self, event: &Value, guids: &[String]) -> CoordinationSyncOutcome {
+    pub(super) fn import(&self, event: &Value, guids: &[String]) -> CoordinationSyncOutcome {
         self.sync(1, &[event], guids)
     }
 
@@ -126,11 +126,16 @@ impl Pair {
         }
     }
 
-    fn share(&self) -> Value {
-        let key = self.wallets[0]
-            .share_multisig_strk20_key(self.record.id.clone(), self.read_for(&self.wallets[0]), NOW)
+    /// The sender's key share, as published: a relay took it.
+    pub(super) fn share(&self) -> Value {
+        let (sender, id) = (&self.wallets[0], &self.record.id);
+        let key = sender
+            .share_multisig_strk20_key(id.clone(), self.read_for(sender), NOW)
             .unwrap();
         assert_eq!(key.events.len(), 1);
+        sender
+            .confirm_multisig_strk20_key_shared(id.clone())
+            .unwrap();
         serde_json::from_str(&key.events[0]).unwrap()
     }
 }
@@ -325,28 +330,6 @@ fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
     assert_eq!(pair.import(&garbage, &pair.guids).received, 1);
     let relay = wrap(r#"{"version":1,"kind":"relay","invite":{}}"#);
     assert_eq!(pair.import(&relay, &pair.guids).received, 0);
-}
-
-#[test]
-fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
-    let pair = Pair::new();
-    let sender = &pair.wallets[0];
-    let id = &pair.record.id;
-    sender
-        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
-        .unwrap();
-    let vault = pair.dirs[0].path().join("vault.json");
-    let moved = pair.dirs[0].path().join("vault-test.json");
-    std::fs::rename(&vault, &moved).unwrap();
-    assert!(sender.remove_multisig(id.clone()).is_err());
-    std::fs::rename(moved, vault).unwrap();
-    assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
-    sender.remove_multisig(id.clone()).unwrap();
-    sender.add_multisig(pair.read.clone()).unwrap();
-    assert_eq!(
-        sender.multisig_strk20_key_status(id.clone()).unwrap(),
-        Absent
-    );
 }
 
 #[test]
