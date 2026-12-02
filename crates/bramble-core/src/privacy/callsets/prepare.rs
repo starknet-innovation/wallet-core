@@ -451,7 +451,14 @@ impl Strk20CallSetPreparation {
                 })? {
                     return Err(refused("STRK20 CallSet authorization conflict"));
                 }
-                let review = card(store.get(&id)?, &record, &self.route, &self.authority, &key)?;
+                let review = card(
+                    &session.payload,
+                    store.get(&id)?,
+                    &record,
+                    &self.route,
+                    &self.authority,
+                    &key,
+                )?;
                 Ok(Strk20ProofStep::Held { review })
             })
             .map_err(|error| match error {
