@@ -65,6 +65,7 @@ mod dapp_watch_nft;
 mod ffi_surface;
 mod ffi_surface_nfts;
 mod ffi_surface_signatures;
+mod ffi_surface_strk20;
 mod fixtures;
 mod gasless;
 mod gasless_journal;

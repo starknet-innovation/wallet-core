@@ -23,6 +23,10 @@ pub(super) struct Continuation {
     /// proves with exactly this fee, never a new quote, since the signed calldata names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) plan: Option<HeldFee>,
+    /// A relayed proof the relay accepted (the extension's relay `submitted`). The maturity
+    /// journal, not this flag, is what stops a second write.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) submitted: bool,
 }
 
 /// A frozen relay fee withdrawal: canonical felts and a decimal amount.
@@ -139,6 +143,41 @@ impl Store {
         if !held.proved {
             held.proved = true;
             public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// A relayed proof the relay accepted.
+    pub(super) fn mark_submitted(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let held = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == id)
+            .and_then(|row| row.held.as_mut())
+            .filter(|held| held.proved)
+            .ok_or_else(|| refused("STRK20 CallSet proof not found"))?;
+        if !held.submitted {
+            held.submitted = true;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// A proved request that can never be sent (its proof window closed before any write was
+    /// journaled) is forgotten with its proof, so the action is reviewed and prepared again.
+    pub(super) fn forget_proved(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let Some(row) = self.rows.iter_mut().find(|row| row.authorization.id == id) else {
+            return Ok(());
+        };
+        if row
+            .held
+            .as_ref()
+            .is_some_and(|held| held.proved && !held.submitted)
+        {
+            let file = super::proof_record::proof_file(&row.authorization)?;
+            row.held = None;
+            public_store::write(dir, FILE, self)?;
+            public_store::remove(dir, &file)?;
         }
         Ok(())
     }
@@ -278,6 +317,7 @@ mod tests {
             pool_nonce: "0x2a".into(),
             proved: false,
             plan: None,
+            submitted: false,
         };
         assert!(store
             .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)
