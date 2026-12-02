@@ -1,13 +1,15 @@
 //! A multisig's proved send or unshield relayed once: the window check, the journal before
-//! handoff, an expired proof forgotten, and an unknown outcome held until "Unlock anyway".
+//! handoff, an expired proof forgotten, and an unknown outcome held until "Unlock anyway". Also
+//! the cards' `offer` and `refresh`, and refreshing a relay proof.
 
 use super::multisig_key_tests::Pair;
 use super::multisig_spend_tests::{http, rpc, script, sign_both, FEE_RECIPIENT, RECIPIENT, STRK};
 use super::*;
 use crate::privacy::types::PrivacyReply;
 use crate::{
-    Strk20CallSetReview, Strk20ProofPurpose as Purpose, Strk20ProofStep, Strk20RelaySubmission,
-    Strk20SpendKind, Strk20SpendStep as Step,
+    Strk20CallSetOffer as Offer, Strk20CallSetReview, Strk20ProofError,
+    Strk20ProofPurpose as Purpose, Strk20ProofStep, Strk20RelaySubmission, Strk20SpendKind,
+    Strk20SpendStep as Step,
 };
 use starknet_types_core::hash::{Poseidon, StarkHash};
 use wallet_core::Felt;
@@ -214,4 +216,78 @@ fn a_tampered_held_fee_or_unproved_row_is_not_submitted() {
     assert!(submit(&pair, &held.id).is_err());
     std::fs::write(&file, &original).unwrap();
     submit(&pair, &held.id).unwrap();
+}
+
+/// Answers a refresh's reads: `None` when the proof can still be sent.
+fn refreshed(pair: &Pair, id: &str, tip: u64, validity: u64) -> Result<(), Strk20ProofError> {
+    let sender = &pair.wallets[0];
+    let refresh = sender
+        .clone()
+        .refresh_multisig_strk20(id.into(), pair.read_for(sender))
+        .map_err(|_| Strk20ProofError::Refused)?;
+    let mut step = refresh.advance(PrivacyReply::Start { now_ms: 0 })?;
+    while let Some(Strk20ProofStep::Rpc { id, purpose, .. }) = step {
+        let result = match purpose {
+            Purpose::BlockNumber => json!(tip),
+            Purpose::ProofValidity => json!([felt::canonical(&Felt::from(validity))]),
+            _ => panic!("unexpected refresh read"),
+        };
+        step = refresh.advance(rpc(id, result))?;
+    }
+    assert!(step.is_none());
+    Ok(())
+}
+
+#[test]
+fn cards_offer_sign_share_then_send_for_the_proving_wallet() {
+    let pair = Pair::new();
+    let script = script(&pair);
+    let session = script.open(Strk20SpendKind::PrivateSend);
+    script.review(&session).unwrap();
+    let held = script.hold(&session.confirm_multisig().unwrap());
+    assert_eq!((held.offer, held.refresh), (Offer::Sign, false));
+    let before_co_owner_signed = sign_both(&pair, &held);
+    assert_eq!(before_co_owner_signed.offer, Offer::Sign);
+    let ready = card(&pair);
+    assert_eq!((ready.offer, ready.refresh), (Offer::Share, false));
+
+    let pair = Pair::new();
+    let (held, _) = proved(&pair, Strk20SpendKind::Unshield);
+    let relay = card(&pair);
+    assert_eq!(
+        (relay.id, relay.offer, relay.refresh),
+        (held.id, Offer::Send, true)
+    );
+}
+
+#[test]
+fn refresh_keeps_a_fresh_proof_and_forgets_an_expired_one() {
+    let pair = Pair::new();
+    let (held, block) = proved(&pair, Strk20SpendKind::PrivateSend);
+    refreshed(&pair, &held.id, block + 1, 10).unwrap();
+    assert!(card(&pair).proof_ready);
+    // A relay in flight holds the scope, and its proof is not dropped under it.
+    let submission = submit(&pair, &held.id).unwrap();
+    assert!(refreshed(&pair, &held.id, block + 11, 10).is_err());
+    drop(submission);
+    assert!(card(&pair).proof_ready);
+    assert!(matches!(
+        refreshed(&pair, &held.id, block + 11, 10),
+        Err(Strk20ProofError::HeldProofExpired)
+    ));
+    let gone = card(&pair);
+    assert!(!gone.proof_ready && !gone.prepared_here && !gone.refresh);
+    assert!(refreshed(&pair, &held.id, block + 1, 10).is_err());
+
+    // Once the relay accepted the proof, expiry never repeats the action.
+    let pair = Pair::new();
+    let (held, block) = proved(&pair, Strk20SpendKind::PrivateSend);
+    let submission = submit(&pair, &held.id).unwrap();
+    let Step::RelayExecute { id, .. } = checked(&submission, block + 1, 10).unwrap() else {
+        panic!("expected the relay write");
+    };
+    let reply = json!({"jsonrpc": "2.0", "id": id, "result": {"transaction_hash": HASH}});
+    submission.advance(http(id, reply)).unwrap();
+    assert!(refreshed(&pair, &held.id, block + 11, 10).is_err());
+    assert!(card(&pair).proof_ready);
 }

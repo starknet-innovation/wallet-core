@@ -20,6 +20,7 @@ pub(crate) mod proof_record;
 mod relay_submit;
 pub use relay_submit::Strk20RelaySubmission;
 mod store;
+mod window;
 mod wire;
 pub(crate) use prepare::RelayTerms;
 pub use prepare::Strk20CallSetPreparation;
@@ -27,6 +28,8 @@ pub(crate) use store::FILE;
 use store::{Row, Store};
 pub(crate) use wire::Authorization;
 pub use wire::Strk20CallSetKind;
+mod refresh;
+pub use refresh::Strk20ProofRefresh;
 use wire::{Fragment, State};
 
 #[derive(uniffi::Record)]
@@ -48,6 +51,21 @@ pub struct Strk20CallSetReview {
     pub fee_recipient: Option<String>,
     /// The relay accepted this wallet's proof of it.
     pub submitted: bool,
+    /// What the panel offers next (the extension's card `offer`).
+    pub offer: Strk20CallSetOffer,
+    /// A relay proof whose window can be checked and, once expired, prepared again
+    /// (`refresh_multisig_strk20`).
+    pub refresh: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Strk20CallSetOffer {
+    /// A local signer of this wallet has not signed a collecting round.
+    Sign,
+    /// Return the fragments to co-owners.
+    Share,
+    /// This wallet holds the relay proof (`submit_multisig_strk20_relay`).
+    Send,
 }
 
 // The caller holds the maturity lock and the unlocked session.
@@ -125,6 +143,7 @@ fn live_authority(
 }
 
 fn card(
+    vault: &crate::account_store::VaultPayload,
     row: &Row,
     record: &Record,
     route: &Route,
@@ -134,6 +153,16 @@ fn card(
     use wallet_core::privacy::proof::ReviewedAction;
     let auth = &row.authorization;
     let (action, fee) = auth.review(record, route, authority, key)?;
+    // The extension's relay row: this wallet's proof of a send or unshield.
+    let relay = auth.request.is_relayed() && row.held.as_ref().is_some_and(|held| held.proved);
+    let unsigned = vault.accounts.iter().any(|account| {
+        account.network() == route.network
+            && auth.signer_public_keys.contains(&account.public_key)
+            && !auth
+                .fragments
+                .iter()
+                .any(|part| part.public_key == account.public_key)
+    });
     let (kind, token, amount, recipient) = match action {
         ReviewedAction::Register => (Strk20CallSetKind::Register, None, None, None),
         ReviewedAction::Deposit {
@@ -184,6 +213,14 @@ fn card(
         fee_amount: fee.map(|fee| fee.amount.to_string()),
         fee_recipient: fee.map(|fee| felt::canonical(&fee.recipient)),
         submitted: row.held.as_ref().is_some_and(|held| held.submitted),
+        offer: if relay {
+            Strk20CallSetOffer::Send
+        } else if auth.state == State::Collecting && unsigned {
+            Strk20CallSetOffer::Sign
+        } else {
+            Strk20CallSetOffer::Share
+        },
+        refresh: relay,
     })
 }
 
@@ -246,7 +283,9 @@ impl WalletCore {
                 .rows
                 .iter()
                 .filter(|row| row.authorization.account_id == multisig_id)
-                .filter_map(|row| card(row, &record, &route, &authority, &key).ok())
+                .filter_map(|row| {
+                    card(&session.payload, row, &record, &route, &authority, &key).ok()
+                })
                 .collect())
         })
     }
@@ -281,7 +320,7 @@ impl WalletCore {
                     .iter()
                     .any(|part| part.public_key == signer.public_key)
             {
-                return card(row, &record, &route, &authority, &key);
+                return card(&session.payload, row, &record, &route, &authority, &key);
             }
             let sig = sign_for(&session.payload, signer, &auth.hash)?;
             let mut updated = auth.clone();
@@ -296,7 +335,14 @@ impl WalletCore {
             })? {
                 return Err(refused("STRK20 CallSet authorization conflict"));
             }
-            card(store.get(&id)?, &record, &route, &authority, &key)
+            card(
+                &session.payload,
+                store.get(&id)?,
+                &record,
+                &route,
+                &authority,
+                &key,
+            )
         })
     }
 

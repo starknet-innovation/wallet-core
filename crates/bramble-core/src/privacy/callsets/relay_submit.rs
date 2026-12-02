@@ -6,32 +6,21 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use wallet_core::privacy::proof::{CallAndProof, ReviewedAction};
-use wallet_core::privacy::{proof_validity_request, within_proof_window};
-use wallet_core::send::judge;
 use wallet_core::send::maturity::{LiveClaim, MaturityRecord, MaturityScope};
 use wallet_core::send::maturity_store::{release_pending_write, MaturityStore};
 use wallet_core::send::proof_relay::{self, FeeWithdrawal, PendingRelay, RelaySpend};
-use wallet_core::send::rpc_bodies;
-
 use zeroize::Zeroize;
 
-use super::super::proof_host::public_rpc;
-use super::super::proof_steps::{Strk20ProofError, Strk20ProofPurpose};
+use super::super::proof_steps::Strk20ProofError;
 use super::super::spend::settle_relay;
 use super::super::spend_types::{
     Strk20SpendError as Error, Strk20SpendKind, Strk20SpendStep as Step,
 };
 use super::super::types::{PrivacyError, PrivacyReply};
+use super::window::{Ids, Read, Request, Window};
 use super::{config, live_authority, maturity, proof_record, refused, route_for, CoreError, Store};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::{felt, NetworkId, WalletCore};
-
-const RPC_TIMEOUT_MS: u64 = 20_000;
-
-struct Request {
-    id: u64,
-    deadline: u64,
-}
 
 /// What the relay is handed once the window holds.
 struct Ready {
@@ -43,9 +32,7 @@ struct Ready {
 }
 
 enum Stage {
-    Start(Box<Ready>),
-    Tip(Box<Ready>, Request),
-    Validity(Box<Ready>, u64, Request),
+    Window(Box<Ready>, Window),
     Execute(PendingRelay, Request),
     Closed,
 }
@@ -62,7 +49,7 @@ pub struct Strk20RelaySubmission {
     url: String,
     unix_ms: u64,
     maturity: maturity::MaturityAccess,
-    stage: Mutex<(Stage, u64)>,
+    stage: Mutex<(Stage, Ids)>,
 }
 
 #[uniffi::export]
@@ -135,14 +122,17 @@ impl WalletCore {
                 unix_ms,
                 maturity,
                 stage: Mutex::new((
-                    Stage::Start(Box::new(Ready {
-                        claim,
-                        proof,
-                        proving_block: held.proving_block,
-                        fee,
-                        unshield,
-                    })),
-                    1 << 40,
+                    Stage::Window(
+                        Box::new(Ready {
+                            claim,
+                            proof,
+                            proving_block: held.proving_block,
+                            fee,
+                            unshield,
+                        }),
+                        Window::Start,
+                    ),
+                    Ids(1 << 40),
                 )),
             }))
         })
@@ -205,7 +195,7 @@ impl Strk20RelaySubmission {
             .stage
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (stage, next_id) = &mut *guard;
+        let (stage, ids) = &mut *guard;
         let stage = std::mem::replace(stage, Stage::Closed);
         let core = self.core.upgrade();
         let result = match stage {
@@ -218,7 +208,7 @@ impl Strk20RelaySubmission {
                 .as_deref()
                 .filter(|core| core.session_generation() == Some(self.generation))
             {
-                Some(core) => self.step(core, stage, next_id, &reply),
+                Some(core) => self.step(core, stage, ids, &reply),
                 None => Err(PrivacyError::Locked.into()),
             },
         };
@@ -236,60 +226,25 @@ impl Strk20RelaySubmission {
         &self,
         core: &WalletCore,
         stage: Stage,
-        next_id: &mut u64,
+        ids: &mut Ids,
         reply: &PrivacyReply,
     ) -> Result<(Stage, Step), Error> {
         let now = core.now().monotonic_ms;
-        let mut request = |timeout: u64| {
-            *next_id += 1;
-            Request {
-                id: *next_id,
-                deadline: now.saturating_add(timeout),
-            }
+        let Stage::Window(ready, window) = stage else {
+            return Err(PrivacyError::OutOfOrder.into());
         };
-        let body = |request: &Request| match reply {
-            PrivacyReply::Rpc { id, body, .. } if *id == request.id && now < request.deadline => {
-                Ok(body.as_str())
+        match window.advance(reply, (now, ids), &self.scope.pool, ready.proving_block)? {
+            Read::Ask(window, step) => {
+                Ok((Stage::Window(ready, window), Step::Proof { step: *step }))
             }
-            _ => Err(Error::from(Strk20ProofError::ServiceUnavailable)),
-        };
-        match stage {
-            Stage::Start(ready) if matches!(reply, PrivacyReply::Start { .. }) => {
-                let tip = request(RPC_TIMEOUT_MS);
-                let step = rpc(
-                    &tip,
-                    rpc_bodies::block_number(tip.id),
-                    Strk20ProofPurpose::BlockNumber,
-                );
-                Ok((Stage::Tip(ready, tip), step))
+            Read::Expired => {
+                // No write was journaled, so the proof can never be used: forget it.
+                Store::load(core.data_dir())
+                    .and_then(|mut store| store.forget_proved(core.data_dir(), &self.id))
+                    .map_err(|_| Strk20ProofError::Refused)?;
+                Err(Error::ProofExpired)
             }
-            Stage::Tip(ready, tip) => {
-                let next_block = judge::block_number(judge::answer(body(&tip)?, tip.id))
-                    .and_then(|tip| tip.checked_add(1))
-                    .ok_or(Strk20ProofError::ServiceUnavailable)?;
-                let read = request(RPC_TIMEOUT_MS);
-                let step = rpc(
-                    &read,
-                    proof_validity_request(read.id, &self.scope.pool),
-                    Strk20ProofPurpose::ProofValidity,
-                );
-                Ok((Stage::Validity(ready, next_block, read), step))
-            }
-            Stage::Validity(ready, next_block, read) => {
-                let validity = match judge::single_felt(judge::answer(body(&read)?, read.id)) {
-                    judge::CallAnswer::Value(Some(validity)) => validity,
-                    _ => return Err(Strk20ProofError::ServiceUnavailable.into()),
-                };
-                if !within_proof_window(ready.proving_block, next_block, &validity) {
-                    // No write was journaled, so the proof can never be used: forget it.
-                    Store::load(core.data_dir())
-                        .and_then(|mut store| store.forget_proved(core.data_dir(), &self.id))
-                        .map_err(|_| Strk20ProofError::Refused)?;
-                    return Err(Error::ProofExpired);
-                }
-                self.dispatch(core, *ready, request(proof_relay::TIMEOUT_MS))
-            }
-            _ => Err(PrivacyError::OutOfOrder.into()),
+            Read::Fresh => self.dispatch(core, *ready, ids.next(now, proof_relay::TIMEOUT_MS)),
         }
     }
 
@@ -363,11 +318,5 @@ impl Strk20RelaySubmission {
                 .and_then(|mut store| store.mark_submitted(core.data_dir(), &self.id));
         }
         step
-    }
-}
-
-fn rpc(request: &Request, body: String, purpose: Strk20ProofPurpose) -> Step {
-    Step::Proof {
-        step: public_rpc(request.id, body, purpose, request.deadline),
     }
 }

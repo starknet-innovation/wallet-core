@@ -300,7 +300,9 @@ Grep first; extend in place rather than adding a sibling.
   its frozen fee to the CallSet preparation (`spend_multisig::confirm_multisig`, `RelayTerms`),
   whose held row keeps it (`HeldFee`) and whose review decodes it (`held::relay_call_set_fee`). Its
   proof is relayed by `callsets::relay_submit` (`Strk20RelaySubmission`) through the same
-  `PendingRelay` journal and `spend::settle_relay` a single signer's uses, never a second path.
+  `PendingRelay` journal and `spend::settle_relay` a single signer's uses, never a second path. The
+  proof window both submit and `refresh_multisig_strk20` read is `callsets::window`; a card's next
+  step is `Strk20CallSetOffer`.
 - Nostr relay work lives beside the keys in `crates/wallet-core/src/nostr/`: the relay-URL
   grammar (`relay_url::is_nostr_relay_url`, which a custom RPC URL shares as
   `is_custom_rpc_url`; the endpoint redactor `redact_endpoints` sits beside it), relay selection, frame parsing, gift-wrap batches and
