@@ -304,7 +304,8 @@ impl Strk20CallSetPreparation {
                     running.preparation.deadline_ms().unwrap_or(u64::MAX),
                 )
             }
-            PrepareStep::Held(held) => self.persist(host.wallet, &held.held),
+            // The preparation, and its scope claim, outlive this write (`advance` drops it after).
+            PrepareStep::Held { held } => self.persist(host.wallet, &held),
             PrepareStep::Failed { refusal } => Err(refusal.into()),
             _ => Err(Strk20ProofError::Refused),
         }
