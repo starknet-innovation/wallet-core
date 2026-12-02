@@ -11,8 +11,8 @@ use wallet_core::send::multisig_invoke_plan::SubmitPlan;
 use wallet_core::send::rpc_bodies;
 
 use super::{
-    invalid, matching_proof, maturity, review, route_for, CoreError, Record, SigningIntent,
-    WalletCore,
+    invalid, matching_proof, maturity, proof_base_block, review, route_for, CoreError, Record,
+    SigningIntent, WalletCore,
 };
 use crate::multisig_tx::{MultisigTxFailure as Failure, MultisigTxStep as Step};
 use crate::send::types::{RpcPurpose, SendError, StepReply};
@@ -258,16 +258,14 @@ pub(crate) fn observe(
     record: &Record,
     intent: &SigningIntent,
 ) -> Result<(), CoreError> {
-    let Some(facts) = intent.prepared.proof_facts.as_ref() else {
+    if intent.prepared.proof_facts.is_none() {
         return Ok(());
-    };
-    let facts = facts
-        .iter()
-        .map(|value| felt::parse_canonical(value))
-        .collect::<Option<Vec<_>>>()
+    }
+    let proving_block = intent
+        .prepared
+        .checked_proof_facts()
+        .and_then(|facts| proof_base_block(&facts))
         .ok_or_else(invalid)?;
-    let proving_block =
-        wallet_core::privacy::prover::proof_base_block(&facts).ok_or_else(invalid)?;
     let route = route_for(record)?;
     let account = felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?;
     let hash =
