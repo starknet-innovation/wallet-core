@@ -22,7 +22,6 @@ use crate::{felt, Error};
 
 const PINNED_READ_ATTEMPTS: u32 = 3;
 const CONTRACT_NOT_FOUND: i64 = 20;
-const BLOCK_NOT_FOUND: i64 = 24;
 
 /// `requireFelt`'s refusal for the address.
 pub const INVALID_ADDRESS: &str = "Invalid signer account address";
@@ -180,6 +179,7 @@ impl SignerAccountRead {
     }
 
     fn advance(&mut self, phase: Phase, answer: Option<Answer>) -> Result<Phase, String> {
+        let missing_block = judge::block_not_found(&answer);
         let result = match answer {
             Some(Answer::Result(result)) => result,
             Some(Answer::Error { code, text }) if !matches!(phase, Phase::ChainId) => {
@@ -195,8 +195,6 @@ impl SignerAccountRead {
                     | Phase::OwnerType { attempt, .. } => Some(*attempt),
                     _ => None,
                 };
-                let missing_block =
-                    code == Some(BLOCK_NOT_FOUND) || text.contains("block not found");
                 return Ok(match attempt {
                     Some(attempt) if missing_block && attempt + 1 < PINNED_READ_ATTEMPTS => {
                         Phase::Block {
