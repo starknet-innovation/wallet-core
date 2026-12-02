@@ -59,7 +59,7 @@ impl WalletCore {
             let authority = crate::privacy::callsets::live_authority(&self, &read, &record)?;
             let key = crate::privacy::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
-            let reviewed = auth.review(&record, &route, &authority, &key)?;
+            let (reviewed, _) = auth.review(&record, &route, &authority, &key)?;
             let proved = match row.held.as_ref().filter(|held| held.proved) {
                 Some(held) => {
                     proof_record::load(self.data_dir(), auth, &route, held.proving_block)?

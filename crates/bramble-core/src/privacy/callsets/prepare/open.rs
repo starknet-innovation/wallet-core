@@ -2,6 +2,7 @@
 
 use super::*;
 use wallet_core::accounts::multisig::normalize;
+use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::send::multisig_intent::ConfigSnapshot;
 use wallet_core::send::multisig_invoke::{signature_felts, MultisigSignature};
 
@@ -17,9 +18,12 @@ impl Strk20CallSetPreparation {
         route: Route,
         config: ArgentMultisigConfig,
         authority: (u32, Vec<Felt>),
-        request: Request,
+        (request, relay): (Request, Option<RelayTerms>),
         resume: Option<(Resume, bool)>,
     ) -> Result<Arc<Self>, CoreError> {
+        if relay.is_some() != request.is_relayed() {
+            return Err(refused("invalid STRK20 action"));
+        }
         let account = felt::parse_canonical_non_zero(&record.address)
             .ok_or_else(|| refused("invalid multisig address"))?;
         let scope = MaturityScope::of(route.network, &account, route.pool)
@@ -33,11 +37,20 @@ impl Strk20CallSetPreparation {
         let action = request
             .action()
             .ok_or_else(|| refused("invalid STRK20 action"))?;
-        let historical = if request.kind == Strk20CallSetKind::Register {
-            HistoricalState::Registration
-        } else {
+        // A spend waits on the account, as the single-signer spend does; a shield on its deposit.
+        let historical = if request.kind == Strk20CallSetKind::Deposit {
             HistoricalState::Deposits
+        } else {
+            HistoricalState::Registration
         };
+        let mut actions = vec![action];
+        if let Some(relay) = &relay {
+            actions.push(ReviewedAction::Withdraw {
+                token: relay.fee.token,
+                recipient: relay.fee.recipient,
+                amount: Felt::from(relay.fee.amount),
+            });
+        }
         let preparation = proof_preparation(
             account,
             ProofSigner::Multisig {
@@ -45,7 +58,7 @@ impl Strk20CallSetPreparation {
                 class: multisig_constants::argent_multisig_class().clone(),
             },
             &route,
-            vec![action],
+            actions,
             historical,
             claim,
         )
@@ -65,6 +78,7 @@ impl Strk20CallSetPreparation {
             route,
             config,
             request,
+            relay,
             authority,
             resume,
             maturity,
@@ -111,6 +125,7 @@ impl WalletCore {
                 recipient: None,
                 amount: None,
             },
+            None,
         )
     }
 
@@ -145,6 +160,7 @@ impl WalletCore {
                 recipient: None,
                 amount: Some(raw.low.to_string()),
             },
+            None,
         )
     }
 
@@ -162,14 +178,12 @@ impl WalletCore {
             let continuation = row.held.as_ref().ok_or_else(|| {
                 refused("STRK20 CallSet is not held on this device; prepare it again")
             })?;
-            if auth.state != State::Ready
-                || !matches!(
-                    auth.request.kind,
-                    Strk20CallSetKind::Register | Strk20CallSetKind::Deposit
-                )
-                || auth.request.recipient.is_some()
-            {
-                return Err(refused("STRK20 account CallSet is not ready"));
+            let account_action = matches!(
+                auth.request.kind,
+                Strk20CallSetKind::Register | Strk20CallSetKind::Deposit
+            ) && auth.request.recipient.is_none();
+            if auth.state != State::Ready || !(account_action || auth.request.is_relayed()) {
+                return Err(refused("STRK20 CallSet is not ready"));
             }
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
@@ -188,7 +202,20 @@ impl WalletCore {
                     "multisig signers changed; prepare the CallSet again",
                 ));
             }
-            auth.review(&record, &route, &authority, &key)?;
+            let (_, fee) = auth.review(&record, &route, &authority, &key)?;
+            // `findResumableStrk20Request`: a relayed action resumes only with the fee plan it was
+            // compiled with, and an account action never with one.
+            let held_fee = match &continuation.plan {
+                Some(plan) => Some(plan.fee().ok_or_else(unreadable)?),
+                None => None,
+            };
+            if held_fee != fee {
+                return Err(refused("STRK20 CallSet fee differs from the held quote"));
+            }
+            let relay = fee.map(|fee| RelayTerms {
+                fee,
+                recipient_key: None,
+            });
             let config = auth.config();
             let resume = Resume {
                 held: RedactedHeldProof {
@@ -233,7 +260,7 @@ impl WalletCore {
                 route,
                 config,
                 authority,
-                auth.request.clone(),
+                (auth.request.clone(), relay),
                 Some((resume, recovered)),
             )?;
             if recovered {
@@ -245,11 +272,33 @@ impl WalletCore {
 }
 
 impl WalletCore {
+    /// A reviewed private send or unshield (kind, token, amount, recipient) as a CallSet,
+    /// compiled with the frozen relay fee.
+    pub(crate) fn open_multisig_relay(
+        self: &Arc<Self>,
+        multisig_id: String,
+        read: Arc<MultisigAuthorityRead>,
+        (kind, token, amount, recipient): (Strk20CallSetKind, Felt, u128, Felt),
+        relay: RelayTerms,
+    ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let request = Request {
+            kind,
+            token: Some(felt::canonical(&token)),
+            recipient: Some(felt::canonical(&recipient)),
+            amount: Some(amount.to_string()),
+        };
+        if !request.is_relayed() {
+            return Err(refused("invalid STRK20 action"));
+        }
+        self.open_multisig_callset(multisig_id, read, request, Some(relay))
+    }
+
     fn open_multisig_callset(
         self: &Arc<Self>,
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
         request: Request,
+        relay: Option<RelayTerms>,
     ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
@@ -282,7 +331,15 @@ impl WalletCore {
                     &config.signer_public_keys,
                 )?;
             }
-            Strk20CallSetPreparation::open(self, record, route, config, authority, request, None)
+            Strk20CallSetPreparation::open(
+                self,
+                record,
+                route,
+                config,
+                authority,
+                (request, relay),
+                None,
+            )
         })
     }
 }

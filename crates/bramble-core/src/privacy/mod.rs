@@ -28,6 +28,7 @@ pub(crate) mod shield_plan;
 pub(crate) mod spend;
 mod spend_checks;
 mod spend_quote;
+mod spend_spender;
 pub(crate) mod spend_types;
 mod sponsored_shield;
 pub(crate) mod types;

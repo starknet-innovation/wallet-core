@@ -129,17 +129,18 @@ impl Strk20SpendSession {
                 amount: self.spend.amount,
                 recipient: self.spend.recipient,
             });
+        let acting = self.spender.account()?;
         let claim = prepared.claim.take().ok_or(Strk20ProofError::Refused)?;
         let request = state.request(now.monotonic_ms, proof_relay::TIMEOUT_MS);
         // The maturity lock is held by advance. Hold the vault session through the durable
         // write and handoff, so lock, record removal, and handoff have a single ordering.
         let (relay, body) = core
             .with_session(false, |session| {
-                let current_signer = signing_record(&session.payload, &self.acting.account_id)
+                let current_signer = signing_record(&session.payload, &acting.account_id)
                     .ok()
                     .and_then(|record| felt::parse_non_zero(&record.public_key));
-                if core.lock_epoch.load(Ordering::SeqCst) != self.acting.generation
-                    || current_signer != Some(self.acting.account.public_key)
+                if core.lock_epoch.load(Ordering::SeqCst) != acting.generation
+                    || current_signer != Some(acting.account.public_key)
                 {
                     return Err(CoreError::Locked);
                 }
@@ -196,9 +197,9 @@ impl Strk20SpendSession {
                 Strk20SpendKind::Unshield => "Unshield",
             };
             let entry = Entry {
-                account_id: self.acting.account_id.clone(),
+                account_id: self.spender.account_id().to_owned(),
                 hash: transaction_hash.clone(),
-                network_id: self.acting.network.catalog_id().into(),
+                network_id: self.spender.network().catalog_id().into(),
                 kind: kind_text(ActivityKind::Invoke).into(),
                 status: "pending".into(),
                 summary: summary.into(),

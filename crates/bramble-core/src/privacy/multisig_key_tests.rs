@@ -88,7 +88,12 @@ impl Pair {
         self.sync(1, &[event], guids)
     }
 
-    fn sync(&self, to: usize, events: &[&Value], guids: &[String]) -> CoordinationSyncOutcome {
+    pub(super) fn sync(
+        &self,
+        to: usize,
+        events: &[&Value],
+        guids: &[String],
+    ) -> CoordinationSyncOutcome {
         let recipient = &self.wallets[to];
         let plan = recipient
             .coordination_sync_begin(self.record.id.clone(), NOW)

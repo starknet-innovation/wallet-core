@@ -243,3 +243,6 @@ mod multisig_key_tests;
 
 #[path = "privacy/multisig_share_first_tests.rs"]
 mod multisig_share_first_tests;
+
+#[path = "privacy/multisig_spend_tests.rs"]
+mod multisig_spend_tests;

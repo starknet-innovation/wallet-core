@@ -32,9 +32,9 @@ impl Strk20SpendSession {
             quoted_at: clock.clone(),
         };
         let review = frozen.review(
-            &self.acting.account_id,
+            self.spender.account_id(),
             &self.spend,
-            &token(&self.acting, fee.token)?,
+            &token(self.spender.network(), fee.token)?,
         );
         state.frozen = Some(frozen);
         state.stage = Stage::Review;
@@ -66,7 +66,7 @@ impl Strk20SpendSession {
                 match rpc::verify_chain_id(
                     reply.rpc(&request, now)?,
                     request.id,
-                    self.acting.network,
+                    self.spender.network(),
                 ) {
                     Ok(true) => {}
                     Ok(false) => return Err(Strk20ProofError::WrongChain.into()),
@@ -126,7 +126,7 @@ impl Strk20SpendSession {
                     request.id,
                     status,
                     &body,
-                    self.acting.account.address,
+                    self.spender.address(),
                     quoted_token,
                     bound,
                 ) {
@@ -150,7 +150,7 @@ impl Strk20SpendSession {
         if let Some(read) = checks.reads.pop_front() {
             let request = state.request(now, RPC_TIMEOUT_MS);
             let (body, purpose) =
-                read.request(request.id, &self.spend, &self.acting, &self.route)?;
+                read.request(request.id, &self.spend, self.spender.address(), &self.route)?;
             let step = public_rpc(request.id, body, purpose, request.deadline);
             state.stage = Stage::Public {
                 checks,
@@ -168,17 +168,19 @@ impl Strk20SpendSession {
         now: u64,
         recipient_key: Option<Felt>,
     ) -> Result<Step, Error> {
-        let mut network = networks::info(self.acting.network).clone();
+        let mut network = networks::info(self.spender.network()).clone();
         network.tokens = vec![self.spend.token.clone()];
         if self.spend.token_address != self.fallback {
-            network.tokens.push(token(&self.acting, self.fallback)?);
+            network
+                .tokens
+                .push(token(self.spender.network(), self.fallback)?);
         }
         let limits = &config::routing().limits;
         let mut plan = Box::new(
             PrivacyReadPlan::new(
                 &network,
-                self.acting.account_id.clone(),
-                self.acting.account.address,
+                self.spender.account_id().to_owned(),
+                self.spender.address(),
                 self.route.clone(),
                 limits.clone(),
             )
@@ -187,10 +189,7 @@ impl Strk20SpendSession {
         );
         state.read_namespace += 1;
         let step = plan
-            .advance(
-                &self.host(state.frozen.as_ref()),
-                PrivacyReply::Start { now_ms: now },
-            )
+            .advance(&self.read_host(), PrivacyReply::Start { now_ms: now })
             .map_err(PrivacyError::from)?;
         self.continue_balances(state, plan, recipient_key, now, step)
     }
@@ -205,9 +204,8 @@ impl Strk20SpendSession {
         reply: TimedReply,
     ) -> Result<Step, Error> {
         let now = clock.monotonic_ms;
-        let host = self.host(state.frozen.as_ref());
         match plan
-            .advance(&host, reply.take())
+            .advance(&self.read_host(), reply.take())
             .map_err(PrivacyError::from)?
         {
             PrivacyStep::Finished { state: balances } => {
@@ -218,7 +216,8 @@ impl Strk20SpendSession {
                     if pool_fee != terms.pool_fee || !terms.live(clock) {
                         return Err(Error::ReviewChanged);
                     }
-                    self.spend.check_recipient(core, &self.acting)?;
+                    self.spend.check_recipient(core, &self.spender)?;
+                    let host = self.host(state.frozen.as_ref())?;
                     let step = state
                         .preparation
                         .as_mut()
@@ -238,7 +237,7 @@ impl Strk20SpendSession {
                 if self.spend.token_address == self.fallback {
                     return self.fallback_quote(state, candidate, now);
                 }
-                let strk = token(&self.acting, self.spend.strk)?;
+                let strk = token(self.spender.network(), self.spend.strk)?;
                 match PriceReads::new(&strk, &self.spend.token, now) {
                     Some(reads) => self.next_price(state, candidate, Box::new(reads), now),
                     None => self.fallback_quote(state, candidate, now),
@@ -303,7 +302,7 @@ impl Strk20SpendSession {
             };
             return Ok(step);
         }
-        let strk = token(&self.acting, self.spend.strk)?;
+        let strk = token(self.spender.network(), self.spend.strk)?;
         match reads.ceiling(&strk, &self.spend.token, candidate.pool_fee) {
             Some(ceiling) => Ok(self.quote(
                 state,
