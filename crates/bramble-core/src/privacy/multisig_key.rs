@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use wallet_core::{Felt, SecretFelt};
+use wallet_core::SecretFelt;
 use zeroize::Zeroizing;
 
 use super::{config, plan::PrivacyReadPlan, types::PrivacyError};
@@ -11,7 +11,9 @@ use crate::account_store::VaultPayload;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::WalletCore;
-use crate::{argent_multisig, contacts, coordination, felt, networks, nostr, CoreError, NetworkId};
+use crate::{
+    argent_multisig, contacts, coordination, felt, kms, networks, nostr, CoreError, NetworkId,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum MultisigStrk20KeyStatus {
@@ -41,18 +43,6 @@ pub(crate) const AUTHORITY_MAX_AGE_MS: u64 = 120_000;
 fn refused(reason: &str) -> CoreError {
     CoreError::InvalidInput {
         reason: reason.into(),
-    }
-}
-
-fn random_key() -> Result<Zeroizing<String>, CoreError> {
-    loop {
-        let mut bytes = Zeroizing::new(wallet_core::envelope::random::<32>()?);
-        // Draw uniformly from the 251-bit nonzero scalars, all below the Stark curve order.
-        bytes[0] &= 7;
-        let key = SecretFelt::new(Felt::from_bytes_be(&bytes));
-        if *key.expose_secret() != Felt::ZERO {
-            return Ok(Zeroizing::new(felt::canonical(key.expose_secret())));
-        }
     }
 }
 
@@ -220,11 +210,11 @@ impl WalletCore {
         .flatten()
     }
 
+    /// The keys first: a failure after them leaves the record, which removal can retry, never
+    /// keys a later add of the same multisig would find again.
     pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
         let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
-            super::callsets::remove_account(self.data_dir(), id)?;
-            crate::multisig_store::remove(self.data_dir(), id)?;
             self.commit(session, |vault| {
                 vault
                     .kept
@@ -235,7 +225,9 @@ impl WalletCore {
                     .multisig_strk20_key_conflicts
                     .retain(|row| row.multisig_id != id);
                 Ok(())
-            })
+            })?;
+            super::callsets::remove_account(self.data_dir(), id)?;
+            crate::multisig_store::remove(self.data_dir(), id)
         })
     }
 }
@@ -289,7 +281,7 @@ impl WalletCore {
             if status != MultisigStrk20KeyStatus::Absent {
                 return Ok(status);
             }
-            let key = random_key()?;
+            let key = kms::fresh_viewing_key(&scope.chain_id, &scope.pool_address)?;
             self.commit(session, |vault| scope.store(vault, &key))?;
             Ok(MultisigStrk20KeyStatus::Held)
         })
