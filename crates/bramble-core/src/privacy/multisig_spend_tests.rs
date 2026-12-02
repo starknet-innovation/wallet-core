@@ -12,14 +12,15 @@ use crate::{
 use wallet_core::privacy::hashes::compute_note_id;
 use wallet_core::{Felt, SecretFelt};
 
-const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
-const RECIPIENT: &str = "0x5d1c7e4b1a2f3e6c8d9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1";
-const FEE_RECIPIENT: &str = "0xfee";
+pub(super) const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
+pub(super) const RECIPIENT: &str =
+    "0x5d1c7e4b1a2f3e6c8d9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1";
+pub(super) const FEE_RECIPIENT: &str = "0xfee";
 const RECIPIENT_KEY: &str = "0x456";
 const POOL_FEE: &str = "0x2a";
 const CHAIN: &str = "0x534e5f4d41494e";
 
-fn rpc(id: u64, result: Value) -> PrivacyReply {
+pub(super) fn rpc(id: u64, result: Value) -> PrivacyReply {
     let body = json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string();
     PrivacyReply::Rpc {
         id,
@@ -28,7 +29,7 @@ fn rpc(id: u64, result: Value) -> PrivacyReply {
     }
 }
 
-fn http(id: u64, body: Value) -> PrivacyReply {
+pub(super) fn http(id: u64, body: Value) -> PrivacyReply {
     PrivacyReply::Http {
         id,
         status: 200,
@@ -48,7 +49,7 @@ fn notes() -> Value {
     })
 }
 
-struct Script<'a> {
+pub(super) struct Script<'a> {
     pair: &'a Pair,
     key: SecretFelt,
     own_key: String,
@@ -56,7 +57,7 @@ struct Script<'a> {
 }
 
 impl Script<'_> {
-    fn open(&self, kind: Strk20SpendKind) -> Arc<Strk20SpendSession> {
+    pub(super) fn open(&self, kind: Strk20SpendKind) -> Arc<Strk20SpendSession> {
         let sender = self.pair.wallets[0].clone();
         let (id, read) = (self.pair.record.id.clone(), self.pair.read_for(&sender));
         let amount = "0.000000000000000005".to_string();
@@ -101,7 +102,10 @@ impl Script<'_> {
     }
 
     /// Drives the spend review to its `Review`.
-    fn review(&self, session: &Strk20SpendSession) -> Result<(), crate::Strk20SpendError> {
+    pub(super) fn review(
+        &self,
+        session: &Strk20SpendSession,
+    ) -> Result<(), crate::Strk20SpendError> {
         let mut step = session.advance(PrivacyReply::Start { now_ms: 0 })?;
         loop {
             let reply = match step {
@@ -182,7 +186,10 @@ impl Script<'_> {
     }
 
     /// Drives the CallSet preparation to its durable `Held`.
-    fn hold(&self, preparation: &crate::Strk20CallSetPreparation) -> Strk20CallSetReview {
+    pub(super) fn hold(
+        &self,
+        preparation: &crate::Strk20CallSetPreparation,
+    ) -> Strk20CallSetReview {
         let mut step = preparation
             .advance(PrivacyReply::Start { now_ms: 0 })
             .unwrap();
@@ -207,7 +214,7 @@ impl Script<'_> {
     }
 }
 
-fn script(pair: &Pair) -> Script<'_> {
+pub(super) fn script(pair: &Pair) -> Script<'_> {
     let sender = &pair.wallets[0];
     sender
         .create_multisig_strk20_key(pair.record.id.clone(), pair.read_for(sender))
@@ -259,30 +266,7 @@ fn co_owner_reviews_the_fee_and_resume_keeps_the_plan(
     held: &Strk20CallSetReview,
     file: &std::path::Path,
 ) {
-    let [sender, co_owner] = &pair.wallets;
-    let id = &held.id;
-    let signer = |core: &Arc<WalletCore>| {
-        core.account_records(NetworkId::Mainnet)
-            .unwrap()
-            .remove(0)
-            .id
-    };
-    sender
-        .sign_multisig_strk20_callset(id.clone(), signer(sender), pair.read_for(sender))
-        .unwrap();
-    let shared = sender
-        .share_multisig_strk20_callset(id.clone(), pair.read_for(sender), NOW)
-        .unwrap();
-    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
-    assert_eq!(
-        pair.sync(1, &[&pair.share(), &wrap], &pair.guids).received,
-        2
-    );
-    // The co-owner sees the same fee, decoded from the calls it signs.
-    let card = co_owner
-        .multisig_strk20_callsets(pair.record.id.clone(), pair.read_for(co_owner))
-        .unwrap()
-        .remove(0);
+    let card = sign_both(pair, held);
     assert!(!card.prepared_here);
     assert_eq!(
         (
@@ -296,14 +280,7 @@ fn co_owner_reviews_the_fee_and_resume_keeps_the_plan(
             held.fee_recipient.as_ref()
         )
     );
-    co_owner
-        .sign_multisig_strk20_callset(id.clone(), signer(co_owner), pair.read_for(co_owner))
-        .unwrap();
-    let back = co_owner
-        .share_multisig_strk20_callset(id.clone(), pair.read_for(co_owner), NOW)
-        .unwrap();
-    let back: Value = serde_json::from_str(&back.events[0]).unwrap();
-    assert_eq!(pair.sync(0, &[&back], &pair.guids).received, 1);
+    let (sender, id) = (&pair.wallets[0], &held.id);
 
     // A held plan that no longer names the signed fee is refused; the frozen one resumes.
     let original = std::fs::read(file).unwrap();
@@ -335,4 +312,42 @@ fn a_quote_the_callset_would_not_carry_is_refused_before_review() {
         Err(crate::Strk20SpendError::InvalidQuote)
     ));
     assert!(session.confirm_multisig().is_err());
+}
+
+/// Both owners sign the held CallSet and the sender receives the co-owner's fragment. Returns
+/// the co-owner's card from before it signed.
+pub(super) fn sign_both(pair: &Pair, held: &Strk20CallSetReview) -> Strk20CallSetReview {
+    let [sender, co_owner] = &pair.wallets;
+    let id = &held.id;
+    let signer = |core: &Arc<WalletCore>| {
+        core.account_records(NetworkId::Mainnet)
+            .unwrap()
+            .remove(0)
+            .id
+    };
+    sender
+        .sign_multisig_strk20_callset(id.clone(), signer(sender), pair.read_for(sender))
+        .unwrap();
+    let shared = sender
+        .share_multisig_strk20_callset(id.clone(), pair.read_for(sender), NOW)
+        .unwrap();
+    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
+    assert_eq!(
+        pair.sync(1, &[&pair.share(), &wrap], &pair.guids).received,
+        2
+    );
+    // The co-owner sees the same fee, decoded from the calls it signs.
+    let card = co_owner
+        .multisig_strk20_callsets(pair.record.id.clone(), pair.read_for(co_owner))
+        .unwrap()
+        .remove(0);
+    co_owner
+        .sign_multisig_strk20_callset(id.clone(), signer(co_owner), pair.read_for(co_owner))
+        .unwrap();
+    let back = co_owner
+        .share_multisig_strk20_callset(id.clone(), pair.read_for(co_owner), NOW)
+        .unwrap();
+    let back: Value = serde_json::from_str(&back.events[0]).unwrap();
+    assert_eq!(pair.sync(0, &[&back], &pair.guids).received, 1);
+    card
 }
