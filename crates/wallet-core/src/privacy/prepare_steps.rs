@@ -147,7 +147,7 @@ impl<E: Entropy> ProofPreparation<E> {
         })
     }
 
-    /// A round from its start: the maturity wait, or for a resumed request the gate.
+    /// A round from its start: the maturity wait.
     fn start_round(&mut self, host: &dyn PrepareHost, m: &MaturityHost<'_>) -> PrepareStep {
         if self
             .claim
@@ -155,9 +155,6 @@ impl<E: Entropy> ProofPreparation<E> {
             .is_some_and(|claim| !claim.is_held_by(m.live))
         {
             return fail(PrepareRefusal::InvalidScope);
-        }
-        if self.resume.is_some() {
-            return self.gate_or_job(host, m);
         }
         // Held by this preparation, the scope has no other send; unclaimed, another may hold it.
         let owned = self.claim.is_none() && m.live.is_live(&self.scope);
@@ -193,6 +190,15 @@ impl<E: Entropy> ProofPreparation<E> {
                 })
             }
             MaturityStep::Ready(block) => {
+                if let Some((held, _)) = &self.resume {
+                    if wait
+                        .prior_accepted_block()
+                        .is_some_and(|prior| prior >= held.proving_block)
+                    {
+                        return PrepareStep::Expired;
+                    }
+                    return self.ready(host, m, held.proving_block);
+                }
                 let Some(state) = self.historical else {
                     return self.ready(host, m, block);
                 };
@@ -341,17 +347,11 @@ impl<E: Entropy> ProofPreparation<E> {
             ProofStep::Finished { proof } if self.inputs.simulate => {
                 PrepareStep::Simulated { call: proof.call }
             }
-            ProofStep::Finished { proof } => {
-                let proving_block = match &self.resume {
-                    Some((held, _)) => held.proving_block,
-                    None => self.inputs.job.proving_block,
-                };
-                PrepareStep::Proved(Prepared {
-                    proof,
-                    proving_block,
-                    claim: self.claim.take(),
-                })
-            }
+            ProofStep::Finished { proof } => PrepareStep::Proved(Prepared {
+                proof,
+                proving_block: self.inputs.job.proving_block,
+                claim: self.claim.take(),
+            }),
             ProofStep::Held { held } => PrepareStep::Held { held },
             ProofStep::Expired => PrepareStep::Expired,
             ProofStep::Failed { refusal } => self.retry_or(refusal),

@@ -12,24 +12,30 @@ const PROOF2: Felt = Felt::from_hex_unchecked("0x50524f4f4632");
 const VIRTUAL_SNOS: Felt = Felt::from_hex_unchecked("0x5649525455414c5f534e4f53");
 const VIRTUAL_SNOS0: Felt = Felt::from_hex_unchecked("0x5649525455414c5f534e4f5330");
 
+pub(super) fn base_block(facts: &[Felt]) -> Option<u64> {
+    let [version, variant, _, output_version, block, _, _, message_count, _] = facts else {
+        return None;
+    };
+    ([PROOF0, PROOF1, PROOF2].contains(version)
+        && *variant == VIRTUAL_SNOS
+        && *output_version == VIRTUAL_SNOS0
+        && *message_count == Felt::ONE)
+        .then(|| u64::try_from(*block).ok())
+        .flatten()
+}
+
 pub(super) fn binds_pool_message(
     facts: &[Felt],
     proving_block: u64,
     pool: Felt,
     payload: &[Felt],
 ) -> bool {
-    let [version, variant, _, output_version, block, _, _, message_count, message_hash] = facts
-    else {
-        return false;
-    };
-    if ![PROOF0, PROOF1, PROOF2].contains(version)
-        || *variant != VIRTUAL_SNOS
-        || *output_version != VIRTUAL_SNOS0
-        || *block != Felt::from(proving_block)
-        || *message_count != Felt::ONE
-    {
+    if base_block(facts) != Some(proving_block) {
         return false;
     }
+    let Some(message_hash) = facts.last() else {
+        return false;
+    };
     // Cairo serializes the destination (zero) and the payload span, which starts with the
     // pool's class hash. The screening attestation is appended to the call separately.
     let Ok(len) = u64::try_from(payload.len()) else {

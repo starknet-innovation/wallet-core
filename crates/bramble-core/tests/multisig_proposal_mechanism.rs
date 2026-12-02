@@ -402,6 +402,9 @@ fn the_validator_refuses_what_the_extension_refuses() {
     // Unknown keys (a private multisig's `proofFacts` among them) do not read.
     let mut text: Value = serde_json::to_value(&intent).unwrap();
     text["prepared"]["proofFacts"] = json!(["0x1"]);
+    let with_uncommitted_facts = serde_json::from_value::<SigningIntent>(text.clone()).unwrap();
+    assert!(!with_uncommitted_facts.prepared.is_valid());
+    text["prepared"]["proof"] = json!("proof bytes");
     assert!(serde_json::from_value::<SigningIntent>(text).is_err());
 }
 

@@ -211,6 +211,46 @@ pub(super) fn deposit_claim_slots(
     Ok(actions.slots)
 }
 
+/// Public effects of an account proof, decoded from its signed pool calldata.
+pub struct AccountProofEffects {
+    pub registers: bool,
+    pub deposit: Option<FeeWithdrawal>,
+}
+
+/// Accepts a registration or a single shield. Refuses withdrawals, external invokes, and
+/// a registration for another account or another viewing key.
+pub fn account_proof_effects(
+    calldata: &[Felt],
+    account: Felt,
+    viewing_public_key: Felt,
+) -> Option<AccountProofEffects> {
+    let actions = actions(calldata)?;
+    let registers = match actions.registrations.as_slice() {
+        [] => false,
+        [(owner, key)] if (*owner, *key) == (account, viewing_public_key) => true,
+        _ => return None,
+    };
+    let deposit = match actions.deposits.as_slice() {
+        [] if registers => None,
+        [deposit] if deposit.recipient == account => Some(*deposit),
+        _ => return None,
+    };
+    if !actions.withdrawals.is_empty()
+        || !actions.invokes.is_empty()
+        || actions.open_notes
+        || actions.deposit_events.len() > 1
+        || actions
+            .deposit_events
+            .iter()
+            .any(|event| Some(*event) != deposit)
+        || !matches!(actions.screening, [tag] if *tag == Felt::ONE)
+            && !matches!(actions.screening, [tag, ..] if *tag == Felt::ZERO && actions.screening.len() == 4)
+    {
+        return None;
+    }
+    Some(AccountProofEffects { registers, deposit })
+}
+
 /// Binds the exact pool, selector and complete calldata without journaling the calldata.
 pub(super) fn call_hash(pool: Felt, selector: Felt, calldata: &[Felt]) -> Felt {
     poseidon_hash_many([pool, selector, poseidon_hash_many(calldata.iter().copied())].into_iter())

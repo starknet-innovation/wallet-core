@@ -382,7 +382,7 @@ impl WalletCore {
         // The intents first: a failure after them leaves the record, which removal can retry,
         // never intents with no account to show or remove them by.
         crate::multisig_intents::remove_account(self.data_dir(), &id)?;
-        multisig_store::remove(self.data_dir(), &id)?;
+        self.remove_multisig_and_keys(&id)?;
         coordination::update(self.data_dir(), |file| {
             file.checkpoints
                 .retain(|checkpoint| checkpoint.account_id != id);

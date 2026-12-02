@@ -11,8 +11,10 @@ use starknet_types_core::felt::Felt;
 
 use super::calls::{self, Call};
 use super::fees::{max_spend, Bound, Bounds, FeeQuote, FeeUnit};
-use super::sign::invoke_hash;
+use super::proof_invoke::MAX_PROOF_FACTS;
+use super::sign::invoke_hash_with_proof;
 use crate::accounts::multisig::{self, ArgentMultisigClass, ArgentMultisigConfig};
+use crate::accounts::multisig_records::not_null;
 use crate::felt;
 use crate::js::felt::canonical_felt;
 use crate::kms::NetworkId;
@@ -80,8 +82,8 @@ pub struct PreparedBounds {
     pub l2_gas: PreparedBound,
 }
 
-/// `PreparedArgentMultisigInvokeV3`, in the extension's key order. Public: `proofFacts` (a
-/// STRK20 private multisig) is refused as an unknown field.
+/// `PreparedArgentMultisigInvokeV3`, in the extension's key order. A proof-bearing intent
+/// commits to the public proof facts. Proof bytes belong to the wallet that made the proof.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreparedInvoke {
@@ -98,6 +100,12 @@ pub struct PreparedInvoke {
     pub tip: String,
     pub version: String,
     pub transaction_hash: String,
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub proof_facts: Option<Vec<String>>,
 }
 
 /// `StarkSignature`: one signer's `(r, s)` over a hash, with its x-only public key.
@@ -265,8 +273,9 @@ impl PreparedInvoke {
         calldata: &[Felt],
         nonce: &Felt,
         bounds: &Bounds,
+        proof_facts: &[Felt],
     ) -> Option<Self> {
-        let hash = invoke_hash(network, sender, calldata, nonce, bounds)
+        let hash = invoke_hash_with_proof(network, sender, calldata, nonce, bounds, proof_facts)
             .ok()
             .filter(|hash| *hash != Felt::ZERO)?;
         Some(Self {
@@ -283,6 +292,8 @@ impl PreparedInvoke {
             tip: "0x0".into(),
             version: "0x3".into(),
             transaction_hash: felt::canonical(&hash),
+            proof_facts: (!proof_facts.is_empty())
+                .then(|| proof_facts.iter().map(felt::canonical).collect()),
         })
     }
 
@@ -316,9 +327,23 @@ impl PreparedInvoke {
         let hash = felt::parse_canonical_non_zero(&self.transaction_hash)?;
         let bounds = self.resource_bounds.to_bounds()?;
         let compiled = execute_calldata(&self.calls)?;
-        let recomputed = invoke_hash(network, &sender, &calldata, &nonce, &bounds).ok()?;
+        let facts = self.checked_proof_facts()?;
+        let recomputed =
+            invoke_hash_with_proof(network, &sender, &calldata, &nonce, &bounds, &facts).ok()?;
         (compiled == calldata && recomputed == hash)
             .then_some((network, sender, calldata, nonce, bounds))
+    }
+
+    /// Converts the frozen canonical facts to felts. Public invokes return an empty vector.
+    pub fn checked_proof_facts(&self) -> Option<Vec<Felt>> {
+        match &self.proof_facts {
+            None => Some(Vec::new()),
+            Some(facts) if (1..=MAX_PROOF_FACTS).contains(&facts.len()) => facts
+                .iter()
+                .map(|value| felt::parse_canonical(value))
+                .collect(),
+            Some(_) => None,
+        }
     }
 
     /// `preparedArgentMultisigFee`: the most FRI the signed bounds authorise, never an estimate.
@@ -385,7 +410,7 @@ fn member_signatures(
 
 /// `serializeArgentMultisigSignature` as felts: the count, then `Signer::Starknet` (variant 0),
 /// public key, `r`, `s` per signer in GUID order. Exactly `config.threshold` signatures.
-pub(crate) fn signature_felts(
+pub fn signature_felts(
     signatures: &[MultisigSignature],
     config: &ArgentMultisigConfig,
     class: &ArgentMultisigClass,

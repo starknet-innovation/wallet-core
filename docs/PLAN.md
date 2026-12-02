@@ -1253,6 +1253,66 @@ Features, smallest and least dependent first:
     amount and fee caps, and the mobile app journeys before advertising capabilities.
     The sponsored route also needs a maintainer-authorized mainnet smoke. Shadow accounts,
     multisig and dapp approvals remain separate.
+  - *Multisig STRK20 plan.* The S7 fixtures already cover the threshold `CallSet` aggregate
+    and the held-to-resumed proof job. The remaining work connects that engine to the shared
+    viewing key, co-signer coordination, proof-bearing transactions and the two apps.
+    Start from the P15 baseline at [wallet-core `5ec34e1`](https://github.com/starknet-innovation/wallet-core/blob/5ec34e1/docs/PLAN.md#parity).
+    Use the [Bramble multisig handlers at `080a04d7`](https://github.com/starknet-innovation/bramble/tree/080a04d71eb075edbd42ae787ec72a5a4345d3c7/apps/extension/src/background/multisig)
+    for wire and journey parity. Registration, shield, private send and unshield for an
+    Argent multisig can land independently of origin-scoped shadow accounts and dapp approvals.
+
+    1. **Shared viewing key and private reads.** Implemented in the core using the existing
+       `multisigStrk20ViewingKeys` and `multisigStrk20KeyConflicts` records, scoped by multisig
+       id, chain and pool. Create, share, accept, report status and forget under the current
+       unlock generation. Bind the saved Nostr contact to a live signer before wrapping or
+       accepting a key. Keep the existing key on conflict and surface recovery and removal
+       through the vault. Read private balances with the stored shared key. The apps get
+       status, review data and encrypted gift wraps. The scalar stays in Rust apart from the
+       existing privacy service requests.
+    2. **Collect and resume the `CallSet`.** Turn `PrepareStep::Held` into a durable pending
+       authorization using the extension's versioned package and held envelope. Persist the
+       redacted invocation and reviewed action with its proving block, digest and frozen fee
+       plan where applicable. Release the in-process claim while waiting for co-owners. On
+       import and consent to sign, re-read pinned authority, restore the key slot in Rust,
+       recompute the digest and derive the review from the decoded calls. Merge only distinct,
+       valid signer fragments for the same request. Teach `NostrSyncPlan` to process key and
+       authorization wraps, including retry when the key arrives later or a chain read fails.
+       Resume through `ProofPreparation::resumed` under a new scope claim when the threshold
+       is met. Reconcile intervening pool writes before using the held proving block. A changed
+       signer set, expired proof window or expired held quote requires a fresh review and
+       collection. Store and consume held work safely across lock and restart.
+    3. **Register and shield through SNIP-36.** Require sharing with at least one co-owner
+       when co-owners exist. Reuse P15's pool-message binding for
+       `proof_facts` and commit those facts to the frozen multisig INVOKE hash. Extend
+       `PreparedInvoke`, intent import and review, and `SubmitPlan` for proof-bearing intents.
+       Preserve public intent compatibility. Co-signers review the frozen transaction and
+       collect a second threshold over its hash. Make the local proof durable before sharing
+       the intent. Only the wallet with the matching local proof bytes can submit. Recheck
+       authority, nonce, fee bounds and proof window before broadcasting and journal the write
+       first. Observe co-owner pool writes from signed intents so a later proof waits for their
+       state to mature even when this wallet did not broadcast them.
+    4. **Relay private send and unshield.** Freeze the quoted fee withdrawal with the action
+       before `CallSet` collection, then bind the proved withdrawals to the review. Cover the
+       relay shapes in Bramble's pinned handlers. `apply_action` uses the proved call and fee
+       withdrawal. A route that supplies typed data needs a distinct, locally decoded and
+       reviewed relay authorization threshold, with invite and fragment exchange over Nostr.
+       Keep proof bytes local on both routes. Recheck authority, quote and proof expiry at
+       send time. Reuse the call commitment and `WriteOnce` slot maturity journal, and keep
+       ambiguous writes guarded through restart. Refresh only when the previous attempt is
+       known to be unsent or resolved and can safely be repeated.
+    5. **Ship the mobile journeys.** Export key status, decoded reviews, signer progress,
+       share, sign, resume, fee review, submit and refresh or recovery through `bramble-core`.
+       Drive the same Rust steps from both apps and cover a 2-of-2 flow between the extension
+       and each app, including reopening while waiting for co-signers. Keep multisig private
+       actions gated until their journeys and a maintainer-authorized smoke for the enabled
+       submission routes pass with explicit amount and fee caps.
+
+    Generate Bramble fixtures for the key and authorization wraps, held rows, proof-bearing
+    intent and relay packages, and the exact RPC and relay bodies. Reuse S7 for engine parity.
+    Exercise reordered and duplicate wraps, key conflicts, altered calls and fees, wrong
+    scope, signer rotation, threshold or nonce changes, missing local proof, expired proofs
+    and quotes, lock during sync, and a lost submit reply followed by restart. Check vault
+    round-trip and FFI surfaces for secret handling, and run `bash tools/check.sh all`.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).

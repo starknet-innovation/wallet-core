@@ -22,6 +22,7 @@ use crate::multisig_tx::{
     intent_view, rpc_step, Bound, MultisigCallReview, MultisigIntent, MultisigTxFailure,
     MultisigTxStep,
 };
+use crate::privacy::callsets::account_intent::submit::PrivateSubmission;
 use crate::send::types::{RpcPurpose, SendError, StepReply};
 use crate::wallet::WalletCore;
 
@@ -230,6 +231,7 @@ impl MultisigProposal {
 pub(crate) struct Submitting {
     plan: SubmitPlan,
     rereading: bool,
+    private: Option<PrivateSubmission>,
 }
 
 /// A submission (`submitIntent`): proves the chain, then sends the frozen transaction with the
@@ -252,10 +254,12 @@ impl MultisigSubmission {
         intent: SigningIntent,
         record: Record,
         claim: OperationClaim,
+        private: Option<PrivateSubmission>,
     ) -> Arc<Self> {
         let submitting = Submitting {
             plan,
             rereading: false,
+            private,
         };
         Arc::new(Self {
             bound: Bound::new(core, generation, submitting),
@@ -266,6 +270,7 @@ impl MultisigSubmission {
     }
 
     fn release(&self) {
+        self.bound.lock().plan.private = None;
         self.claim
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -283,6 +288,7 @@ impl MultisigSubmission {
     /// Feeds the last reply (`Start` first). The session is checked once more after the chain is
     /// proven and before the write leaves; a lock ends the plan `Locked`.
     pub fn advance(&self, reply: StepReply) -> Result<MultisigTxStep, SendError> {
+        let _file = crate::privacy::maturity::lock_file();
         let step = self.bound.step(|submitting, bound| {
             let now_ms = reply_time(&reply).unwrap_or(0);
             // Best effort, as the extension's: the node's answer stands whatever the store says.
@@ -306,9 +312,42 @@ impl MultisigSubmission {
                     failure: MultisigTxFailure::FeeExpired,
                 });
             }
+            let mut reply = reply;
+            if let Some(private) = &mut submitting.private {
+                if bound.current().is_none() {
+                    return Err(SendError::Locked);
+                }
+                if let Some(step) = private.preflight(&reply, &submitting.plan)? {
+                    return Ok(step);
+                }
+                if private.starting_plan(&reply) {
+                    reply = StepReply::Start;
+                }
+            }
             let step = submitting
                 .plan
                 .advance(reply, &|| bound.current().is_some())?;
+            if let Some(private) = &submitting.private {
+                match &step {
+                    MultisigStep::Rpc { is_write: true, .. } => {
+                        let core = bound.current().ok_or(SendError::Locked)?;
+                        if !core
+                            .with_session(false, |_| Ok(private.journal()))
+                            .unwrap_or(false)
+                        {
+                            return Ok(MultisigTxStep::Failed {
+                                failure: MultisigTxFailure::NotStored,
+                            });
+                        }
+                    }
+                    MultisigStep::Submitted { .. } => private.settle(true),
+                    MultisigStep::Failed(
+                        wallet_core::send::multisig_invoke_plan::MultisigFailure::FeeExpired
+                        | wallet_core::send::multisig_invoke_plan::MultisigFailure::NodeError,
+                    ) => private.settle(false),
+                    _ => {}
+                }
+            }
             match rpc_step(step) {
                 Ok(MultisigTxStep::Failed {
                     failure: MultisigTxFailure::FeeExpired,

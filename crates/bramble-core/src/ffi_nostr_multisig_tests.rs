@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 
 const PHRASE: &str = "habit hope tip crystal because grunt nation idea electric witness alert like";
 const PASSWORD: &str = "a strong password";
-const SEPOLIA_CHAIN: &str = "0x534e5f5345504f4c4941";
 const NOW: u64 = 1_750_000_000;
 
 /// A host clock that never moves, so no session idles out mid-test.
@@ -84,16 +83,34 @@ fn respond(read: &MultisigAuthorityRead, result: Value) {
 
 /// Drives a read to `Available` with the given threshold and GUIDs (in node order).
 fn available_read(address: &str, threshold: u32, guids: &[String]) -> Arc<MultisigAuthorityRead> {
-    let read = MultisigAuthorityRead::new(NetworkId::Sepolia, address.into()).unwrap();
-    respond(&read, json!(SEPOLIA_CHAIN));
-    respond(&read, json!({"block_hash":"0xabc","block_number":7}));
-    respond(&read, json!(argent_multisig::class_hash()));
-    respond(&read, json!([format!("0x{threshold:x}")]));
+    available_read_on(NetworkId::Sepolia, address, threshold, guids)
+}
+
+fn available_read_on(
+    network: NetworkId,
+    address: &str,
+    threshold: u32,
+    guids: &[String],
+) -> Arc<MultisigAuthorityRead> {
+    let read = MultisigAuthorityRead::new(network, address.into()).unwrap();
+    finish_authority(&read, network, threshold, guids);
+    read
+}
+
+fn finish_authority(
+    read: &MultisigAuthorityRead,
+    network: NetworkId,
+    threshold: u32,
+    guids: &[String],
+) {
+    respond(read, json!(felt::canonical(&network.chain_id())));
+    respond(read, json!({"block_hash":"0xabc","block_number":7}));
+    respond(read, json!(argent_multisig::class_hash()));
+    respond(read, json!([format!("0x{threshold:x}")]));
     let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
     signers.extend(guids.iter().map(|g| json!(g)));
-    respond(&read, Value::Array(signers));
+    respond(read, Value::Array(signers));
     assert_eq!(read.status(), Some(MultisigAuthorityStatus::Available));
-    read
 }
 
 fn stored_record(dir: &tempfile::TempDir) -> Value {
@@ -220,3 +237,9 @@ fn setups_require_a_local_deployment_signer_and_rederive() {
 /// each file under the size limit; they share this module's helpers.
 #[path = "ffi_coordination_tests.rs"]
 mod coordination_flows;
+
+#[path = "privacy/multisig_key_tests.rs"]
+mod multisig_key_tests;
+
+#[path = "privacy/multisig_share_first_tests.rs"]
+mod multisig_share_first_tests;

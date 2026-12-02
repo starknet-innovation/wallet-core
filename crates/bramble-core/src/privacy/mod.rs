@@ -11,8 +11,10 @@
 //! leaves the device only inside that opaque body, for the configured non-OHTTP discovery URL
 //! (docs/privacy.md §1.1).
 
+pub(crate) mod callsets;
 pub(crate) mod config;
 pub(crate) mod maturity;
+pub(crate) mod multisig_key;
 pub(crate) mod plan;
 pub(crate) mod private_invoke;
 mod proof_host;
