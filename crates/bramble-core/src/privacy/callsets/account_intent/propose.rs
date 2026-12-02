@@ -3,7 +3,6 @@
 use super::*;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, Weak};
-use zeroize::Zeroizing;
 
 use wallet_core::accounts::multisig::ArgentMultisigConfig;
 use wallet_core::privacy::proof::ReviewedAction;
@@ -37,7 +36,7 @@ pub struct Strk20AccountProposal {
     route: Route,
     snapshot: ConfigSnapshot,
     config: ArgentMultisigConfig,
-    callset_id: String,
+    proved: CallAndProof,
     deposit: Option<FeeWithdrawal>,
     stage: Mutex<Stage>,
 }
@@ -53,14 +52,21 @@ impl WalletCore {
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
             let store = Store::load(self.data_dir())?;
-            let auth = &store.get(&callset_id)?.authorization;
+            let row = store.get(&callset_id)?;
+            let auth = &row.authorization;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
             let authority = crate::privacy::callsets::live_authority(&self, &read, &record)?;
             let key = crate::privacy::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             let reviewed = auth.review(&record, &route, &authority, &key)?;
-            let proved = proof_at(&self, &callset_id, &route)?;
+            let proved = match row.held.as_ref().filter(|held| held.proved) {
+                Some(held) => {
+                    proof_record::load(self.data_dir(), auth, &route, held.proving_block)?
+                }
+                None => None,
+            }
+            .ok_or_else(|| refused("multisig proof is unavailable on this device"))?;
             let key = felt::parse_canonical_non_zero(&wallet_core::stark_public_key(&key)?)
                 .ok_or_else(invalid)?;
             let account = felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?;
@@ -87,7 +93,7 @@ impl WalletCore {
                 generation: self.lock_epoch.load(Ordering::SeqCst),
                 record,
                 route,
-                callset_id,
+                proved,
                 deposit: effects.deposit,
                 snapshot: ConfigSnapshot::new(class(), authority.0, &authority.1),
                 config: auth.config(),
@@ -127,7 +133,6 @@ impl Strk20AccountProposal {
                     id: FEE_ID, body, ..
                 },
             ) => {
-                let body = Zeroizing::new(body);
                 let FeeAnswer::Fee(amount) = judge_pool_fee(
                     &body,
                     FEE_ID,
@@ -167,9 +172,6 @@ impl Strk20AccountProposal {
         wallet: &Arc<WalletCore>,
         fee: u128,
     ) -> Result<Arc<MultisigProposal>, SendError> {
-        let _file = maturity::lock_file();
-        let proved =
-            proof_at(wallet, &self.callset_id, &self.route).map_err(|_| SendError::PlanClosed)?;
         let mut calls = Vec::new();
         let strk = wallet_core::portfolio::registry::strk_address(networks::all())
             .and_then(felt::parse_non_zero)
@@ -193,7 +195,7 @@ impl Strk20AccountProposal {
                 U256::from_u128(deposit.amount),
             ));
         }
-        calls.push(proved.call);
+        calls.push(self.proved.call.clone());
         let calls = calls
             .into_iter()
             .map(|call: Call| MultisigCall {
@@ -209,7 +211,7 @@ impl Strk20AccountProposal {
             class(),
             crate::MULTISIG_FEE_OVERHEAD,
         )
-        .and_then(|plan| plan.with_proof(proved.proof))
+        .and_then(|plan| plan.with_proof(self.proved.proof.clone()))
         .map_err(|_| SendError::PlanClosed)?;
         Ok(MultisigProposal::new(
             wallet,

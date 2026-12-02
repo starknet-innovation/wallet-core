@@ -112,23 +112,6 @@ pub(crate) fn review(
     }))
 }
 
-fn proof_at(wallet: &WalletCore, id: &str, route: &Route) -> Result<CallAndProof, CoreError> {
-    let store = Store::load(wallet.data_dir())?;
-    let row = store.get(id)?;
-    let held = row
-        .held
-        .as_ref()
-        .filter(|row| row.proved)
-        .ok_or_else(|| refused("multisig proof is unavailable on this device"))?;
-    proof_record::load(
-        wallet.data_dir(),
-        &row.authorization,
-        route,
-        held.proving_block,
-    )?
-    .ok_or_else(|| refused("multisig proof is unavailable on this device"))
-}
-
 pub(crate) fn matching_proof(
     wallet: &WalletCore,
     record: &Record,
