@@ -168,6 +168,45 @@ pub struct CallSetScope {
     pub chain: Felt,
 }
 
+/// The decoded actions of a co-signer's CallSet, when its restored calldata hashes to `digest`.
+fn decoded_call_set(
+    scope: &CallSetScope,
+    redacted: &[Felt],
+    key: &SecretFelt,
+    marker: &Felt,
+    digest: &Felt,
+) -> Option<Vec<super::pool_actions::PoolAction>> {
+    use super::call_set::{call_set_hash, COMPILE_ACTIONS};
+    use super::pool_actions::decode_compile_actions;
+
+    let calldata = restore_calldata(redacted, key, marker)?;
+    let CallSetScope {
+        account,
+        pool,
+        chain,
+    } = scope;
+    if call_set_hash(account, pool, COMPILE_ACTIONS, &calldata, chain) != *digest {
+        return None;
+    }
+    decode_compile_actions(&calldata, account, key)
+}
+
+fn binds(
+    scope: &CallSetScope,
+    decoded: &[super::pool_actions::PoolAction],
+    actions: &[super::proof::ReviewedAction],
+) -> bool {
+    super::pool_actions::matches_review(
+        decoded,
+        actions,
+        &scope.account,
+        &super::compiler::Contracts {
+            pool: scope.pool,
+            anonymizer: None,
+        },
+    )
+}
+
 /// Reconstructs and checks a co-signer's CallSet. The reviewed actions must match
 /// the decoded pool calls exactly, subject to the same change rules as preparation.
 pub fn matches_call_set(
@@ -178,30 +217,62 @@ pub fn matches_call_set(
     digest: &Felt,
     actions: &[super::proof::ReviewedAction],
 ) -> bool {
-    use super::call_set::{call_set_hash, COMPILE_ACTIONS};
-    use super::compiler::Contracts;
-    use super::pool_actions::{decode_compile_actions, matches_review};
+    decoded_call_set(scope, redacted, key, marker, digest)
+        .is_some_and(|decoded| binds(scope, &decoded, actions))
+}
 
-    let Some(calldata) = restore_calldata(redacted, key, marker) else {
-        return false;
-    };
-    let CallSetScope {
-        account,
-        pool,
-        chain,
-    } = scope;
-    call_set_hash(account, pool, COMPILE_ACTIONS, &calldata, chain) == *digest
-        && decode_compile_actions(&calldata, account, key).is_some_and(|decoded| {
-            matches_review(
-                &decoded,
-                actions,
-                account,
-                &Contracts {
-                    pool: *pool,
-                    anonymizer: None,
-                },
-            )
-        })
+/// A relayed send or unshield's CallSet (the extension's `proveRelay`): the reviewed `action` and
+/// one more withdrawal, the relay's fee, which a co-owner's authorization does not name. Returns
+/// that fee when the CallSet checks as [`matches_call_set`] does over `[action, fee]` for exactly
+/// one fee: a withdrawal out of the account, in a nonzero amount that fits a `u128`. The caller
+/// shows it; the proposer also holds it to the quote it froze.
+pub fn relay_call_set_fee(
+    scope: &CallSetScope,
+    redacted: &[Felt],
+    key: &SecretFelt,
+    marker: &Felt,
+    digest: &Felt,
+    action: &super::proof::ReviewedAction,
+) -> Option<crate::send::proof_relay::FeeWithdrawal> {
+    use super::pool_actions::PoolAction;
+    use super::proof::ReviewedAction;
+    use crate::send::proof_relay::FeeWithdrawal;
+
+    let decoded = decoded_call_set(scope, redacted, key, marker, digest)?;
+    let mut fees: Vec<FeeWithdrawal> = Vec::new();
+    for found in &decoded {
+        let PoolAction::Withdraw {
+            recipient,
+            token,
+            amount,
+        } = found
+        else {
+            continue;
+        };
+        let Ok(amount) = u128::try_from(*amount) else {
+            continue;
+        };
+        let fee = FeeWithdrawal {
+            token: *token,
+            recipient: *recipient,
+            amount,
+        };
+        if amount == 0 || *recipient == scope.account || fees.contains(&fee) {
+            continue;
+        }
+        let candidate = ReviewedAction::Withdraw {
+            token: fee.token,
+            recipient: fee.recipient,
+            amount: Felt::from(fee.amount),
+        };
+        if binds(scope, &decoded, &[action.clone(), candidate]) {
+            fees.push(fee);
+        }
+    }
+    match fees.as_slice() {
+        [fee] => Some(*fee),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -266,5 +337,152 @@ mod tests {
         }
         assert_eq!(good.restore(&SecretFelt::new(MARKER), &MARKER), None);
         assert_eq!(good.restore(&key, &Felt::from(9u64)), None);
+    }
+
+    mod relay {
+        use super::super::*;
+        use crate::privacy::call_set::{call_set_hash, COMPILE_ACTIONS};
+        use crate::privacy::proof::ReviewedAction;
+
+        const ACCOUNT: Felt = Felt::from_hex_unchecked("0x123");
+        const BOB: Felt = Felt::from_hex_unchecked("0xb0b");
+        const RELAY: Felt = Felt::from_hex_unchecked("0x7e1a");
+        const STRK: Felt = Felt::from_hex_unchecked("0x5717");
+        const KEY: Felt = Felt::from_hex_unchecked("0x654321");
+        const MARKER: Felt = Felt::from_hex_unchecked("0x7265646163746564");
+        const SCOPE: CallSetScope = CallSetScope {
+            account: ACCOUNT,
+            pool: Felt::from_hex_unchecked("0x9001"),
+            chain: Felt::from_hex_unchecked("0x534e5f4d41494e"),
+        };
+
+        // `pool_actions_tests.rs`'s builders: `[variant, ...members]`.
+        fn f(value: u128) -> Felt {
+            Felt::from(value)
+        }
+        fn use_note() -> Vec<Felt> {
+            vec![f(6), f(8), STRK, f(0)]
+        }
+        fn note(recipient: Felt, amount: u128) -> Vec<Felt> {
+            vec![f(3), recipient, f(9), STRK, f(amount), f(2), f(4)]
+        }
+        fn withdraw(recipient: Felt, amount: u128) -> Vec<Felt> {
+            vec![f(7), recipient, STRK, f(amount), f(6)]
+        }
+
+        /// The redacted calldata and its digest.
+        fn call_set(actions: &[Vec<Felt>]) -> (Vec<Felt>, Felt) {
+            let mut calldata = vec![ACCOUNT, KEY, f(actions.len() as u128)];
+            calldata.extend(actions.iter().flatten());
+            let secret: Vec<_> = calldata.iter().copied().map(SecretFelt::new).collect();
+            let digest = call_set_hash(
+                &ACCOUNT,
+                &SCOPE.pool,
+                COMPILE_ACTIONS,
+                &secret,
+                &SCOPE.chain,
+            );
+            calldata[1] = MARKER;
+            (calldata, digest)
+        }
+
+        fn fee(actions: &[Vec<Felt>], action: &ReviewedAction) -> Option<(Felt, Felt, u128)> {
+            let (calldata, digest) = call_set(actions);
+            relay_call_set_fee(
+                &SCOPE,
+                &calldata,
+                &SecretFelt::new(KEY),
+                &MARKER,
+                &digest,
+                action,
+            )
+            .map(|fee| (fee.token, fee.recipient, fee.amount))
+        }
+
+        fn unshield(amount: u128) -> ReviewedAction {
+            ReviewedAction::Withdraw {
+                token: STRK,
+                recipient: BOB,
+                amount: f(amount),
+            }
+        }
+
+        #[test]
+        fn finds_the_one_fee_beside_the_reviewed_action() {
+            let send = ReviewedAction::Transfer {
+                token: STRK,
+                recipient: BOB,
+                amount: f(100),
+            };
+            let sent = [
+                use_note(),
+                note(BOB, 100),
+                withdraw(RELAY, 5),
+                note(ACCOUNT, 3),
+            ];
+            assert_eq!(fee(&sent, &send), Some((STRK, RELAY, 5)));
+            let out = [use_note(), withdraw(BOB, 100), withdraw(RELAY, 5)];
+            assert_eq!(fee(&out, &unshield(100)), Some((STRK, RELAY, 5)));
+            // A fee to the same party as the unshield is still one fee.
+            let same = [use_note(), withdraw(BOB, 100), withdraw(BOB, 5)];
+            assert_eq!(fee(&same, &unshield(100)), Some((STRK, BOB, 5)));
+            // The digest covers it: matching over `[action, fee]` agrees.
+            let (calldata, digest) = call_set(&out);
+            let fee = ReviewedAction::Withdraw {
+                token: STRK,
+                recipient: RELAY,
+                amount: f(5),
+            };
+            assert!(matches_call_set(
+                &SCOPE,
+                &calldata,
+                &SecretFelt::new(KEY),
+                &MARKER,
+                &digest,
+                &[unshield(100), fee]
+            ));
+        }
+
+        #[test]
+        fn refuses_no_fee_two_fees_or_a_changed_action_or_digest() {
+            for actions in [
+                vec![use_note(), withdraw(BOB, 100)],
+                vec![
+                    use_note(),
+                    withdraw(BOB, 100),
+                    withdraw(RELAY, 5),
+                    withdraw(BOB, 1),
+                ],
+                vec![use_note(), withdraw(BOB, 100), withdraw(RELAY, 0)],
+                vec![use_note(), withdraw(BOB, 100), withdraw(ACCOUNT, 5)],
+                vec![use_note(), withdraw(BOB, 99), withdraw(RELAY, 5)],
+                vec![
+                    use_note(),
+                    withdraw(BOB, 100),
+                    withdraw(RELAY, 5),
+                    note(RELAY, 1),
+                ],
+            ] {
+                assert_eq!(fee(&actions, &unshield(100)), None, "{actions:?}");
+            }
+            let (calldata, digest) =
+                call_set(&[use_note(), withdraw(BOB, 100), withdraw(RELAY, 5)]);
+            let key = SecretFelt::new(KEY);
+            let wrong = digest + Felt::ONE;
+            assert!(
+                relay_call_set_fee(&SCOPE, &calldata, &key, &MARKER, &wrong, &unshield(100))
+                    .is_none()
+            );
+            let other = SecretFelt::new(Felt::from(7u64));
+            assert!(relay_call_set_fee(
+                &SCOPE,
+                &calldata,
+                &other,
+                &MARKER,
+                &digest,
+                &unshield(100)
+            )
+            .is_none());
+        }
     }
 }
