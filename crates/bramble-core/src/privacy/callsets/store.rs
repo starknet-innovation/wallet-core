@@ -4,10 +4,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{refused, Authorization, CoreError};
+use super::{refused, Authorization, CoreError, State};
 use crate::public_store;
 
 pub(crate) const FILE: &str = "strk20-callsets.v1.json";
+/// Per multisig, as the extension's `MAX_MULTISIG_STRK20_AUTHORIZATIONS`.
 const MAX_ROWS: usize = 25;
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +39,7 @@ impl Store {
             version: 1,
             rows: Vec::new(),
         });
-        if store.version != 1 || store.rows.len() > MAX_ROWS {
+        if store.version != 1 {
             return Err(crate::files::storage("STRK20 CallSet store unreadable"));
         }
         Ok(store)
@@ -89,8 +90,16 @@ impl Store {
                 row.held = held;
             }
         } else {
-            if self.rows.len() >= MAX_ROWS {
-                return Err(refused("STRK20 CallSet store is full"));
+            // `placeMultisigStrk20Row`: one multisig never evicts another's rows, and a full one
+            // makes room only from its oldest ready round.
+            let own = |row: &Row| row.authorization.account_id == auth.account_id;
+            if self.rows.iter().filter(|row| own(row)).count() >= MAX_ROWS {
+                let victim = self
+                    .rows
+                    .iter()
+                    .position(|row| own(row) && row.authorization.state == State::Ready)
+                    .ok_or_else(|| refused("STRK20 CallSet store is full"))?;
+                self.rows.remove(victim);
             }
             self.rows.push(Row {
                 authorization: auth,
@@ -99,5 +108,52 @@ impl Store {
         }
         public_store::write(dir, FILE, self)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::wire::{Request, Strk20CallSetKind};
+    use super::*;
+
+    fn auth(account: &str, n: usize) -> Authorization {
+        Authorization {
+            account_address: "0x1".into(),
+            account_id: account.into(),
+            calls: Vec::new(),
+            chain_id: "0x1".into(),
+            fragments: Vec::new(),
+            hash: format!("0x{n:x}"),
+            id: format!("{account}:0x{n:x}"),
+            request: Request {
+                kind: Strk20CallSetKind::Register,
+                token: None,
+                recipient: None,
+                amount: None,
+            },
+            signer_public_keys: Vec::new(),
+            state: State::Collecting,
+            summary: "Register this multisig's private balance".into(),
+            threshold: 1,
+        }
+    }
+
+    #[test]
+    fn a_full_multisig_evicts_only_its_own_ready_rounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::load(dir.path()).unwrap();
+        for n in 0..MAX_ROWS {
+            assert!(store.upsert(dir.path(), auth("a", n), None).unwrap());
+        }
+        assert!(store.upsert(dir.path(), auth("a", 99), None).is_err());
+        // Another multisig's rows have room of their own.
+        assert!(store.upsert(dir.path(), auth("b", 0), None).unwrap());
+
+        store.rows[3].authorization.state = State::Ready;
+        assert!(store.upsert(dir.path(), auth("a", 99), None).unwrap());
+        let stored = Store::load(dir.path()).unwrap();
+        assert_eq!(stored.rows.len(), MAX_ROWS + 1);
+        assert!(stored.get("a:0x3").is_err());
+        assert!(stored.get("a:0x63").is_ok());
     }
 }
