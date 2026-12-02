@@ -8,7 +8,8 @@
 //!    stops at `PrepareStep::Gate` and the host runs it. A simulation skips it, as it makes no
 //!    proof;
 //! 3. the proof job at that block (`ProofJob`: discovery, compile, nonce, signature, prove). A job
-//!    resuming a held multisig request skips step 1 and proves at the held block.
+//!    resuming a held multisig request still runs step 1's wait, to reconcile the scope's journal,
+//!    but proves at the held block, and is expired once a prior write landed at or past it.
 //!
 //! A round that ends throttled (a discovery or prover rate limit, a node's `-32005` on the pool
 //! nonce or the chain tip; `isRetryableStrk20ServiceError`) is run again from step 1 after
