@@ -92,6 +92,15 @@ pub enum Strk20ProofStep {
     Wait {
         delay_ms: u64,
     },
+    /// Terminal. The redacted CallSet is durable and can be reviewed and co-signed.
+    Held {
+        review: super::callsets::Strk20CallSetReview,
+    },
+    /// Terminal. A judged proof and the next stage are durable under this CallSet id.
+    CallSetProved {
+        id: String,
+        proving_block: u64,
+    },
     /// Terminal. Run the standard send plan from `Start` and show its review before `Confirm`.
     Review {
         plan: Arc<TransferPlan>,
@@ -177,6 +186,10 @@ pub enum Strk20ProofError {
     Send { error: crate::SendError },
     #[error("The sponsored shield authorization or proof expired. Review the shield again.")]
     SponsoredShieldExpired,
+    #[error(
+        "The held STRK20 request expired or the pool changed. Prepare and approve a fresh request."
+    )]
+    HeldProofExpired,
     #[error("STRK20 proof preparation was refused")]
     Refused,
 }

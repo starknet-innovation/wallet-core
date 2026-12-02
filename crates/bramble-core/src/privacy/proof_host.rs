@@ -135,16 +135,34 @@ pub(super) fn preparation(
     historical: HistoricalState,
     claim: LiveClaim,
 ) -> Result<ProofPreparation, Strk20ProofError> {
+    proof_preparation(
+        acting.account.address,
+        ProofSigner::Key(acting.account.public_key),
+        route,
+        actions,
+        historical,
+        claim,
+    )
+}
+
+pub(super) fn proof_preparation(
+    account: Felt,
+    signer: ProofSigner,
+    route: &Route,
+    actions: Vec<ReviewedAction>,
+    historical: HistoricalState,
+    claim: LiveClaim,
+) -> Result<ProofPreparation, Strk20ProofError> {
     let limits = &config::routing().limits;
     let anonymizer = actions
         .iter()
         .any(|action| matches!(action, ReviewedAction::ShadowInvoke { .. }))
         .then_some(crate::strk20::MAINNET_ANONYMIZER)
-        .filter(|_| acting.network == crate::NetworkId::Mainnet);
+        .filter(|_| route.network == crate::NetworkId::Mainnet);
     let inputs = PrepareInputs {
         job: ProofInputs {
-            account: acting.account.address,
-            signer: ProofSigner::Key(acting.account.public_key),
+            account,
+            signer,
             actions,
             proving_block: 0,
             route: route.clone(),
@@ -162,7 +180,7 @@ pub(super) fn preparation(
         simulate: false,
     };
     Ok(ProofPreparation::new(
-        networks::info(acting.network),
+        networks::info(route.network),
         inputs,
         Some(claim),
     )?)

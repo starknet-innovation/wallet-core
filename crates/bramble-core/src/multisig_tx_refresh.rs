@@ -66,7 +66,11 @@ impl WalletCore {
         record: &Record,
     ) -> Result<Vec<MultisigCall>, CoreError> {
         multisig_intents::get(self.data_dir(), intent_id)?
-            .filter(|intent| intent.account_id == record.id && intent.state == IntentState::Stale)
+            .filter(|intent| {
+                intent.account_id == record.id
+                    && intent.state == IntentState::Stale
+                    && intent.prepared.proof_facts.is_none()
+            })
             .map(|intent| intent.prepared.calls)
             .ok_or_else(|| refused(UNAVAILABLE))
     }

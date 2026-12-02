@@ -161,6 +161,49 @@ impl fmt::Debug for HeldProof {
     }
 }
 
+/// The public scope a pool CallSet signs over.
+pub struct CallSetScope {
+    pub account: Felt,
+    pub pool: Felt,
+    pub chain: Felt,
+}
+
+/// Reconstructs and checks a co-signer's CallSet. The reviewed actions must match
+/// the decoded pool calls exactly, subject to the same change rules as preparation.
+pub fn matches_call_set(
+    scope: &CallSetScope,
+    redacted: &[Felt],
+    key: &SecretFelt,
+    marker: &Felt,
+    digest: &Felt,
+    actions: &[super::proof::ReviewedAction],
+) -> bool {
+    use super::call_set::{call_set_hash, COMPILE_ACTIONS};
+    use super::compiler::Contracts;
+    use super::pool_actions::{decode_compile_actions, matches_review};
+
+    let Some(calldata) = restore_calldata(redacted, key, marker) else {
+        return false;
+    };
+    let CallSetScope {
+        account,
+        pool,
+        chain,
+    } = scope;
+    call_set_hash(account, pool, COMPILE_ACTIONS, &calldata, chain) == *digest
+        && decode_compile_actions(&calldata, account, key).is_some_and(|decoded| {
+            matches_review(
+                &decoded,
+                actions,
+                account,
+                &Contracts {
+                    pool: *pool,
+                    anonymizer: None,
+                },
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

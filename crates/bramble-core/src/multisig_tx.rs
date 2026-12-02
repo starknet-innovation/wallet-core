@@ -211,6 +211,7 @@ pub struct MultisigIntentReview {
     /// `review.multisig.card.signersChanged` ("The on-chain signers no longer match this
     /// transaction. Signing and submission are disabled.") after the flags, and offers neither.
     pub has_fresh_authority: bool,
+    pub privacy: Option<crate::MultisigPrivateReview>,
 }
 
 /// The wallet's review of a proposal's calls, before anything is read
@@ -414,7 +415,15 @@ impl WalletCore {
         let has_fresh_authority = read.authority().is_some_and(|(threshold, guids)| {
             ConfigSnapshot::new(class, threshold, &guids) == intent.config_snapshot
         });
+        let privacy = self.with_session(false, |session| {
+            crate::privacy::callsets::account_intent::review(
+                &session.payload,
+                &record,
+                &intent.prepared,
+            )
+        })?;
         Ok(MultisigIntentReview {
+            privacy,
             calls: calls
                 .iter()
                 .zip(&reviewed)

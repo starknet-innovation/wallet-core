@@ -141,7 +141,7 @@ impl ProofLimits {
     pub const CEILING: Self = Self {
         invoke_calldata_felts: 4096,
         proof_output_felts: 4096,
-        proof_facts: 4096,
+        proof_facts: crate::send::proof_invoke::MAX_PROOF_FACTS,
         proof_data_characters: 512 * 1024,
     };
 

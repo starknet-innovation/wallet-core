@@ -1,0 +1,271 @@
+//! The authorization and its optional local continuation share one durable write.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::{refused, Authorization, CoreError, State};
+use crate::public_store;
+
+pub(crate) const FILE: &str = "strk20-callsets.v1.json";
+/// Per multisig, as the extension's `MAX_MULTISIG_STRK20_AUTHORIZATIONS`.
+const MAX_ROWS: usize = 25;
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Continuation {
+    pub(super) proving_block: u64,
+    pub(super) pool_nonce: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) proved: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Row {
+    pub(super) authorization: Authorization,
+    pub(super) held: Option<Continuation>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Store {
+    version: u8,
+    pub(super) rows: Vec<Row>,
+    /// Multisig ids whose viewing key a co-owner is known to hold (the extension's `sharedKeys`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared_keys: Vec<String>,
+}
+
+// Callers hold the maturity file lock across load, validation and write.
+impl Store {
+    pub(super) fn load(dir: &Path) -> Result<Self, CoreError> {
+        let store: Self = public_store::read(dir, FILE)?.unwrap_or(Self {
+            version: 1,
+            rows: Vec::new(),
+            shared_keys: Vec::new(),
+        });
+        if store.version != 1 {
+            return Err(crate::files::storage("STRK20 CallSet store unreadable"));
+        }
+        Ok(store)
+    }
+
+    pub(super) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let before = (self.rows.len(), self.shared_keys.len());
+        for row in self
+            .rows
+            .iter()
+            .filter(|row| row.authorization.account_id == id && row.held.is_some())
+        {
+            let file = super::proof_record::proof_file(&row.authorization)?;
+            public_store::remove(dir, &file)?;
+        }
+        self.rows.retain(|row| row.authorization.account_id != id);
+        self.shared_keys.retain(|shared| shared != id);
+        if (self.rows.len(), self.shared_keys.len()) != before {
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn is_key_shared(&self, id: &str) -> bool {
+        self.shared_keys.iter().any(|shared| shared == id)
+    }
+
+    pub(super) fn mark_key_shared(
+        &mut self,
+        dir: &Path,
+        id: &str,
+        shared: bool,
+    ) -> Result<(), CoreError> {
+        if self.is_key_shared(id) == shared {
+            return Ok(());
+        }
+        self.shared_keys.retain(|other| other != id);
+        if shared {
+            self.shared_keys.push(id.into());
+        }
+        public_store::write(dir, FILE, self)
+    }
+
+    pub(super) fn get(&self, id: &str) -> Result<&Row, CoreError> {
+        self.rows
+            .iter()
+            .find(|row| row.authorization.id == id)
+            .ok_or_else(|| refused("STRK20 CallSet authorization not found"))
+    }
+
+    pub(super) fn mark_proved(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let held = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == id)
+            .and_then(|row| row.held.as_mut())
+            .ok_or_else(|| refused("STRK20 CallSet request not found"))?;
+        if !held.proved {
+            held.proved = true;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// `dropHeld`: a stale request is forgotten so the round can be prepared again. The
+    /// authorization stays; a proved continuation is a proof, not a hold, and stays too.
+    pub(super) fn drop_held(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let row = self.rows.iter_mut().find(|row| row.authorization.id == id);
+        if let Some(row) = row.filter(|row| row.held.as_ref().is_some_and(|held| !held.proved)) {
+            row.held = None;
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn upsert(
+        &mut self,
+        dir: &Path,
+        auth: Authorization,
+        held: Option<Continuation>,
+        is_sound: impl Fn(&Authorization) -> bool,
+    ) -> Result<bool, CoreError> {
+        if let Some(row) = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == auth.id)
+        {
+            // `upsertAuthorization`: a stored round that no longer validates gives way to the
+            // checked one; its continuation stays, as the extension's held row keyed by id does.
+            if !is_sound(&row.authorization) {
+                row.authorization = auth;
+                if held.is_some() {
+                    row.held = held;
+                }
+                public_store::write(dir, FILE, self)?;
+                return Ok(true);
+            }
+            let mut merged = row.authorization.clone();
+            merged.fragments.clone_from(&auth.fragments);
+            merged.state = auth.state;
+            if merged != auth || (row.held.is_some() && held.is_some() && row.held != held) {
+                return Ok(false);
+            }
+            merged = row.authorization.clone();
+            for fragment in auth.fragments {
+                merged.insert(fragment);
+            }
+            if merged == row.authorization && (held.is_none() || held == row.held) {
+                return Ok(true);
+            }
+            row.authorization = merged;
+            if held.is_some() {
+                row.held = held;
+            }
+        } else {
+            // `placeMultisigStrk20Row`: one multisig never evicts another's rows, and a full one
+            // makes room only from its oldest ready round.
+            let own = |row: &Row| row.authorization.account_id == auth.account_id;
+            if self.rows.iter().filter(|row| own(row)).count() >= MAX_ROWS {
+                let victim = self
+                    .rows
+                    .iter()
+                    .position(|row| own(row) && row.authorization.state == State::Ready)
+                    .ok_or_else(|| refused("STRK20 CallSet store is full"))?;
+                self.rows.remove(victim);
+            }
+            self.rows.push(Row {
+                authorization: auth,
+                held,
+            });
+        }
+        public_store::write(dir, FILE, self)?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::wire::{Request, Strk20CallSetKind};
+    use super::*;
+
+    fn auth(account: &str, n: usize) -> Authorization {
+        Authorization {
+            account_address: "0x1".into(),
+            account_id: account.into(),
+            calls: Vec::new(),
+            chain_id: "0x1".into(),
+            fragments: Vec::new(),
+            hash: format!("0x{n:x}"),
+            id: format!("{account}:0x{n:x}"),
+            request: Request {
+                kind: Strk20CallSetKind::Register,
+                token: None,
+                recipient: None,
+                amount: None,
+            },
+            signer_public_keys: Vec::new(),
+            state: State::Collecting,
+            summary: "Register this multisig's private balance".into(),
+            threshold: 1,
+        }
+    }
+
+    #[test]
+    fn a_full_multisig_evicts_only_its_own_ready_rounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::load(dir.path()).unwrap();
+        for n in 0..MAX_ROWS {
+            assert!(store
+                .upsert(dir.path(), auth("a", n), None, |_| true)
+                .unwrap());
+        }
+        assert!(store
+            .upsert(dir.path(), auth("a", 99), None, |_| true)
+            .is_err());
+        // Another multisig's rows have room of their own.
+        assert!(store
+            .upsert(dir.path(), auth("b", 0), None, |_| true)
+            .unwrap());
+
+        store.rows[3].authorization.state = State::Ready;
+        assert!(store
+            .upsert(dir.path(), auth("a", 99), None, |_| true)
+            .unwrap());
+        let stored = Store::load(dir.path()).unwrap();
+        assert_eq!(stored.rows.len(), MAX_ROWS + 1);
+        assert!(stored.get("a:0x3").is_err());
+        assert!(stored.get("a:0x63").is_ok());
+    }
+
+    #[test]
+    fn an_unsound_stored_round_is_replaced_and_a_sound_one_conflicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::load(dir.path()).unwrap();
+        let held = Continuation {
+            proving_block: 7,
+            pool_nonce: "0x2a".into(),
+            proved: false,
+        };
+        assert!(store
+            .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)
+            .unwrap());
+        let mut moved = auth("a", 1);
+        moved.signer_public_keys = vec!["0x5".into()];
+        // A sound round signed for another signer set is the extension's `conflict`.
+        assert!(!store
+            .upsert(dir.path(), moved.clone(), None, |_| true)
+            .unwrap());
+        assert!(store
+            .get("a:0x1")
+            .unwrap()
+            .authorization
+            .signer_public_keys
+            .is_empty());
+        // One that no longer validates is replaced, and keeps its continuation.
+        assert!(store
+            .upsert(dir.path(), moved.clone(), None, |_| false)
+            .unwrap());
+        let stored = Store::load(dir.path()).unwrap();
+        let row = stored.get("a:0x1").unwrap();
+        assert!(row.authorization == moved && row.held == Some(held));
+    }
+}

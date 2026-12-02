@@ -5,28 +5,36 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use zeroize::Zeroize;
+
 use wallet_core::nostr::sync_window::{is_wrap_past_retry, retryable_synced_at};
 use wallet_core::send::multisig_import::ImportError;
 use wallet_core::send::multisig_intent::{IntentPackage, IntentState, SigningIntent};
 use wallet_core::send::multisig_review::CallReviewError;
 
+use crate::clock::ClockReading;
 use crate::coordination::{self, Checkpoint};
 use crate::ffi_coordination::{
     not_found, CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, Stage,
 };
 use crate::multisig_rpc::MultisigStateRead;
+#[path = "ffi_coordination_authority.rs"]
+mod authority;
 use crate::multisig_store::Record;
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
+use crate::privacy::callsets::Authorization;
+use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_constants, multisig_intents, nostr, CoreError, WalletCore};
+use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
 
 /// A trusted package waiting for its read.
 struct Queued {
     event_id: String,
     created_at: u64,
-    package: IntentPackage,
+    package: Package,
 }
 
 /// `recordOpenedWraps`' state, bound to the session it was opened in.
@@ -36,7 +44,7 @@ pub(crate) struct Importing {
     network: NetworkId,
     tokens: Arc<TokenPreferences>,
     queue: VecDeque<Queued>,
-    pending: Option<(Queued, Arc<MultisigStateRead>)>,
+    pending: Option<(Queued, Arc<MultisigStateRead>, ClockReading)>,
     receipted: Vec<String>,
     intent_ids: Vec<String>,
     oldest_retryable: Option<u64>,
@@ -59,31 +67,57 @@ impl Importing {
     }
 }
 
+enum Package {
+    Intent(Box<IntentPackage>),
+    Key(Box<nostr::NostrEvent>),
+    CallSet {
+        authorization: Box<Authorization>,
+        sender: String,
+    },
+}
+
 /// What opening one wrap decided before any chain read.
 enum Triage {
     Settled { is_final: bool },
-    Import(Box<IntentPackage>),
+    Import(Package),
+    Key,
 }
 
-/// `importSharedIntent` up to its import: the STRK20 key and authorization first, then
-/// `trustedSharedIntent`. Multisig STRK20 is not ported (P15), so nothing here can accept a key
-/// or an authorization: the extension leaves such a wrap for a later sync when it cannot (`!accept`,
-/// `!store`), and finishes one from anyone but a saved contact on this network. The wrap's content
-/// is never read, so no viewing key is parsed.
 fn triage(opened: &NostrApplicationData, saved: &[contacts::Entry], record: &Record) -> Triage {
     let sender = opened.sender_public_key.as_str();
-    if [
-        coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
-        coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
-    ]
-    .contains(&opened.identifier.as_str())
+    if opened.identifier == coordination::MULTISIG_STRK20_KEY_IDENTIFIER
+        || opened.identifier == coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER
     {
-        let later = nostr::is_public_key(sender)
+        let trusted = nostr::is_public_key(sender)
             && coordination::is_saved_nostr_contact(saved, sender, &record.network_id);
-        return Triage::Settled { is_final: !later };
+        return match (trusted, opened.identifier.as_str()) {
+            (true, coordination::MULTISIG_STRK20_KEY_IDENTIFIER) => {
+                if is_key_offer(record, &opened.content) {
+                    Triage::Key
+                } else {
+                    Triage::Settled { is_final: true }
+                }
+            }
+            (true, _) => {
+                match Authorization::parse(&opened.content) {
+                    Some(auth) if auth.account_id == record.id => {
+                        Triage::Import(Package::CallSet {
+                            authorization: Box::new(auth),
+                            sender: sender.into(),
+                        })
+                    }
+                    // A relay invite waits for a build that imports it; anything else
+                    // that does not parse never will (the extension's `parsedPackage`).
+                    _ => Triage::Settled {
+                        is_final: !Authorization::is_relay(&opened.content),
+                    },
+                }
+            }
+            _ => Triage::Settled { is_final: true },
+        };
     }
     trusted_package(opened, saved, record).map_or(Triage::Settled { is_final: true }, |package| {
-        Triage::Import(Box::new(package))
+        Triage::Import(Package::Intent(Box::new(package)))
     })
 }
 
@@ -195,21 +229,34 @@ impl WalletCore {
             .iter()
             .filter(|event| !plan.seen.contains(&event.id))
         {
-            let Some(opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
+            let Some(mut opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
             else {
                 continue;
             };
-            match triage(&opened, &saved, &importing.record) {
+            let triaged = triage(&opened, &saved, &importing.record);
+            opened.content.zeroize();
+            match triaged {
                 Triage::Settled { is_final } => {
                     importing.note(&event.id, event.created_at, is_final);
                 }
                 Triage::Import(package) => importing.queue.push_back(Queued {
                     event_id: event.id.clone(),
                     created_at: event.created_at,
-                    package: *package,
+                    package,
+                }),
+                Triage::Key => importing.queue.push_back(Queued {
+                    event_id: event.id.clone(),
+                    created_at: event.created_at,
+                    package: Package::Key(Box::new(event.clone())),
                 }),
             }
         }
+        // Install key offers first while preserving their relative order. A CallSet
+        // without an available key still holds back the checkpoint across syncs.
+        importing
+            .queue
+            .make_contiguous()
+            .sort_by_key(|item| !matches!(item.package, Package::Key(_)));
         *stage = Stage::Importing(Box::new(importing));
         self.advance_sync(&plan, &mut stage)
     }
@@ -226,40 +273,46 @@ impl WalletCore {
         let Stage::Importing(importing) = &mut *stage else {
             return Err(sync_refused("this sync is not importing"));
         };
-        let Some((next, pending)) = importing.pending.take() else {
+        let Some((next, pending, started)) = importing.pending.take() else {
             return Err(sync_refused("this sync is not waiting for a read"));
         };
         if !Arc::ptr_eq(&pending, &read) {
-            importing.pending = Some((next, pending));
+            importing.pending = Some((next, pending, started));
             return Err(sync_refused("not the read this sync asked for"));
         }
         if let Err(error) = self.require_session(importing.generation) {
             *stage = Stage::Over;
             return Err(error);
         }
-        // Removed while the host read: kept out for good, as at the queue.
-        // ponytail: a removal landing between this check and `import_package`'s upsert still
-        // stores the intent again; take one lock over both stores if that window matters.
-        let intent = &next.package.intent;
-        let removed = multisig_intents::get(self.data_dir(), &intent.id)
-            .ok()
-            .and_then(|current| self.kept_out(intent, current.as_ref()));
-        match removed {
-            Some(true) => importing.note(&next.event_id, next.created_at, true),
-            None => importing.note(&next.event_id, next.created_at, false),
-            Some(false) => match self.import_package(&next.package, &read, &importing.tokens) {
-                Ok(intent) => {
-                    if !importing.intent_ids.contains(&intent.id) {
-                        importing.intent_ids.push(intent.id);
-                    }
-                    importing.note(&next.event_id, next.created_at, true);
+        let settled = match &next.package {
+            Package::Intent(package) => self.sync_intent(importing, package, &read),
+            Package::Key(event) => self.sync_key(importing, event, &read, &started),
+            Package::CallSet {
+                authorization,
+                sender,
+            } => {
+                let authority = fresh_authority(self, &read, &started);
+                match authority.map(|authority| {
+                    self.import_strk20_callset(
+                        importing.generation,
+                        &importing.record,
+                        sender,
+                        authority,
+                        *authorization.clone(),
+                    )
+                }) {
+                    Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
+                    Some(Ok(finalized)) => Ok(finalized),
+                    _ => Ok(false),
                 }
-                Err(ImportRefusal::Wallet(CoreError::Locked)) => {
-                    *stage = Stage::Over;
-                    return Err(CoreError::Locked);
-                }
-                Err(refusal) => importing.note(&next.event_id, next.created_at, is_final(&refusal)),
-            },
+            }
+        };
+        match settled {
+            Ok(is_final) => importing.note(&next.event_id, next.created_at, is_final),
+            Err(error) => {
+                *stage = Stage::Over;
+                return Err(error);
+            }
         }
         self.advance_sync(&plan, &mut stage)
     }
@@ -295,6 +348,55 @@ impl WalletCore {
         }
     }
 
+    fn sync_intent(
+        &self,
+        importing: &mut Importing,
+        package: &IntentPackage,
+        read: &MultisigStateRead,
+    ) -> Result<bool, CoreError> {
+        let intent = &package.intent;
+        let removed = multisig_intents::get(self.data_dir(), &intent.id)
+            .ok()
+            .and_then(|current| self.kept_out(intent, current.as_ref()));
+        match removed {
+            Some(true) => Ok(true),
+            None => Ok(false),
+            Some(false) => match self.import_package(package, read, &importing.tokens) {
+                Ok(intent) => {
+                    if !importing.intent_ids.contains(&intent.id) {
+                        importing.intent_ids.push(intent.id);
+                    }
+                    Ok(!matches!(intent.state, IntentState::Ready)
+                        || intent.prepared.proof_facts.is_none())
+                }
+                Err(ImportRefusal::Wallet(CoreError::Locked)) => Err(CoreError::Locked),
+                Err(refusal) => Ok(is_final(&refusal)),
+            },
+        }
+    }
+
+    fn sync_key(
+        &self,
+        importing: &Importing,
+        event: &nostr::NostrEvent,
+        read: &MultisigStateRead,
+        started: &ClockReading,
+    ) -> Result<bool, CoreError> {
+        let Some((_, guids)) = fresh_authority(self, read, started) else {
+            return Ok(false);
+        };
+        let guids = guids.iter().map(crate::felt::canonical).collect::<Vec<_>>();
+        match self.import_multisig_strk20_key(
+            importing.generation,
+            &importing.record,
+            event,
+            &guids,
+        ) {
+            Err(CoreError::Locked) => Err(CoreError::Locked),
+            other => Ok(other.unwrap_or(false)),
+        }
+    }
+
     /// Settles queued packages that need no import, hands out the next read, or records the
     /// checkpoint and ends the sync.
     fn advance_sync(
@@ -310,21 +412,35 @@ impl WalletCore {
             return Err(error);
         }
         while let Some(next) = importing.queue.pop_front() {
-            let intent = &next.package.intent;
-            let Ok(current) = multisig_intents::get(self.data_dir(), &intent.id) else {
-                importing.note(&next.event_id, next.created_at, false);
-                continue;
-            };
-            let Some(removed) = self.kept_out(intent, current.as_ref()) else {
-                importing.note(&next.event_id, next.created_at, false);
-                continue;
-            };
-            if removed || !has_update(current.as_ref(), intent) {
-                importing.note(&next.event_id, next.created_at, true);
-                continue;
+            if let Package::Intent(package) = &next.package {
+                let intent = &package.intent;
+                let Ok(current) = multisig_intents::get(self.data_dir(), &intent.id) else {
+                    importing.note(&next.event_id, next.created_at, false);
+                    continue;
+                };
+                let Some(removed) = self.kept_out(intent, current.as_ref()) else {
+                    importing.note(&next.event_id, next.created_at, false);
+                    continue;
+                };
+                if removed
+                    || (!needs_proof_observation(intent) && !has_update(current.as_ref(), intent))
+                {
+                    importing.note(&next.event_id, next.created_at, true);
+                    continue;
+                }
             }
-            let read = MultisigStateRead::new(importing.network, importing.record.address.clone())?;
-            importing.pending = Some((next, read.clone()));
+            let read = match &next.package {
+                Package::Intent(package) if needs_proof_observation(&package.intent) => {
+                    proof_observation_read(
+                        importing.network,
+                        &importing.record.address,
+                        &package.intent,
+                        importing.now,
+                    )?
+                }
+                _ => MultisigStateRead::new(importing.network, importing.record.address.clone())?,
+            };
+            importing.pending = Some((next, read.clone(), self.now()));
             return Ok(CoordinationSyncStep::Read { read });
         }
         let Stage::Importing(importing) = std::mem::replace(stage, Stage::Over) else {

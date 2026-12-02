@@ -13,7 +13,6 @@ use wallet_core::Felt;
 use wallet_core::SecretFelt;
 use zeroize::Zeroizing;
 
-#[cfg(any(test, feature = "testing"))]
 use crate::felt;
 use crate::CoreError;
 
@@ -103,6 +102,18 @@ pub(crate) fn scoped_viewing_key(
         chain_id,
         pool_address,
     )?)
+}
+
+/// A multisig's shared STRK20 viewing key, as the extension's `freshKey`: scoped from the first
+/// key of a throwaway phrase, both dropped here, so co-owners can only receive it as a gift wrap.
+pub(crate) fn fresh_viewing_key(
+    chain_id: &str,
+    pool_address: &str,
+) -> Result<Zeroizing<String>, CoreError> {
+    let phrase = generate_mnemonic(24)?;
+    let pair = wallet_core::derive_starknet_keypair(&phrase, 0, 0, None)?;
+    let key = scoped_viewing_key(&pair.private_key, chain_id, pool_address)?;
+    Ok(Zeroizing::new(felt::canonical(key.expose_secret())))
 }
 
 /// The public viewing key this wallet would register for one account in one pool

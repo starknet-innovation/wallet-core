@@ -3,7 +3,7 @@
 //! `wallet_core::accounts::multisig_read`; this module holds one behind a mutex for UniFFI and
 //! passes Bramble's pinned class.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use wallet_core::accounts::multisig_read;
 use wallet_core::js::felt::same_felt;
@@ -11,8 +11,10 @@ use wallet_core::send::judge;
 use wallet_core::send::multisig_stale::{nonce_moved_past, read_nonce, HashLookups};
 use wallet_core::Felt;
 
+use crate::clock::ClockReading;
 use crate::networks::NetworkId;
 use crate::rpc_request::RpcRequest;
+use crate::WalletCore;
 use crate::{felt, multisig_constants, CoreError};
 
 pub use wallet_core::accounts::multisig_read::MultisigAuthorityStatus;
@@ -32,6 +34,13 @@ pub enum MultisigAuthorityStatus {
 #[derive(uniffi::Object)]
 pub struct MultisigAuthorityRead {
     read: Mutex<multisig_read::MultisigAuthorityRead>,
+    origin: Option<AuthorityOrigin>,
+}
+
+struct AuthorityOrigin {
+    core: Weak<WalletCore>,
+    generation: u64,
+    started: ClockReading,
 }
 
 impl MultisigAuthorityRead {
@@ -44,6 +53,39 @@ impl MultisigAuthorityRead {
         )?;
         Ok(Self {
             read: Mutex::new(read),
+            origin: None,
+        })
+    }
+
+    pub(crate) fn for_wallet(
+        core: &Arc<WalletCore>,
+        generation: u64,
+        started: ClockReading,
+        network: NetworkId,
+        address: &str,
+    ) -> Result<Arc<Self>, CoreError> {
+        let mut read = Self::start(network, address)?;
+        read.origin = Some(AuthorityOrigin {
+            core: Arc::downgrade(core),
+            generation,
+            started,
+        });
+        Ok(Arc::new(read))
+    }
+
+    pub(crate) fn in_session(
+        &self,
+        core: &WalletCore,
+        generation: u64,
+        now: &ClockReading,
+        max_age_ms: u64,
+    ) -> bool {
+        self.origin.as_ref().is_some_and(|origin| {
+            std::ptr::eq(origin.core.as_ptr(), core)
+                && origin.generation == generation
+                && now
+                    .elapsed_since(&origin.started.boot_id, origin.started.monotonic_ms)
+                    .is_some_and(|age| age < max_age_ms)
         })
     }
 
