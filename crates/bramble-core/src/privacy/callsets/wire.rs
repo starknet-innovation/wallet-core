@@ -46,9 +46,18 @@ impl Request {
                 .then_some(ReviewedAction::Register);
         }
         let token = felt::parse_canonical_non_zero(self.token.as_deref()?)?;
+        // The core writes decimal; the extension writes canonical hex (`0x` + `toString(16)`).
         let raw = self.amount.as_deref()?;
-        let amount = raw.parse::<u128>().ok()?;
-        if amount == 0 || raw != amount.to_string() {
+        let amount = match raw.strip_prefix("0x") {
+            Some(hex) => u128::from_str_radix(hex, 16)
+                .ok()
+                .filter(|value| raw == format!("{value:#x}"))?,
+            None => raw
+                .parse::<u128>()
+                .ok()
+                .filter(|value| raw == value.to_string())?,
+        };
+        if amount == 0 {
             return None;
         }
         let amount = Felt::from(amount);

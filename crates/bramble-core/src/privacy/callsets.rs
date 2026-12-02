@@ -22,6 +22,8 @@ pub use relay_submit::Strk20RelaySubmission;
 mod store;
 mod window;
 mod wire;
+#[cfg(test)]
+mod wire_parity_tests;
 pub(crate) use prepare::RelayTerms;
 pub use prepare::Strk20CallSetPreparation;
 pub(crate) use store::FILE;
