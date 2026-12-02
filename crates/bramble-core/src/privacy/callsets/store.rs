@@ -32,6 +32,9 @@ pub(super) struct Row {
 pub(super) struct Store {
     version: u8,
     pub(super) rows: Vec<Row>,
+    /// Multisig ids whose viewing key a co-owner is known to hold (the extension's `sharedKeys`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared_keys: Vec<String>,
 }
 
 // Callers hold the maturity file lock across load, validation and write.
@@ -40,6 +43,7 @@ impl Store {
         let store: Self = public_store::read(dir, FILE)?.unwrap_or(Self {
             version: 1,
             rows: Vec::new(),
+            shared_keys: Vec::new(),
         });
         if store.version != 1 {
             return Err(crate::files::storage("STRK20 CallSet store unreadable"));
@@ -48,7 +52,7 @@ impl Store {
     }
 
     pub(super) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
-        let before = self.rows.len();
+        let before = (self.rows.len(), self.shared_keys.len());
         for row in self
             .rows
             .iter()
@@ -58,10 +62,31 @@ impl Store {
             public_store::remove(dir, &file)?;
         }
         self.rows.retain(|row| row.authorization.account_id != id);
-        if self.rows.len() != before {
+        self.shared_keys.retain(|shared| shared != id);
+        if (self.rows.len(), self.shared_keys.len()) != before {
             public_store::write(dir, FILE, self)?;
         }
         Ok(())
+    }
+
+    pub(super) fn is_key_shared(&self, id: &str) -> bool {
+        self.shared_keys.iter().any(|shared| shared == id)
+    }
+
+    pub(super) fn mark_key_shared(
+        &mut self,
+        dir: &Path,
+        id: &str,
+        shared: bool,
+    ) -> Result<(), CoreError> {
+        if self.is_key_shared(id) == shared {
+            return Ok(());
+        }
+        self.shared_keys.retain(|other| other != id);
+        if shared {
+            self.shared_keys.push(id.into());
+        }
+        public_store::write(dir, FILE, self)
     }
 
     pub(super) fn get(&self, id: &str) -> Result<&Row, CoreError> {
