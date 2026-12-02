@@ -1661,8 +1661,9 @@ Not parity:
   difference #990 lists and nobody has decided; it is Bramble's to settle, and needs nothing
   here.
 - Two of #990's smaller differences are decided with P1's export: whether a Braavos key can be a
-  multisig co-signer on mobile, and the class check before a multisig is created
-  (`accounts::multisig_declared` already reads it).
+  multisig co-signer on mobile, and the class check before a multisig is created, which now
+  matches the extension: `accounts::multisig_declared` re-hashes the declared CASM (Blake2s, through
+  `starknet-rust-core`, which Krusty already brings) against the pinned compiled class hash.
 
 ## Generic and Bramble
 
@@ -2132,7 +2133,9 @@ Each phase names the crate a module lands in; the table above decides anything n
       of it); the name-length limit is an argument to `is_record`; the reads are plain `&mut self`
       values; replies go through `send::judge::answer` and `judge::chain`, while the block pin,
       the class check (a zero class is unsupported, not undeployed) and code-only not-found
-      matching keep mobile's judging, since `send::judge`'s would change those verdicts; the
+      matching keep mobile's judging (the class-declared read has since matched the
+      extension's: code 28 or "class hash not found", then the CASM re-hash), since
+      `send::judge`'s would change those verdicts; the
       records keep serde (they are the extension's stored JSON shape); the observed-authority
       fallback and the registry file stay in mobile; `lenient_hex_felt` moved from mobile's
       `contact_card.rs` into `js::felt`. **2.5b, the coordination** (done, #48), the rest of this
