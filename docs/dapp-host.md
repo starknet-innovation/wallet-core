@@ -40,6 +40,14 @@ presented account wherever the active one is shown beside a card, and echo its i
 the multisig's own, so the vault account behind it is never served in its place.
 `remove_multisig` drops its grants and the selection.
 
+The selection and the multisig's grants live in one file sealed under the vault's key. If that
+file exists but cannot be opened, sites see no account at all until the person clears the
+selection (`set_selected_multisig(None)`) or removes the multisig. Either of those replaces the
+file; the vault account behind the multisig is never shown in the meantime. Like the vault (and
+the extension's ledger), the file has no anti-rollback: someone who can write the app's storage
+can restore an older sealed copy for the same vault and bring back grants removed since. This is
+an accepted property.
+
 While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
 signer this wallet holds; approving it starts the multisig's authority read in the usual
 `DappSignStep::Read` loop, then the core returns the aggregate signature. A Ledger member signs

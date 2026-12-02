@@ -319,3 +319,65 @@ fn a_presented_multisig_is_not_shown_to_a_site_it_was_never_granted_to() {
     assert_eq!(code(&reply), 163);
     assert!(dapp.pending_approvals(NOW).is_empty());
 }
+
+/// A site granted the vault account, then moved to the presented multisig; then `bytes` replaces
+/// the sealed side file.
+fn moved_then_corrupted(
+    bytes: &str,
+) -> (tempfile::TempDir, std::sync::Arc<WalletCore>, DappSession) {
+    let (dir, core, dapp) = presenting(1);
+    core.set_selected_multisig(None).unwrap();
+    let card = pending_id(ask(&dapp, "wallet_requestAccounts", None, 1));
+    dapp.approve_connect(card, account_id(&core), NOW);
+    core.set_selected_multisig(Some(multisig_id())).unwrap();
+    connect(&dapp);
+    std::fs::write(dir.path().join("multisig-dapp.json"), bytes).unwrap();
+    (dir, core, dapp)
+}
+
+/// A file that is not a sealed payload, and one sealed for something else.
+const CORRUPT: [&str; 2] = [
+    "not json",
+    r#"{"scope":"bramble.mobile.multisig-dapp.v1","iv":"AAAAAAAAAAAAAAAA","commit":"AAAAAAAAAAAAAAAAAAAAAA==","data":"AAAA"}"#,
+];
+
+#[test]
+fn a_side_file_that_cannot_be_used_never_serves_the_vault_account() {
+    for bytes in CORRUPT {
+        let (_dir, core, dapp) = moved_then_corrupted(bytes);
+        let permissions = ask(&dapp, "wallet_getPermissions", None, 2);
+        assert_eq!(signature(&permissions), Vec::<String>::new(), "{bytes}");
+        let accounts = ask(
+            &dapp,
+            "wallet_requestAccounts",
+            Some(r#"{"silent_mode":true}"#.into()),
+            3,
+        );
+        let vault = core.active_account().unwrap().unwrap().address;
+        assert!(!format!("{accounts:?}").contains(&vault[2..]), "{bytes}");
+        assert_eq!(code(&sign_request(&dapp, SITE, &sepolia_mail(), 4)), 163);
+        assert_eq!(
+            code(&ask(&dapp, "wallet_addInvokeTransaction", invoke(1), 5)),
+            163
+        );
+        assert!(dapp.pending_approvals(NOW).is_empty(), "{bytes}");
+    }
+}
+
+#[test]
+fn clearing_the_selection_or_removing_the_multisig_replaces_an_unusable_side_file() {
+    for bytes in CORRUPT {
+        // A grant or a new selection still refuses rather than build on what it cannot read.
+        let (_dir, core, dapp) = moved_then_corrupted(bytes);
+        assert!(core.set_selected_multisig(Some(multisig_id())).is_err());
+        core.set_selected_multisig(None).unwrap();
+        assert_eq!(core.selected_multisig().unwrap(), None);
+        // The active account is served again under its own vault grant.
+        let permissions = ask(&dapp, "wallet_getPermissions", None, 2);
+        assert_eq!(signature(&permissions).len(), 1, "{bytes}");
+
+        let (_dir, core, _dapp) = moved_then_corrupted(bytes);
+        core.remove_multisig(multisig_id()).unwrap();
+        assert_eq!(core.selected_multisig().unwrap(), None);
+    }
+}

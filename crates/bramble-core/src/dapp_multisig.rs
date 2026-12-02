@@ -9,9 +9,17 @@
 //! the extension's ledger document plus the selection:
 //! `{"grants":[{"multisigIds":[..],"origin":..}],"schemaVersion":1,"selectedMultisigId":..}`.
 //!
-//! Reads fail closed: a missing file, or one whose document does not validate, grants nothing and
-//! selects nothing; one that cannot be opened grants nothing to a reader and refuses a writer
-//! (`GRANTS_UNREADABLE`), so a write built from it can never drop every other site's grant.
+//! Reads fail closed. A missing file grants and selects nothing. A file that exists but cannot be
+//! opened, or whose document does not validate, presents an unknown multisig with nothing granted:
+//! the person may have moved sites to a multisig, so the vault account is never served again in
+//! its place (the extension keeps the selection outside its ledger for the same effect). A writer
+//! is refused on a file it cannot open (`GRANTS_UNREADABLE`), so a grant built from it never drops
+//! every other site's; removing a multisig and clearing the selection overwrite it instead, so
+//! the person is never stuck (nothing in it is readable to lose).
+//!
+//! Like the vault and the extension's ledger, the file has no anti-rollback: someone who can write
+//! the app's storage can restore an older sealed copy of the same vault, bringing back grants
+//! removed since. An accepted property, written down in `docs/dapp-host.md`.
 //!
 //! A selected multisig is presented only while the active account is on its network (its id is
 //! `<network>:<address>`). It then replaces the active account for every site: requests see it,
@@ -100,37 +108,51 @@ fn unreadable() -> CoreError {
     }
 }
 
-/// The state for a write: none on disk, or a document that does not validate, is empty; a file
-/// that cannot be opened is an error.
-fn read(dir: &Path, session: &Session) -> Result<MultisigDapp, CoreError> {
+/// The file's state: empty when there is none, `Ok(None)` for a document that does not validate,
+/// and an error for a file that cannot be read or opened.
+fn load(dir: &Path, session: &Session) -> Result<Option<MultisigDapp>, CoreError> {
     let sealed =
         public_store::read::<SealedPayload>(dir, MULTISIG_DAPP_FILE).map_err(|_| unreadable())?;
     let Some(sealed) = sealed else {
-        return Ok(MultisigDapp::default());
+        return Ok(Some(MultisigDapp::default()));
     };
     let lineage = &session.password_slot.lineage;
     let plain = side_file::open(&session.dek, lineage, SCOPE, &sealed).map_err(|_| unreadable())?;
     Ok(serde_json::from_slice::<Document>(&plain)
         .ok()
-        .and_then(parse)
-        .unwrap_or_default())
+        .and_then(parse))
 }
 
-/// The state for a reader: anything unreadable grants and selects nothing.
-pub(crate) fn current(dir: &Path, session: &Session) -> MultisigDapp {
-    read(dir, session).unwrap_or_default()
+/// The state for a write: a document that does not validate is empty; a file that cannot be
+/// opened is an error.
+fn read(dir: &Path, session: &Session) -> Result<MultisigDapp, CoreError> {
+    Ok(load(dir, session)?.unwrap_or_default())
 }
 
-/// Applies `change` to the state read for a write and seals the result, if it moved.
+/// Whether a write may replace a file it cannot use, or must refuse it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unreadable {
+    Refuse,
+    Overwrite,
+}
+
+/// Applies `change` to the state read for a write and seals the result, if it moved. With
+/// `Overwrite`, a file that cannot be opened or does not validate is replaced from empty.
 fn update(
     dir: &Path,
     session: &Session,
+    unreadable: Unreadable,
     change: impl FnOnce(&mut MultisigDapp),
 ) -> Result<(), CoreError> {
-    let before = read(dir, session)?;
+    let (before, broken) = match load(dir, session) {
+        Ok(Some(state)) => (state, false),
+        Ok(None) => (MultisigDapp::default(), true),
+        Err(_) if unreadable == Unreadable::Overwrite => (MultisigDapp::default(), true),
+        Err(error) => return Err(error),
+    };
     let mut next = before.clone();
     change(&mut next);
-    if next == before {
+    if next == before && !broken {
         return Ok(());
     }
     let document = Document {
@@ -164,7 +186,7 @@ pub(crate) fn grant(
     if !is_wallet_origin(origin) || !is_account_id(multisig_id) {
         return Err(refused("Invalid multisig grant"));
     }
-    update(dir, session, |state| {
+    update(dir, session, Unreadable::Refuse, |state| {
         state.grants = with_origin_grant(&state.grants, origin, multisig_id);
     })
 }
@@ -172,7 +194,7 @@ pub(crate) fn grant(
 /// `removeAccount` and `clearRemovedSelection`: a removed multisig leaves every site and the
 /// selection, so adding it again later reconnects nothing.
 pub(crate) fn forget(dir: &Path, session: &Session, multisig_id: &str) -> Result<(), CoreError> {
-    update(dir, session, |state| {
+    update(dir, session, Unreadable::Overwrite, |state| {
         for grant in &mut state.grants {
             grant.account_ids.retain(|id| id != multisig_id);
         }
@@ -202,7 +224,8 @@ impl Presented {
 }
 
 /// The multisig presented to sites now (`grantedDappAccounts`'s `selectedId` branch), or `None`
-/// when the active account is the one presented.
+/// when the active account is the one presented. A file that exists but cannot be used presents
+/// an unknown multisig with no record and nothing granted, never the active account.
 pub(crate) fn presented(dir: &Path, session: &Session) -> Option<Presented> {
     let payload = &session.payload;
     let network = payload
@@ -210,7 +233,12 @@ pub(crate) fn presented(dir: &Path, session: &Session) -> Option<Presented> {
         .as_deref()
         .and_then(|id| payload.record(id))?
         .network();
-    let state = current(dir, session);
+    let Some(state) = load(dir, session).ok().flatten() else {
+        return Some(Presented {
+            record: None,
+            grants: Vec::new(),
+        });
+    };
     let selected = state.selected?;
     if !selected.starts_with(&format!("{}:", network.catalog_id())) {
         return None;
@@ -279,8 +307,14 @@ impl WalletCore {
                 return Err(refused("Argent multisig not found"));
             }
         }
+        // Clearing the selection may replace a file that cannot be used, so the person can
+        // always get back to the active account.
+        let unreadable = match multisig_id {
+            None => Unreadable::Overwrite,
+            Some(_) => Unreadable::Refuse,
+        };
         self.with_session(true, |session| {
-            update(self.data_dir(), session, |state| {
+            update(self.data_dir(), session, unreadable, |state| {
                 state.selected = multisig_id
             })
         })
