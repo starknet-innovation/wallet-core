@@ -15,10 +15,10 @@ use wallet_core::send::{rpc_bodies, u256::U256};
 use wallet_core::Felt;
 
 use super::proof_steps::{Strk20ProofError, Strk20ProofPurpose};
+use super::spend_spender::Spender;
 use super::spend_types::{Strk20SpendError as Error, Strk20SpendKind};
 use super::types::PrivacyError;
-use crate::send::wallet_ext::PlanAccount;
-use crate::{felt, networks, WalletCore};
+use crate::{felt, networks, NetworkId, WalletCore};
 
 pub(super) struct Spend {
     pub kind: Strk20SpendKind,
@@ -30,8 +30,8 @@ pub(super) struct Spend {
     pub sender_key: Felt,
 }
 
-pub(super) fn token(acting: &PlanAccount, address: Felt) -> Result<TokenInfo, Error> {
-    networks::info(acting.network)
+pub(super) fn token(network: NetworkId, address: Felt) -> Result<TokenInfo, Error> {
+    networks::info(network)
         .tokens
         .iter()
         .find(|token| felt::parse_non_zero(&token.address) == Some(address))
@@ -41,7 +41,7 @@ pub(super) fn token(acting: &PlanAccount, address: Felt) -> Result<TokenInfo, Er
                 .tokens
                 .iter()
                 .find(|token| {
-                    token.network_id == acting.network.catalog_id()
+                    token.network_id == network.catalog_id()
                         && felt::parse_non_zero(&token.address) == Some(address)
                 })
                 .map(|token| TokenInfo {
@@ -57,7 +57,7 @@ pub(super) fn token(acting: &PlanAccount, address: Felt) -> Result<TokenInfo, Er
 impl Spend {
     pub fn new(
         core: &WalletCore,
-        acting: &PlanAccount,
+        spender: &Spender,
         route: &Route,
         kind: Strk20SpendKind,
         token_address: &str,
@@ -68,7 +68,7 @@ impl Spend {
             .filter(|recipient| *recipient != Felt::ZERO)
             .ok_or(Error::InvalidRecipient)?;
         let token_address = felt::parse_non_zero(token_address).ok_or(Error::UnknownToken)?;
-        let token = token(acting, token_address)?;
+        let token = token(spender.network(), token_address)?;
         let amount = parse_token_amount(amount, token.decimals)
             .map_err(|reason| Error::InvalidAmount { reason })?;
         if amount.high != 0 {
@@ -77,14 +77,13 @@ impl Spend {
         let strk = wallet_core::portfolio::registry::strk_address(networks::all())
             .and_then(felt::parse_non_zero)
             .ok_or(Error::UnknownToken)?;
-        let key = core
-            .plan_viewing_key(
-                acting.generation,
-                &acting.account_id,
-                &networks::info(acting.network).chain_id,
+        let key = spender
+            .viewing_key(
+                core,
+                &networks::info(spender.network()).chain_id,
                 &felt::canonical(&route.pool),
             )
-            .map_err(|_| PrivacyError::Locked)?;
+            .ok_or(PrivacyError::Locked)?;
         let sender_key = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
@@ -98,15 +97,15 @@ impl Spend {
             strk,
             sender_key,
         };
-        spend.check_recipient(core, acting)?;
+        spend.check_recipient(core, spender)?;
         Ok(spend)
     }
 
-    pub fn check_recipient(&self, core: &WalletCore, acting: &PlanAccount) -> Result<(), Error> {
+    pub fn check_recipient(&self, core: &WalletCore, spender: &Spender) -> Result<(), Error> {
         let trusted = core
-            .trusted_recipients(acting.network)
+            .trusted_recipients(spender.network())
             .map_err(|error| Strk20ProofError::Send { error })?;
-        if transfer_flags(&self.recipient, &acting.account.address, &trusted, &[])
+        if transfer_flags(&self.recipient, &spender.address(), &trusted, &[])
             .contains(&ReviewFlag::AddressPoisoning)
         {
             return Err(Error::PoisonedRecipient);
@@ -176,17 +175,17 @@ impl PublicRead {
         self,
         id: u64,
         spend: &Spend,
-        acting: &PlanAccount,
+        sender: Felt,
         route: &Route,
     ) -> Result<(String, Strk20ProofPurpose), Error> {
         let (address, block) = match self {
             Self::Deployment => {
                 return Ok((
-                    rpc_bodies::class_hash_at(id, &acting.account.address),
+                    rpc_bodies::class_hash_at(id, &sender),
                     Strk20ProofPurpose::Readiness,
                 ))
             }
-            Self::Sender(block) => (acting.account.address, block),
+            Self::Sender(block) => (sender, block),
             Self::Recipient(block) => (spend.recipient, block),
         };
         let selector = felt::parse(GET_PUBLIC_KEY).ok_or(Strk20ProofError::Refused)?;

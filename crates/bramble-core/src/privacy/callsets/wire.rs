@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use wallet_core::accounts::multisig::{normalize, signer_guid, ArgentMultisigConfig};
 use wallet_core::privacy::{call_set::COMPILE_ACTIONS, held, proof::ReviewedAction};
+use wallet_core::send::proof_relay::FeeWithdrawal;
 use wallet_core::{stark_signature_is_valid, Felt, SecretFelt};
 
 use super::{refused, CoreError, Record, Route};
@@ -31,6 +32,14 @@ pub enum Strk20CallSetKind {
 }
 
 impl Request {
+    /// A send or unshield, which the relay submits and whose CallSet carries its fee.
+    pub(super) fn is_relayed(&self) -> bool {
+        matches!(
+            self.kind,
+            Strk20CallSetKind::Transfer | Strk20CallSetKind::Withdraw
+        )
+    }
+
     pub(super) fn action(&self) -> Option<ReviewedAction> {
         if self.kind == Strk20CallSetKind::Register {
             return (self.token.is_none() && self.recipient.is_none() && self.amount.is_none())
@@ -154,13 +163,15 @@ impl Authorization {
         }
     }
 
+    /// The reviewed action, and for a relayed send or unshield the relay's fee withdrawal that
+    /// the CallSet also signs for (`proveRelay` compiles `actions + feeAction`).
     pub(super) fn review(
         &self,
         record: &Record,
         route: &Route,
         authority: &(u32, Vec<Felt>),
         key: &SecretFelt,
-    ) -> Result<ReviewedAction, CoreError> {
+    ) -> Result<(ReviewedAction, Option<FeeWithdrawal>), CoreError> {
         let invalid = || refused("invalid STRK20 CallSet authorization");
         let account = felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?;
         let chain = route.network.chain_id();
@@ -198,12 +209,18 @@ impl Authorization {
             .map(|item| felt::parse_canonical(item))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(invalid)?;
+        let scope = held::CallSetScope {
+            account,
+            pool: route.pool,
+            chain,
+        };
+        if self.request.is_relayed() {
+            let fee = held::relay_call_set_fee(&scope, &calldata, key, &MARKER, &hash, &action)
+                .ok_or_else(invalid)?;
+            return Ok((action, Some(fee)));
+        }
         if !held::matches_call_set(
-            &held::CallSetScope {
-                account,
-                pool: route.pool,
-                chain,
-            },
+            &scope,
             &calldata,
             key,
             &MARKER,
@@ -212,7 +229,7 @@ impl Authorization {
         ) {
             return Err(invalid());
         }
-        Ok(action)
+        Ok((action, None))
     }
 
     /// The extension's `isMultisigStrk20Authorization`: sound under its own signer set, whatever

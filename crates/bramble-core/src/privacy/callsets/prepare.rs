@@ -12,6 +12,7 @@ use wallet_core::privacy::prepare::{PrepareHost, PrepareStep, Prepared, ProofPre
 use wallet_core::privacy::proof::ProofSigner;
 use wallet_core::privacy::readiness::HistoricalState;
 use wallet_core::send::maturity::{MaturityHost, MaturityScope};
+use wallet_core::send::proof_relay::FeeWithdrawal;
 use wallet_core::send::types::SignRefusal;
 use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::{rpc, selector, Felt, SecretFelt, StarkSignature};
@@ -21,7 +22,7 @@ use super::super::maturity::MaturityAccess;
 use super::super::proof_host::{proof_preparation, proof_request, public_rpc, RPC_TIMEOUT_MS};
 use super::super::proof_steps::{Strk20ProofError, Strk20ProofPurpose, Strk20ProofStep};
 use super::super::types::{PrivacyError, PrivacyReply};
-use super::store::Continuation;
+use super::store::{Continuation, HeldFee};
 use super::wire::{Call, Request, State, Strk20CallSetKind};
 use super::{card, maturity, refused, Authorization, CoreError, Record, Route, Store, WalletCore};
 use crate::strk20::MULTISIG_STRK20_REDACTED_FELT as MARKER;
@@ -55,6 +56,7 @@ pub struct Strk20CallSetPreparation {
     route: Route,
     config: ArgentMultisigConfig,
     request: Request,
+    relay: Option<RelayTerms>,
     authority: (u32, Vec<Felt>),
     maturity: MaturityAccess,
     resume: Option<Resume>,
@@ -64,6 +66,14 @@ pub struct Strk20CallSetPreparation {
 struct Resume {
     held: RedactedHeldProof,
     aggregate: Vec<Felt>,
+}
+
+/// A relayed send or unshield's frozen terms: the quoted fee the CallSet compiles with, and the
+/// recipient's registered key a private send's note is encrypted to (unread on resume, when the
+/// calldata is already compiled).
+pub(crate) struct RelayTerms {
+    pub(crate) fee: FeeWithdrawal,
+    pub(crate) recipient_key: Option<Felt>,
 }
 
 struct Host<'a> {
@@ -95,8 +105,20 @@ impl PrivacyHost for Host<'_> {
 }
 
 impl ProofHost for Host<'_> {
-    fn recipient_key(&self, _: &Felt) -> Option<Felt> {
-        None
+    fn recipient_key(&self, recipient: &Felt) -> Option<Felt> {
+        let relay = self.plan.relay.as_ref()?;
+        // A spend's change goes back to the multisig, under its own registered key.
+        if felt::parse_canonical_non_zero(&self.plan.record.address) == Some(*recipient) {
+            let chain = felt::canonical(&self.plan.route.network.chain_id());
+            let key = self.viewing_key(&chain, &self.plan.route.pool_address)?;
+            return wallet_core::stark_public_key(&key)
+                .ok()
+                .and_then(|key| felt::parse_canonical_non_zero(&key));
+        }
+        let named = self.plan.request.recipient.as_deref();
+        (named.and_then(felt::parse_canonical_non_zero) == Some(*recipient))
+            .then_some(relay.recipient_key)
+            .flatten()
     }
 
     fn sign(&self, _: &Felt) -> Result<StarkSignature, SignRefusal> {
@@ -354,7 +376,10 @@ impl Strk20CallSetPreparation {
                         .ok_or_else(|| refused("multisig viewing key unavailable"))?;
                 let mut store = Store::load(wallet.data_dir())?;
                 let auth = &store.get(&id)?.authorization;
-                auth.review(&record, &self.route, &self.authority, &key)?;
+                let (_, fee) = auth.review(&record, &self.route, &self.authority, &key)?;
+                if fee != self.relay.as_ref().map(|relay| relay.fee) {
+                    return Err(refused("STRK20 CallSet fee differs from the held quote"));
+                }
                 super::proof_record::save(
                     wallet.data_dir(),
                     auth,
@@ -406,13 +431,19 @@ impl Strk20CallSetPreparation {
                 let key =
                     super::super::multisig_key::callset_key(&record, &self.route, &session.payload)
                         .ok_or_else(|| refused("multisig viewing key unavailable"))?;
-                auth.review(&record, &self.route, &self.authority, &key)?;
+                let (_, fee) = auth.review(&record, &self.route, &self.authority, &key)?;
+                if fee != self.relay.as_ref().map(|relay| relay.fee) {
+                    return Err(refused(
+                        "STRK20 CallSet fee differs from the reviewed quote",
+                    ));
+                }
                 let mut store = Store::load(wallet.data_dir())?;
                 let id = auth.id.clone();
                 let continuation = Continuation {
                     proving_block: redacted.proving_block,
                     pool_nonce: felt::canonical(&redacted.nonce),
                     proved: false,
+                    plan: fee.as_ref().map(HeldFee::of),
                 };
                 if !store.upsert(wallet.data_dir(), auth, Some(continuation), |row| {
                     row.is_sound(&record, &self.route, &key)

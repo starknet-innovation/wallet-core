@@ -345,30 +345,8 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
-        let (record, binding, route, generation) = self
-            .with_session(false, |session| {
-                Ok((|| {
-                    let record = self
-                        .multisig_record(&multisig_id)
-                        .map_err(|_| PrivacyError::UnknownAccount)?;
-                    let (scope, route) =
-                        scope_for(&record).map_err(|_| PrivacyError::NotConfigured)?;
-                    signer_guids(&self, &record, &read)
-                        .map_err(|_| PrivacyError::UnknownAccount)?;
-                    let identity = scope
-                        .usable_key(&session.payload)
-                        .and_then(|key| scope.identity(&key))
-                        .ok_or(PrivacyError::UnknownAccount)?;
-                    let binding = KeyBinding { scope, identity };
-                    Ok::<_, PrivacyError>((
-                        record,
-                        binding,
-                        route,
-                        self.lock_epoch.load(Ordering::SeqCst),
-                    ))
-                })())
-            })
-            .map_err(|_| PrivacyError::Locked)??;
+        let (record, binding, route, generation) =
+            self.multisig_key_binding(&multisig_id, &read)?;
         let address =
             felt::parse_canonical_non_zero(&record.address).ok_or(PrivacyError::UnknownAccount)?;
         let plan = wallet_core::privacy::plan::PrivacyReadPlan::new(
@@ -381,5 +359,50 @@ impl WalletCore {
         Ok(PrivacyReadPlan::for_multisig(
             &self, generation, plan, binding,
         ))
+    }
+}
+
+impl WalletCore {
+    /// The multisig's stored shared key, bound to its identity under live authority, with the
+    /// record, route and unlock generation it was read in.
+    pub(super) fn multisig_key_binding(
+        &self,
+        multisig_id: &str,
+        read: &MultisigAuthorityRead,
+    ) -> Result<(Record, KeyBinding, config::Route, u64), PrivacyError> {
+        self.with_session(false, |session| {
+            Ok((|| {
+                let record = self
+                    .multisig_record(multisig_id)
+                    .map_err(|_| PrivacyError::UnknownAccount)?;
+                let (scope, route) = scope_for(&record).map_err(|_| PrivacyError::NotConfigured)?;
+                signer_guids(self, &record, read).map_err(|_| PrivacyError::UnknownAccount)?;
+                let identity = scope
+                    .usable_key(&session.payload)
+                    .and_then(|key| scope.identity(&key))
+                    .ok_or(PrivacyError::UnknownAccount)?;
+                let binding = KeyBinding { scope, identity };
+                Ok::<_, PrivacyError>((
+                    record,
+                    binding,
+                    route,
+                    self.lock_epoch.load(Ordering::SeqCst),
+                ))
+            })())
+        })
+        .map_err(|_| PrivacyError::Locked)?
+    }
+}
+
+#[cfg(test)]
+impl WalletCore {
+    /// The stored shared key, for scripting discovery replies in tests.
+    pub(crate) fn multisig_strk20_key_for_tests(&self, multisig_id: &str) -> SecretFelt {
+        self.with_session(false, |session| {
+            let record = self.multisig_record(multisig_id)?;
+            let (scope, _) = scope_for(&record)?;
+            scope.usable_key(&session.payload).ok_or(CoreError::Locked)
+        })
+        .unwrap_or_else(|_| SecretFelt::new(wallet_core::Felt::ZERO))
     }
 }

@@ -22,12 +22,14 @@ use super::proof_open::account_scope;
 use super::proof_steps::{Strk20ProofError, Strk20ProofPurpose};
 use super::spend_checks::{public_reads, token, PublicRead, Spend};
 use super::spend_quote::{Frozen, PriceReads};
+use super::spend_spender::{ReadHost, Spender};
 use super::spend_types::{Strk20SpendError as Error, Strk20SpendKind, Strk20SpendStep as Step};
 use super::types::{PrivacyError, PrivacyReply};
 use crate::clock::ClockReading;
-use crate::send::wallet_ext::PlanAccount;
 use crate::{felt, CoreError, NetworkId, WalletCore};
 
+#[path = "spend_multisig.rs"]
+mod multisig;
 #[path = "spend_review.rs"]
 mod review;
 #[path = "spend_submission.rs"]
@@ -114,7 +116,7 @@ impl State {
 #[derive(uniffi::Object)]
 pub struct Strk20SpendSession {
     core: Weak<WalletCore>,
-    acting: PlanAccount,
+    spender: Spender,
     route: Route,
     scope: MaturityScope,
     paymaster: Paymaster,
@@ -201,7 +203,7 @@ impl Strk20SpendSession {
                         .as_ref()
                         .filter(|terms| terms.live(&now))
                         .ok_or(Error::ReviewChanged)?;
-                    let host = self.host(Some(frozen));
+                    let host = self.host(Some(frozen))?;
                     let step = state
                         .preparation
                         .as_mut()
@@ -245,7 +247,7 @@ impl Strk20SpendSession {
                 .as_ref()
                 .filter(|terms| terms.live(&now))
                 .ok_or(Error::ReviewChanged)?;
-            self.spend.check_recipient(&core, &self.acting)?;
+            self.spend.check_recipient(&core, &self.spender)?;
             let claim = self
                 .maturity
                 .host()
@@ -253,7 +255,7 @@ impl Strk20SpendSession {
                 .claim(&self.scope)
                 .ok_or_else(|| Strk20ProofError::from(MaturityRefusal::Unresolved))?;
             let mut prep = preparation(
-                &self.acting,
+                self.spender.account()?,
                 &self.route,
                 frozen.actions(&self.spend),
                 HistoricalState::Registration,
@@ -261,7 +263,7 @@ impl Strk20SpendSession {
             )?;
             let step = prep
                 .advance(
-                    &self.host(Some(frozen)),
+                    &self.host(Some(frozen))?,
                     PrivacyReply::Start {
                         now_ms: now.monotonic_ms,
                     },
@@ -295,16 +297,28 @@ impl Strk20SpendSession {
         kind: Strk20SpendKind,
     ) -> Result<Arc<Self>, Error> {
         let (acting, route, scope) = account_scope(core, account_id)?;
-        if acting.network != NetworkId::Mainnet {
+        let terms = (token_address, amount, recipient, kind);
+        Self::open_for(core, Spender::Account(acting), route, scope, terms)
+    }
+
+    fn open_for(
+        core: &Arc<WalletCore>,
+        spender: Spender,
+        route: Route,
+        scope: MaturityScope,
+        (token_address, amount, recipient, kind): (&str, &str, &str, Strk20SpendKind),
+    ) -> Result<Arc<Self>, Error> {
+        let network = spender.network();
+        if network != NetworkId::Mainnet {
             return Err(PrivacyError::NotConfigured.into());
         }
-        let paymaster = config::paymaster_for(acting.network).ok_or(PrivacyError::NotConfigured)?;
+        let paymaster = config::paymaster_for(network).ok_or(PrivacyError::NotConfigured)?;
         let fallback =
             felt::parse_non_zero(&paymaster.fee_asset).ok_or(PrivacyError::NotConfigured)?;
-        token(&acting, fallback)?;
+        token(network, fallback)?;
         let spend = Spend::new(
             core,
-            &acting,
+            &spender,
             &route,
             kind,
             token_address,
@@ -317,7 +331,7 @@ impl Strk20SpendSession {
         }
         Ok(Arc::new(Self {
             core: Arc::downgrade(core),
-            acting,
+            spender,
             route,
             scope,
             paymaster,
@@ -337,17 +351,19 @@ impl Strk20SpendSession {
     }
 
     fn current(&self, core: &WalletCore) -> bool {
-        core.session_generation() == Some(self.acting.generation)
+        core.session_generation() == Some(self.spender.generation())
     }
 
-    fn host(&self, frozen: Option<&Frozen>) -> WalletProofHost<'_> {
-        WalletProofHost {
+    /// The signing proof host: a single-signer account's only.
+    fn host(&self, frozen: Option<&Frozen>) -> Result<WalletProofHost<'_>, Error> {
+        let acting = self.spender.account()?;
+        Ok(WalletProofHost {
             core: &self.core,
-            acting: &self.acting,
+            acting,
             maturity: &self.maturity,
             dapp_origin: None,
             keys: [
-                Some((self.acting.account.address, self.spend.sender_key)),
+                Some((acting.account.address, self.spend.sender_key)),
                 frozen
                     .and_then(|terms| terms.recipient_key)
                     .map(|key| (self.spend.recipient, key)),
@@ -355,6 +371,13 @@ impl Strk20SpendSession {
             .into_iter()
             .flatten()
             .collect(),
+        })
+    }
+
+    fn read_host(&self) -> ReadHost<'_> {
+        ReadHost {
+            core: &self.core,
+            spender: &self.spender,
         }
     }
 

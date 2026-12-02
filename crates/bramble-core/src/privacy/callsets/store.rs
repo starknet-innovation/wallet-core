@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use wallet_core::send::proof_relay::FeeWithdrawal;
 
 use super::{refused, Authorization, CoreError, State};
 use crate::public_store;
@@ -18,6 +19,38 @@ pub(super) struct Continuation {
     pub(super) pool_nonce: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) proved: bool,
+    /// The relay fee a send or unshield was compiled with (the extension's held `plan`). Resume
+    /// proves with exactly this fee, never a new quote, since the signed calldata names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) plan: Option<HeldFee>,
+}
+
+/// A frozen relay fee withdrawal: canonical felts and a decimal amount.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HeldFee {
+    pub(super) token: String,
+    pub(super) recipient: String,
+    pub(super) amount: String,
+}
+
+impl HeldFee {
+    pub(super) fn of(fee: &FeeWithdrawal) -> Self {
+        Self {
+            token: crate::felt::canonical(&fee.token),
+            recipient: crate::felt::canonical(&fee.recipient),
+            amount: fee.amount.to_string(),
+        }
+    }
+
+    pub(super) fn fee(&self) -> Option<FeeWithdrawal> {
+        let fee = FeeWithdrawal {
+            token: crate::felt::parse_canonical_non_zero(&self.token)?,
+            recipient: crate::felt::parse_canonical_non_zero(&self.recipient)?,
+            amount: self.amount.parse().ok()?,
+        };
+        (Self::of(&fee) == *self).then_some(fee)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -244,6 +277,7 @@ mod tests {
             proving_block: 7,
             pool_nonce: "0x2a".into(),
             proved: false,
+            plan: None,
         };
         assert!(store
             .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)

@@ -19,6 +19,7 @@ mod prepare;
 pub(crate) mod proof_record;
 mod store;
 mod wire;
+pub(crate) use prepare::RelayTerms;
 pub use prepare::Strk20CallSetPreparation;
 pub(crate) use store::FILE;
 use store::{Row, Store};
@@ -39,6 +40,10 @@ pub struct Strk20CallSetReview {
     pub signed: u32,
     pub prepared_here: bool,
     pub proof_ready: bool,
+    /// A relayed send or unshield's fee withdrawal, which the CallSet also signs for.
+    pub fee_token_address: Option<String>,
+    pub fee_amount: Option<String>,
+    pub fee_recipient: Option<String>,
 }
 
 // The caller holds the maturity lock and the unlocked session.
@@ -124,7 +129,7 @@ fn card(
 ) -> Result<Strk20CallSetReview, CoreError> {
     use wallet_core::privacy::proof::ReviewedAction;
     let auth = &row.authorization;
-    let action = auth.review(record, route, authority, key)?;
+    let (action, fee) = auth.review(record, route, authority, key)?;
     let (kind, token, amount, recipient) = match action {
         ReviewedAction::Register => (Strk20CallSetKind::Register, None, None, None),
         ReviewedAction::Deposit {
@@ -171,6 +176,9 @@ fn card(
         signed: auth.fragments.len() as u32,
         prepared_here: row.held.is_some(),
         proof_ready: row.held.as_ref().is_some_and(|held| held.proved),
+        fee_token_address: fee.map(|fee| felt::canonical(&fee.token)),
+        fee_amount: fee.map(|fee| fee.amount.to_string()),
+        fee_recipient: fee.map(|fee| felt::canonical(&fee.recipient)),
     })
 }
 
