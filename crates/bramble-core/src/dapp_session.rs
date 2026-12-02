@@ -42,6 +42,7 @@ use crate::dapp::{
 pub(crate) use crate::dapp_cards::settled;
 use crate::dapp_chain::PendingRead;
 use crate::dapp_invoke::{InFlight, InvokeCard};
+use crate::dapp_multisig::presented;
 use crate::dapp_sign::SignCard;
 use crate::dapp_sign_read::PendingSign;
 use crate::dapp_strk20::{PendingStrk20, Strk20Card, Strk20Request};
@@ -222,13 +223,20 @@ impl DappSession {
             let active = active(session);
             let network = active.as_ref().map_or(shown, |(_, network)| *network);
             let chain_id = chain_id(network);
-            let grants = session.payload.kept.origin_grants.clone();
+            // A presented multisig replaces the active account, with its own grants.
+            let (account, grants) = match presented(self.wallet.data_dir(), session) {
+                Some(multisig) => (multisig.account(), multisig.grants),
+                None => (
+                    active.map(|(account, _)| account),
+                    session.payload.kept.origin_grants.clone(),
+                ),
+            };
             let site = Site {
                 origin,
                 blocked,
                 unlocked: Some(Unlocked {
                     grants: &grants,
-                    active: active.as_ref().map(|(account, _)| account),
+                    active: account.as_ref(),
                 }),
                 chain_id: &chain_id,
             };
@@ -468,10 +476,15 @@ impl DappSession {
                 return Ok(None);
             };
             let account = account.clone();
-            self.wallet.commit(session, |payload| {
-                payload.kept.origin_grants = grants;
-                Ok(())
-            })?;
+            // A multisig's grant goes to its own sealed ledger, never the vault.
+            if presented(self.wallet.data_dir(), session).is_some() {
+                crate::dapp_multisig::grant(self.wallet.data_dir(), session, &origin, &account.id)?;
+            } else {
+                self.wallet.commit(session, |payload| {
+                    payload.kept.origin_grants = grants;
+                    Ok(())
+                })?;
+            }
             Ok(Some(account))
         });
         match granted {

@@ -29,8 +29,9 @@ impl PlanHost for TransferPlan {
         core.with_session(false, |session| {
             Ok(
                 core.lock_epoch.load(std::sync::atomic::Ordering::SeqCst) == self.generation
-                    && crate::dapp_strk20::origin_still_granted(
-                        &session.payload,
+                    && crate::dapp_multisig::vault_still_granted(
+                        core.data_dir(),
+                        session,
                         &self.account_id,
                         Some(origin),
                     ),

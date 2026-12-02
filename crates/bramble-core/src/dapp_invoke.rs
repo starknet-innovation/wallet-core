@@ -113,6 +113,9 @@ impl DappSession {
         if self.blocked(origin) || !self.can_admit(origin) {
             return Ok(refused());
         }
+        if let Some(reply) = self.multisig_invoke(origin, calls) {
+            return Ok(reply);
+        }
         // The shown network answers nothing here: only an unlocked session queues an invoke.
         let granted = self.with_site(origin, NetworkId::Mainnet, false, |site, _| {
             Ok(granted_account(site))

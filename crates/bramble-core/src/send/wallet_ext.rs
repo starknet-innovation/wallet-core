@@ -264,7 +264,12 @@ impl WalletCore {
     ) -> Result<kms::Signature, CoreError> {
         self.with_session(renew, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation
-                || !crate::dapp_strk20::origin_still_granted(&session.payload, account_id, origin)
+                || !crate::dapp_multisig::vault_still_granted(
+                    self.data_dir(),
+                    session,
+                    account_id,
+                    origin,
+                )
             {
                 return Err(CoreError::Locked);
             }

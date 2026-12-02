@@ -38,6 +38,8 @@ mod dapp_cards;
 mod dapp_chain;
 mod dapp_expiry;
 mod dapp_invoke;
+mod dapp_multisig;
+mod dapp_multisig_sign;
 mod dapp_session;
 mod dapp_sign;
 mod dapp_sign_device;
