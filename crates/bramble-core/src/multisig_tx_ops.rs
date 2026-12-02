@@ -388,11 +388,6 @@ impl WalletCore {
     ) -> Result<MultisigIntent, CoreError> {
         let (intent, record) = self.collecting_intent(&intent_id, &state)?;
         let (signature, _claim) = self.with_session(true, |session| {
-            crate::privacy::callsets::account_intent::review(
-                &session.payload,
-                &record,
-                &intent.prepared,
-            )?;
             let (signer, guid) = cosigner(&session.payload, &intent, &record, &signer_account_id)?;
             let claim = self.claim_signing(&intent.id, &guid)?;
             let signature = sign_for(&session.payload, signer, &intent.prepared.transaction_hash)?;
