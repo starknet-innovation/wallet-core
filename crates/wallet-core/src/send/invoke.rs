@@ -162,7 +162,7 @@ pub(crate) fn clamp_activity_summary(summary: &str) -> String {
 
 /// `activityOrigin`: an origin of at most 80 UTF-16 units as it is, a longer one as an ellipsis
 /// and its last 79.
-fn activity_origin(origin: &str) -> String {
+pub fn activity_origin(origin: &str) -> String {
     let length = origin.encode_utf16().count();
     if length <= MAX_ACTIVITY_ORIGIN_LENGTH {
         return origin.to_string();

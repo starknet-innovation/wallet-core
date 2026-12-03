@@ -157,7 +157,12 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
     };
     assert_eq!(fee.amount, "42");
     assert_eq!(fee.token, STRK);
-    let mut step = dapp.advance_strk20(card.clone(), DappStrk20Reply::ConfirmInvoke);
+    let mut step = dapp.advance_strk20(
+        card.clone(),
+        DappStrk20Reply::ConfirmInvoke {
+            unix_ms: 1_790_000_000_000,
+        },
+    );
     loop {
         step = match step {
             DappStrk20Step::Prepare {
@@ -296,6 +301,12 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
                 } else {
                     assert!(matches!(replies[0].reply, DappReply::Result { .. }));
                 }
+                let rows = wallet.activity(account.clone()).unwrap();
+                let summaries: Vec<_> = rows.iter().map(|row| row.summary.as_str()).collect();
+                let one = format!("{SITE} submitted a private transaction (1 action)");
+                let expected: &[&str] = if tamper { &[] } else { &[one.as_str()] };
+                assert_eq!(summaries, expected);
+                assert!(rows.iter().all(|row| row.submitted_at == 1_790_000_000_000));
                 break;
             }
             _ => panic!("unexpected approval step"),

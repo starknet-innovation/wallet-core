@@ -112,9 +112,16 @@ pub(crate) struct PendingStrk20 {
 
 #[derive(uniffi::Enum)]
 pub enum DappStrk20Reply {
-    Privacy { reply: PrivacyReply },
-    Send { reply: StepReply },
-    ConfirmInvoke,
+    Privacy {
+        reply: PrivacyReply,
+    },
+    Send {
+        reply: StepReply,
+    },
+    /// The person confirmed the private invoke's fee; `unix_ms` is the host's Unix time.
+    ConfirmInvoke {
+        unix_ms: u64,
+    },
 }
 
 #[derive(uniffi::Enum)]
@@ -229,8 +236,8 @@ impl DappSession {
             (Work::Invoke(plan), DappStrk20Reply::Privacy { reply }) => {
                 invoke_step(plan.advance(&self.wallet, &flight.origin, reply), network)
             }
-            (Work::Invoke(plan), DappStrk20Reply::ConfirmInvoke) => {
-                invoke_step(plan.confirm(&self.wallet), network)
+            (Work::Invoke(plan), DappStrk20Reply::ConfirmInvoke { unix_ms }) => {
+                invoke_step(plan.confirm(&self.wallet, unix_ms), network)
             }
             (Work::Commitment(read), DappStrk20Reply::Privacy { reply }) => {
                 match read

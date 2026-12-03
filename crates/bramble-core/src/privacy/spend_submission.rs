@@ -1,7 +1,6 @@
 //! Release a single relay write under the same live claim as the proof preparation.
 
-use wallet_core::activity::store::{kind_text, Entry};
-use wallet_core::history::activity::ActivityKind;
+use wallet_core::activity::store::Entry;
 use wallet_core::privacy::{self, FeeAnswer};
 use wallet_core::send::maturity::MaturityHost;
 use wallet_core::send::{judge, rpc_bodies};
@@ -232,29 +231,7 @@ pub(in crate::privacy) fn settle_relay(
     let transaction_hash = felt::canonical(&hash);
     let relay_recorded = relay.record_hash(host, hash);
     if let Some(core) = core.filter(|_| relay_recorded) {
-        let mut entry = Entry {
-            account_id: account_id.to_owned(),
-            hash: transaction_hash.clone(),
-            network_id: network.catalog_id().into(),
-            kind: kind_text(ActivityKind::Invoke).into(),
-            status: "pending".into(),
-            summary: String::new(),
-            submitted_at: unix_ms,
-            origin: Some("wallet".into()),
-            fee_payer: Some("sponsor".into()),
-            amount: None,
-            counterparty: None,
-            direction: None,
-            failure_notice: None,
-            relay: None,
-            fee_paid: None,
-            finalized_on_l1: None,
-            not_found_count: None,
-            submitted_price: None,
-            token: None,
-            token_address: None,
-            user_fee: None,
-        };
+        let mut entry = activity::relayed(account_id, network, &transaction_hash, unix_ms);
         row(&mut entry);
         with_log(&core.data_dir, |log| log.record(entry));
     }

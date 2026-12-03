@@ -3,13 +3,14 @@
 //! The texts are exact, not paraphrased: the extension's pending-registration guard matches on
 //! them, and a row reads the same on either app.
 
-use wallet_core::activity::store::Entry;
+use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::catalog::TokenInfo;
+use wallet_core::history::activity::ActivityKind;
 use wallet_core::js::felt::address_text;
-use wallet_core::send::invoke::{ActivityAsset, Invoke};
+use wallet_core::send::invoke::{activity_origin, ActivityAsset, Invoke};
 use wallet_core::Felt;
 
-use crate::felt;
+use crate::{felt, NetworkId};
 
 /// `STRK20_REGISTRATION_SUMMARY`: a registration's row, dapp-initiated ones included.
 pub(super) const REGISTRATION: &str = "Activate private balances";
@@ -22,6 +23,44 @@ pub(super) enum Operation {
     },
     PrivateSend,
     Unshield,
+}
+
+/// A dapp's private invoke (`strk20-approval-execution.ts`): the origin as `activityOrigin` cuts
+/// it and the batch's action count. It names no amount, token or payee.
+pub(super) fn private_invoke(origin: &str, actions: usize) -> String {
+    let plural = if actions == 1 { "" } else { "s" };
+    format!(
+        "{} submitted a private transaction ({actions} action{plural})",
+        activity_origin(origin)
+    )
+}
+
+/// The pending row of a write a relay accepted: the wallet's own, its fee paid by the relay.
+/// Its text and value come from the caller.
+pub(super) fn relayed(account_id: &str, network: NetworkId, hash: &str, unix_ms: u64) -> Entry {
+    Entry {
+        account_id: account_id.to_owned(),
+        hash: hash.to_owned(),
+        network_id: network.catalog_id().into(),
+        kind: kind_text(ActivityKind::Invoke).into(),
+        status: "pending".into(),
+        summary: String::new(),
+        submitted_at: unix_ms,
+        origin: Some("wallet".into()),
+        fee_payer: Some("sponsor".into()),
+        amount: None,
+        counterparty: None,
+        direction: None,
+        failure_notice: None,
+        relay: None,
+        fee_paid: None,
+        finalized_on_l1: None,
+        not_found_count: None,
+        submitted_price: None,
+        token: None,
+        token_address: None,
+        user_fee: None,
+    }
 }
 
 /// One operation's row: its text, the amount as the person entered it, the token, and the
@@ -156,6 +195,21 @@ mod tests {
         for (operation, recipient, text, counterparty) in cases {
             assert_eq!(summary(operation, recipient), (text, counterparty));
         }
+    }
+
+    // `strk20-approval-execution.ts`: "<activityOrigin(origin)> submitted a private transaction
+    // (N action(s))".
+    #[test]
+    fn a_private_invoke_row_counts_its_actions() {
+        let site = "https://app.example";
+        assert_eq!(
+            private_invoke(site, 1),
+            "https://app.example submitted a private transaction (1 action)"
+        );
+        assert_eq!(
+            private_invoke(site, 3),
+            "https://app.example submitted a private transaction (3 actions)"
+        );
     }
 
     #[test]
