@@ -6,6 +6,7 @@ use wallet_core::send::maturity::MaturityHost;
 use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::Felt;
 
+use super::super::proof_steps::{Strk20Phase, Strk20Progress};
 use super::config;
 use super::{
     felt, proof_relay, public_rpc, ClockReading, CoreError, Error, Ordering, PendingRelay,
@@ -28,6 +29,23 @@ pub(super) struct RelayCheck {
     prepared: Prepared,
     read: RelayRead,
     request: Request,
+}
+
+#[uniffi::export]
+impl Strk20SpendSession {
+    /// Latest phase once the proof starts: the preparation's, then `RelayingPrivately` from the
+    /// proof's relay checks until the relay answers (the extension's "relaying privately").
+    pub fn progress(&self) -> Option<Strk20Progress> {
+        let state = self.state.lock().ok()?;
+        if matches!(state.stage, Stage::RelayCheck(_) | Stage::Execute { .. }) {
+            return Some(Strk20Progress {
+                phase: Strk20Phase::RelayingPrivately,
+                attempt: 1,
+                attempts: 1,
+            });
+        }
+        state.preparation.as_ref()?.progress().map(Into::into)
+    }
 }
 
 impl Strk20SpendSession {

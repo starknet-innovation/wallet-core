@@ -24,7 +24,8 @@ impl Strk20SpendSession {
             .review_balances
             .take()
             .ok_or(Strk20ProofError::Refused)?;
-        self.spend.affordable(&balances, Some(fee))?;
+        self.spend
+            .affordable(self.spender.network(), &balances, Some(fee))?;
         let frozen = Frozen {
             fee,
             pool_fee: candidate.pool_fee,
@@ -209,9 +210,11 @@ impl Strk20SpendSession {
             .map_err(PrivacyError::from)?
         {
             PrivacyStep::Finished { state: balances } => {
-                let pool_fee = self
-                    .spend
-                    .affordable(&balances, state.frozen.as_ref().map(|terms| terms.fee))?;
+                let pool_fee = self.spend.affordable(
+                    self.spender.network(),
+                    &balances,
+                    state.frozen.as_ref().map(|terms| terms.fee),
+                )?;
                 if let Some(terms) = &state.frozen {
                     if pool_fee != terms.pool_fee || !terms.live(clock) {
                         return Err(Error::ReviewChanged);

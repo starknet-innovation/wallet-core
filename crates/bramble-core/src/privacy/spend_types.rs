@@ -93,8 +93,10 @@ pub enum Strk20SpendError {
     SenderUnregistered,
     #[error("The recipient has not activated private balances")]
     RecipientUnregistered,
-    #[error("Shielded funds cannot cover the amount and fee")]
-    InsufficientFunds,
+    /// The extension's `privacyShortfall(symbol, "private")`, naming the token that is short
+    /// (the relay fee's when it is paid in another token).
+    #[error("Not enough private {token_symbol}")]
+    InsufficientFunds { token_symbol: String },
     #[error("The private relay quote could not be verified")]
     InvalidQuote,
     #[error("Private spend terms expired or changed. Review the payment again.")]

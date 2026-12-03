@@ -119,9 +119,13 @@ impl Spend {
 
     pub fn affordable(
         &self,
+        network: NetworkId,
         state: &PrivacyState,
         fee: Option<FeeWithdrawal>,
     ) -> Result<u128, Error> {
+        let short = |token: &TokenInfo| Error::InsufficientFunds {
+            token_symbol: token.symbol.clone(),
+        };
         if state.registration != PrivacyRegistration::Registered {
             return Err(Error::SenderUnregistered);
         }
@@ -136,16 +140,18 @@ impl Spend {
         let mut required = U256::from_u128(self.amount);
         if let Some(fee) = fee {
             let amount = U256::from_u128(fee.amount);
+            // Stricter than the extension, which compares the amount alone: the relay takes its
+            // fee from the same private balance, so a proof without it would only be refused.
             if fee.token == self.token_address {
                 required = required
                     .checked_add(amount)
-                    .ok_or(Error::InsufficientFunds)?;
+                    .ok_or_else(|| short(&self.token))?;
             } else if balance(fee.token) < amount {
-                return Err(Error::InsufficientFunds);
+                return Err(short(&token(network, fee.token)?));
             }
         }
         if balance(self.token_address) < required {
-            return Err(Error::InsufficientFunds);
+            return Err(short(&self.token));
         }
         felt::parse(&state.pool_fee_fri)
             .and_then(|value| u128::try_from(value).ok())

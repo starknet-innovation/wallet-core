@@ -3,19 +3,30 @@
 use std::sync::Arc;
 
 use wallet_core::privacy::job::ProofPurpose;
-use wallet_core::privacy::prepare::{PrepareRefusal, Progress};
+use wallet_core::privacy::prepare::{Phase, PrepareRefusal, Progress};
 use wallet_core::privacy::proof::ProofRefusal;
 use wallet_core::send::maturity::MaturityRefusal;
 
 use crate::TransferPlan;
 
-pub use wallet_core::privacy::prepare::Phase as Strk20Phase;
-
-#[uniffi::remote(Enum)]
+/// The extension's `STRK20_PHASES` labels mobile reports: a preparation's, then the relay post.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Strk20Phase {
     WaitingForPoolMaturity,
     BuildingProofRequest,
     Proving,
+    /// A private send or unshield after its proof, until the relay answers.
+    RelayingPrivately,
+}
+
+impl From<Phase> for Strk20Phase {
+    fn from(phase: Phase) -> Self {
+        match phase {
+            Phase::WaitingForPoolMaturity => Self::WaitingForPoolMaturity,
+            Phase::BuildingProofRequest => Self::BuildingProofRequest,
+            Phase::Proving => Self::Proving,
+        }
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -28,7 +39,7 @@ pub struct Strk20Progress {
 impl From<Progress> for Strk20Progress {
     fn from(progress: Progress) -> Self {
         Self {
-            phase: progress.phase,
+            phase: progress.phase.into(),
             attempt: progress.attempt,
             attempts: progress.attempts,
         }
@@ -215,9 +226,10 @@ impl From<PrepareRefusal> for Strk20ProofError {
         use wallet_core::privacy::types::PrivacyFailure;
         match refusal {
             PrepareRefusal::Maturity(refusal) => refusal.into(),
-            PrepareRefusal::WaitExceeded { phase, budget_ms } => {
-                Self::WaitExceeded { phase, budget_ms }
-            }
+            PrepareRefusal::WaitExceeded { phase, budget_ms } => Self::WaitExceeded {
+                phase: phase.into(),
+                budget_ms,
+            },
             PrepareRefusal::Proof(ProofRefusal::Locked) => {
                 super::types::PrivacyError::Locked.into()
             }

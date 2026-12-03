@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use bramble_core::{
-    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20ProofPurpose, Strk20ProofStep,
-    Strk20SpendError, Strk20SpendKind, Strk20SpendSession, Strk20SpendStep as Step, WalletCore,
+    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20Phase, Strk20ProofPurpose,
+    Strk20ProofStep, Strk20SpendError, Strk20SpendKind, Strk20SpendSession,
+    Strk20SpendStep as Step, WalletCore,
 };
 use serde_json::{json, Value};
 use starknet_wallet_core::accounts::Ladder;
@@ -64,6 +65,8 @@ struct Script {
     token: &'static str,
     recipient_key: &'static str,
     balance: u64,
+    /// The STRK note beside another token's, which pays a STRK fee.
+    fee_balance: u64,
     pool_fee: &'static str,
     reject_preferred: bool,
     corrupt_facts: bool,
@@ -89,6 +92,7 @@ impl Script {
             token: STRK,
             recipient_key: "0x456",
             balance: 47,
+            fee_balance: 42,
             pool_fee: "0x2a",
             reject_preferred: false,
             corrupt_facts: false,
@@ -124,7 +128,7 @@ impl Script {
     fn notes(&self) -> Value {
         let mut notes = vec![self.note(self.token, self.balance)];
         if self.token != STRK {
-            notes.push(self.note(STRK, 42));
+            notes.push(self.note(STRK, self.fee_balance));
         }
         json!({
             "block_ref": 7000, "channels": [{"sender_addr": RECIPIENT, "channel_key": "0x77"}],
@@ -415,7 +419,10 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
             review.fee_reveals_sent_asset,
             kind == Strk20SpendKind::PrivateSend
         );
+        assert!(session.progress().is_none());
         let first = session.confirm(NOW).unwrap();
+        let phase = || session.progress().map(|progress| progress.phase);
+        assert_eq!(phase(), Some(Strk20Phase::WaitingForPoolMaturity));
         assert!(session.confirm(NOW).is_err());
         let contender = script.open(&core);
         assert!(matches!(
@@ -428,6 +435,7 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
             panic!("expected relay write");
         };
         assert_eq!(url, RELAY);
+        assert_eq!(phase(), Some(Strk20Phase::RelayingPrivately));
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["id"], id);
         assert_eq!(body["method"], "paymaster_executeTransaction");
@@ -446,6 +454,7 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
             Step::Submitted { transaction_hash } if transaction_hash == "0xabc"
         ));
         assert_eq!(record()[0]["transactionHash"], "0xabc");
+        assert_eq!(phase(), None);
         assert_eq!(record()[0]["writeOnceSlots"], row["claimSlots"]);
         let to = format!(" to 0x{:0>64}", "123");
         let summary = match kind {
@@ -458,43 +467,7 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
     }
 }
 
-#[test]
-fn rejects_a_same_token_shortfall_and_changed_recipient_key() {
-    let (_dir, core) = wallet();
-    let mut script = Script::new(&core, Strk20SpendKind::PrivateSend);
-    script.balance = 46;
-    let session = script.open(&core);
-    assert!(matches!(
-        script.review(&session),
-        Err(Strk20SpendError::InsufficientFunds)
-    ));
-
-    script.balance = 47;
-    let session = script.open(&core);
-    assert!(matches!(
-        script.review(&session).unwrap(),
-        Step::Review { .. }
-    ));
-    script.recipient_key = "0x987";
-    assert!(matches!(
-        script.drive(&session, session.confirm(NOW).unwrap(), true),
-        Err(Strk20SpendError::ReviewChanged)
-    ));
-}
-
-#[test]
-fn an_explicit_token_refusal_falls_back_before_review() {
-    let (_dir, core) = wallet();
-    let mut script = Script::new(&core, Strk20SpendKind::Unshield);
-    script.token = ETH;
-    script.reject_preferred = true;
-    let session = script.open(&core);
-    let Step::Review { review } = script.review(&session).unwrap() else {
-        panic!("expected review")
-    };
-    assert_eq!(review.token_symbol, "ETH");
-    assert_eq!(review.fee_symbol, "STRK");
-}
-
 #[path = "strk20_private_spend/recovery.rs"]
 mod recovery;
+#[path = "strk20_private_spend/refusals.rs"]
+mod refusals;
