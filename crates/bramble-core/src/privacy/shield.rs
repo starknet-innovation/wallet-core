@@ -25,6 +25,8 @@ pub(super) struct Shield {
     pub strk: Felt,
     pub amount: Felt,
     pub raw: U256,
+    /// The amount as the person entered it, for the activity row.
+    pub entered: String,
     pub recipient: Felt,
     pub to_self: bool,
     pub own_key: Felt,
@@ -39,6 +41,7 @@ impl Shield {
         amount: &str,
         recipient: Option<&str>,
     ) -> Result<Self, Refusal> {
+        let entered = amount;
         let account = acting.account.address;
         let recipient = recipient
             .map(|value| {
@@ -85,6 +88,7 @@ impl Shield {
             strk,
             amount,
             raw,
+            entered: wallet_core::js::num::js_trim(entered).to_owned(),
             recipient,
             to_self: recipient == account,
             own_key,

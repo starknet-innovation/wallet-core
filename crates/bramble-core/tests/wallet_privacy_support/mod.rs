@@ -267,3 +267,16 @@ pub fn mainnet_plan(core: &Arc<WalletCore>) -> Arc<PrivacyReadPlan> {
         .prepare_privacy_read(account_id(core, NetworkId::Mainnet))
         .unwrap()
 }
+
+/// The account's one activity row as (summary, amount, token, counterparty).
+pub fn only_row(
+    core: &WalletCore,
+    account: String,
+) -> (String, Option<String>, Option<String>, Option<String>) {
+    let rows = core.activity(account).unwrap();
+    let [entry] = &rows[..] else {
+        panic!("expected one activity row, got {rows:?}")
+    };
+    let entry = entry.clone();
+    (entry.summary, entry.amount, entry.token, entry.counterparty)
+}

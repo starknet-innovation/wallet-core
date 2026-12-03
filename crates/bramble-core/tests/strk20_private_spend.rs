@@ -15,7 +15,7 @@ use starknet_wallet_core::send::maturity_store::MATURITY_FILE;
 use starknet_wallet_core::{compute_channel_key, felt, Felt, SecretFelt};
 
 use crate::strk20_support::scripted_facts;
-use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, NOW, PHRASE};
+use crate::wallet_privacy_support::{account_id, only_row, wallet, MAINNET_CHAIN, NOW, PHRASE};
 
 const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 const ETH: &str = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
@@ -447,6 +447,14 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
         ));
         assert_eq!(record()[0]["transactionHash"], "0xabc");
         assert_eq!(record()[0]["writeOnceSlots"], row["claimSlots"]);
+        let to = format!(" to 0x{:0>64}", "123");
+        let summary = match kind {
+            Strk20SpendKind::PrivateSend => "Send 0.000000000000000005 STRK privately".into(),
+            Strk20SpendKind::Unshield => format!("Unshield 0.000000000000000005 STRK{to}"),
+        };
+        let (amount, token) = (Some("0.000000000000000005".into()), Some("STRK".into()));
+        let expected = (summary, amount, token, Some(RECIPIENT.into()));
+        assert_eq!(only_row(&core, script.account.clone()), expected);
     }
 }
 

@@ -25,6 +25,8 @@ pub(super) struct Spend {
     pub token_address: Felt,
     pub token: TokenInfo,
     pub amount: u128,
+    /// The amount as the person entered it, for the activity row.
+    pub entered: String,
     pub recipient: Felt,
     pub strk: Felt,
     pub sender_key: Felt,
@@ -64,6 +66,7 @@ impl Spend {
         amount: &str,
         recipient: &str,
     ) -> Result<Self, Error> {
+        let entered = wallet_core::js::num::js_trim(amount).to_owned();
         let recipient = validate_recipient(recipient)
             .filter(|recipient| *recipient != Felt::ZERO)
             .ok_or(Error::InvalidRecipient)?;
@@ -93,6 +96,7 @@ impl Spend {
             token_address,
             token,
             amount: amount.low,
+            entered,
             recipient,
             strk,
             sender_key,

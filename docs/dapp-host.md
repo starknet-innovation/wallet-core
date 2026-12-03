@@ -145,7 +145,7 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   | `Send { network, step }` | Drive the registration transaction using `DappStrk20Reply::Send`. Submit a write request at most once. |
   | `FeeReview { review }` | Show the exact registration transaction and fee. Send `StepReply::Confirm` after the person's confirmation or call `cancel_strk20` on dismissal. |
   | `InvokeQuote { request }` | POST the quote request and echo its id with `DappStrk20Reply::Privacy`. |
-  | `InvokeFeeReview { fee }` | Show the public STRK fee withdrawal and the original action review. Send `ConfirmInvoke` after confirmation. |
+  | `InvokeFeeReview { fee }` | Show the public STRK fee withdrawal and the original action review. Send `ConfirmInvoke { unix_ms }` after confirmation, with the device's Unix time in milliseconds: the activity row's submission time. |
   | `InvokeExecute { request }` | POST the relay write at most once. Disable redirects, caching, retries and logging. A lost reply leaves the outcome unknown and the wallet's maturity record intact. |
   | `InvokeOutcomeUnknown { replies }` | Show that the relay write may still land and deliver the refusal to the original requester. |
   | `Settled { replies }` | Deliver the balances array, commitment, transaction hash or refusal to the original requester. |

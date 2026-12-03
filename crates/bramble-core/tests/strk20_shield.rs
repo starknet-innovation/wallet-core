@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use starknet_wallet_core::send::maturity_store::MATURITY_FILE;
 use starknet_wallet_core::{compute_channel_key, Felt, SecretFelt};
 
-use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, NOW, PHRASE};
+use crate::wallet_privacy_support::{account_id, only_row, wallet, MAINNET_CHAIN, NOW, PHRASE};
 
 const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 const OTHER: &str = "0x123";
@@ -302,6 +302,7 @@ fn first_self_shield_combines_strk_approval_and_journals_the_write() {
     assert_eq!(review.amount, "0.000000000000000005");
     assert_eq!(review.pool_fee_fri, "42");
     let SendStep::Rpc {
+        id,
         body,
         is_write: true,
         ..
@@ -313,6 +314,19 @@ fn first_self_shield_combines_strk_approval_and_journals_the_write() {
     else {
         panic!("expected a signed shield");
     };
+    let accepted = crate::strk20_invoke_parity::of_kind("rpc")[1]["submit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["body"]["method"] == "starknet_addInvokeTransaction")
+        .unwrap()["reply"]
+        .clone();
+    plan.advance(crate::strk20_invoke_parity::reply(id, &accepted))
+        .unwrap();
+    let summary = "Activate private balances and shield 0.000000000000000005 STRK".into();
+    let (amount, token) = (Some("0.000000000000000005".into()), Some("STRK".into()));
+    let account = account_id(&core, NetworkId::Mainnet);
+    assert_eq!(only_row(&core, account), (summary, amount, token, None));
     let write: Value = serde_json::from_str(&body).unwrap();
     let calldata = write["params"]["invoke_transaction"]["calldata"]
         .as_array()

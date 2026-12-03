@@ -14,6 +14,7 @@ use wallet_core::send::review_flags::ReviewContext;
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
+use super::activity::{self, Operation};
 use super::proof_steps::Strk20ProofError;
 use super::shield::{CheckedShield, Shield};
 use super::shield_plan::Strk20ShieldPlan;
@@ -43,7 +44,7 @@ pub(super) fn registration_plan(
         acting,
         pool,
         calls,
-        "Activated private balances",
+        |invoke| invoke.with_activity_summary(activity::REGISTRATION),
         None,
     )
 }
@@ -64,20 +65,23 @@ pub(super) fn shield_plan(
     if shield.token_address != shield.strk {
         calls.push(erc20_approve(shield.token_address, route.pool, shield.raw));
     }
-    let amount = shield.amount_display();
-    let symbol = &shield.token.symbol;
-    let summary = if checked.activate {
-        format!("Activated private balances and shielded {amount} {symbol}")
-    } else {
-        format!("Shielded {amount} {symbol}")
-    };
+    let row = activity::row(
+        Operation::Shield {
+            activates: checked.activate,
+        },
+        &shield.entered,
+        &shield.token,
+        shield.token_address,
+        shield.recipient,
+        acting.account.address,
+    );
     let plan = reviewed_plan(
         core,
         prepared,
         acting,
         route.pool,
         calls,
-        &summary,
+        |invoke| row.apply(invoke),
         Some(checked.remaining_strk),
     )?;
     Ok(Strk20ShieldPlan::new(
@@ -91,7 +95,7 @@ fn reviewed_plan(
     acting: &PlanAccount,
     pool: Felt,
     mut calls: Vec<wallet_core::send::calls::Call>,
-    summary: &str,
+    activity: impl FnOnce(Invoke) -> Invoke,
     fee_balance: Option<U256>,
 ) -> Result<Arc<TransferPlan>, Strk20ProofError> {
     let claim = prepared.claim.ok_or(Strk20ProofError::Refused)?;
@@ -113,8 +117,8 @@ fn reviewed_plan(
                 maturity: STRK20_MATURITY,
             },
         )
-        .map_err(|_| Strk20ProofError::Refused)?
-        .with_activity_summary(summary);
+        .map_err(|_| Strk20ProofError::Refused)
+        .map(activity)?;
     let (invoke, policy) = match fee_balance {
         // The confirmation balance check reserves the reviewed fee. A higher submit
         // estimate must be reviewed again before we can spend that reserve.

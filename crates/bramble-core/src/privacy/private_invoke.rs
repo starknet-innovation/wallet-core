@@ -14,6 +14,7 @@ use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::{rpc, Felt};
 use zeroize::Zeroize;
 
+use super::activity;
 use super::config::{self, Paymaster, Route};
 use super::maturity::{self, MaturityAccess};
 use super::proof_host::{proof_request, public_rpc, WalletProofHost, RPC_TIMEOUT_MS};
@@ -21,6 +22,7 @@ use super::proof_open::account_scope;
 use super::proof_steps::{Strk20ProofPurpose, Strk20ProofStep};
 use super::spend_quote::REVIEW_MS;
 use super::types::PrivacyReply;
+use crate::activity::with_log;
 use crate::clock::ClockReading;
 use crate::dapp::strk20_invoke_request::InvokeRequest;
 use crate::send::wallet_ext::PlanAccount;
@@ -107,6 +109,8 @@ pub(crate) struct PrivateInvoke {
     terms: Option<Terms>,
     prep: Option<ProofPreparation>,
     keys: BTreeMap<Felt, Felt>,
+    /// The host's Unix time at confirmation: the activity row's submission time.
+    confirmed_at: u64,
 }
 
 impl PrivateInvoke {
@@ -153,6 +157,7 @@ impl PrivateInvoke {
             terms: None,
             prep: None,
             keys: BTreeMap::new(),
+            confirmed_at: 0,
         })
     }
 
@@ -307,17 +312,26 @@ impl PrivateInvoke {
             Stage::Execute(request, relay) => {
                 let (status, bytes) = http_reply(reply, &request, 0)?;
                 let hash = proof_relay::judge_execute(request.id, status, bytes)?;
-                relay.record_hash(&self.maturity.host(), hash);
+                if relay.record_hash(&self.maturity.host(), hash) {
+                    let (account, network) = (&self.acting.account_id, self.acting.network);
+                    let hash_text = felt::canonical(&hash);
+                    let mut entry =
+                        activity::relayed(account, network, &hash_text, self.confirmed_at);
+                    entry.summary = activity::private_invoke(origin, self.actions.len());
+                    with_log(&core.data_dir, |log| log.record(entry));
+                }
                 InvokeStep::Submitted(hash)
             }
             _ => return None,
         })
     }
 
-    pub(crate) fn confirm(&mut self, core: &WalletCore) -> Option<InvokeStep> {
+    /// `unix_ms` is the host's Unix time, recorded as the activity row's submission time.
+    pub(crate) fn confirm(&mut self, core: &WalletCore, unix_ms: u64) -> Option<InvokeStep> {
         if !matches!(self.stage, Stage::Review) {
             return None;
         }
+        self.confirmed_at = unix_ms;
         self.stage = Stage::Done;
         let now = core.now();
         self.live_terms(&now)?;

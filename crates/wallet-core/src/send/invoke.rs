@@ -162,7 +162,7 @@ pub(crate) fn clamp_activity_summary(summary: &str) -> String {
 
 /// `activityOrigin`: an origin of at most 80 UTF-16 units as it is, a longer one as an ellipsis
 /// and its last 79.
-fn activity_origin(origin: &str) -> String {
+pub fn activity_origin(origin: &str) -> String {
     let length = origin.encode_utf16().count();
     if length <= MAX_ACTIVITY_ORIGIN_LENGTH {
         return origin.to_string();
@@ -302,10 +302,10 @@ impl Invoke {
         self
     }
 
-    /// Names the amount and token of the activity row, for the crate's own builders (a swap, a
-    /// stake): a dapp's batch names neither.
+    /// Names the amount and token of the activity row, for the wallet's own builders (a swap, a
+    /// stake, a STRK20 shield): a dapp's batch names neither.
     #[must_use]
-    pub(crate) fn with_activity_asset(mut self, asset: ActivityAsset) -> Self {
+    pub fn with_activity_asset(mut self, asset: ActivityAsset) -> Self {
         self.activity_asset = Some(asset);
         self
     }
@@ -326,10 +326,10 @@ impl Invoke {
         self
     }
 
-    /// Names the payee of the activity row, for the crate's own builders (an NFT send): a dapp's
-    /// batch names none.
+    /// Names the payee of the activity row, for the wallet's own builders (an NFT send, a STRK20
+    /// shield to someone else): a dapp's batch names none.
     #[must_use]
-    pub(crate) fn with_activity_counterparty(mut self, counterparty: Felt) -> Self {
+    pub fn with_activity_counterparty(mut self, counterparty: Felt) -> Self {
         self.activity_counterparty = Some(counterparty);
         self
     }
