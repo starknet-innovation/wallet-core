@@ -295,7 +295,9 @@ Grep first; extend in place rather than adding a sibling.
   `TransferPlan` through `proof_submission`. Shield reuses `privacy::shield`'s registration, fee
   and balance checks in `proof_shield` and in `Strk20ShieldPlan` before confirmation. The proof
   job checks discovery's recipient key against the pool read. Preparation and submission use
-  `privacy::maturity` for the journal and live scope registry. A private send or unshield is
+  `privacy::maturity` for the journal and live scope registry. The activity row of a
+  registration, shield, private send or unshield is `privacy::activity` (the extension's exact
+  texts, amount as entered, the other party); never spell one inline. A private send or unshield is
   `Strk20SpendSession` for either spender (`spend_spender::Spender`); a multisig's review hands
   its frozen fee to the CallSet preparation (`spend_multisig::confirm_multisig`, `RelayTerms`),
   whose held row keeps it (`HeldFee`) and whose review decodes it (`held::relay_call_set_fee`). Its

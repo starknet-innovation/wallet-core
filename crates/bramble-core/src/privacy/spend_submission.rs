@@ -14,6 +14,7 @@ use super::{
     Strk20SpendKind, Strk20SpendSession, TimedReply, WalletCore, RPC_TIMEOUT_MS,
 };
 use crate::activity::with_log;
+use crate::privacy::activity::{self, Operation};
 use crate::wallet_accounts::signing_record;
 use crate::NetworkId;
 
@@ -192,25 +193,36 @@ impl Strk20SpendSession {
             answer
                 .as_ref()
                 .map(|(status, body)| (request.id, *status, &body[..])),
-            (
-                self.spender.account_id(),
-                self.spender.network(),
-                self.spend.kind,
-                unix_ms,
-            ),
+            (self.spender.account_id(), self.spender.network(), unix_ms),
+            |entry| {
+                let operation = match self.spend.kind {
+                    Strk20SpendKind::PrivateSend => Operation::PrivateSend,
+                    Strk20SpendKind::Unshield => Operation::Unshield,
+                };
+                activity::row(
+                    operation,
+                    &self.spend.entered,
+                    &self.spend.token,
+                    self.spend.token_address,
+                    self.spend.recipient,
+                    self.spender.address(),
+                )
+                .fill(entry);
+            },
         )
     }
 }
 
 /// A relay's answer to a handed-off write: the reported hash joins the journal, then a pending
-/// activity row for (account, network, kind, Unix time). No matching success is an unknown
-/// outcome, and the journal stays.
+/// activity row for (account, network, Unix time), named by `row`. No matching success is an
+/// unknown outcome, and the journal stays.
 pub(in crate::privacy) fn settle_relay(
     core: Option<&WalletCore>,
     host: &MaturityHost<'_>,
     relay: PendingRelay,
     answer: Option<(u64, u16, &[u8])>,
-    (account_id, network, kind, unix_ms): (&str, NetworkId, Strk20SpendKind, u64),
+    (account_id, network, unix_ms): (&str, NetworkId, u64),
+    row: impl FnOnce(&mut Entry),
 ) -> Step {
     let Some(hash) =
         answer.and_then(|(id, status, body)| proof_relay::judge_execute(id, status, body))
@@ -220,17 +232,13 @@ pub(in crate::privacy) fn settle_relay(
     let transaction_hash = felt::canonical(&hash);
     let relay_recorded = relay.record_hash(host, hash);
     if let Some(core) = core.filter(|_| relay_recorded) {
-        let summary = match kind {
-            Strk20SpendKind::PrivateSend => "Private send",
-            Strk20SpendKind::Unshield => "Unshield",
-        };
-        let entry = Entry {
+        let mut entry = Entry {
             account_id: account_id.to_owned(),
             hash: transaction_hash.clone(),
             network_id: network.catalog_id().into(),
             kind: kind_text(ActivityKind::Invoke).into(),
             status: "pending".into(),
-            summary: summary.into(),
+            summary: String::new(),
             submitted_at: unix_ms,
             origin: Some("wallet".into()),
             fee_payer: Some("sponsor".into()),
@@ -247,6 +255,7 @@ pub(in crate::privacy) fn settle_relay(
             token_address: None,
             user_fee: None,
         };
+        row(&mut entry);
         with_log(&core.data_dir, |log| log.record(entry));
     }
     Step::Submitted { transaction_hash }

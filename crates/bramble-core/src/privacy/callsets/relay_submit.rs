@@ -310,7 +310,14 @@ impl Strk20RelaySubmission {
             &self.maturity.host(),
             relay,
             answer,
-            (&self.account_id, self.network, self.kind, self.unix_ms),
+            (&self.account_id, self.network, self.unix_ms),
+            |entry| {
+                entry.summary = match self.kind {
+                    Strk20SpendKind::PrivateSend => "Private send",
+                    Strk20SpendKind::Unshield => "Unshield",
+                }
+                .into();
+            },
         );
         if let (Step::Submitted { .. }, Some(core)) = (&step, core) {
             // The journal already holds the hash; this flag only changes the card.

@@ -15,6 +15,7 @@ use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::Felt;
 use zeroize::Zeroizing;
 
+use super::activity::{self, Operation};
 use super::maturity::{self, MaturityAccess};
 use super::proof_host::{public_rpc, RPC_TIMEOUT_MS};
 use super::proof_steps::{Strk20ProofError as Refusal, Strk20ProofPurpose, Strk20ProofStep};
@@ -381,26 +382,19 @@ impl Strk20SponsoredShieldPlan {
         let Some(submitted_at) = self.offer.time(core.now().monotonic_ms) else {
             return;
         };
-        let action = if self.checked.activate {
-            "Activated private balances and shielded"
-        } else {
-            "Shielded"
-        };
-        let amount = self.shield.amount_display();
-        let symbol = &self.shield.token.symbol;
-        let entry = Entry {
+        let mut entry = Entry {
             account_id: self.acting.account_id.clone(),
             hash: hash.into(),
             network_id: network.catalog_id().into(),
             kind: kind_text(ActivityKind::Invoke).into(),
             status: "pending".into(),
-            summary: format!("{action} {amount} {symbol}"),
+            summary: String::new(),
             submitted_at,
             origin: Some("wallet".into()),
             fee_payer: Some("sponsor".into()),
-            amount: Some(amount),
-            token: Some(symbol.clone()),
-            token_address: Some(felt::canonical(&self.shield.token_address)),
+            amount: None,
+            token: None,
+            token_address: None,
             counterparty: None,
             direction: None,
             failure_notice: None,
@@ -411,6 +405,17 @@ impl Strk20SponsoredShieldPlan {
             submitted_price: None,
             user_fee: None,
         };
+        activity::row(
+            Operation::Shield {
+                activates: self.checked.activate,
+            },
+            &self.shield.entered,
+            &self.shield.token,
+            self.shield.token_address,
+            self.shield.recipient,
+            self.acting.account.address,
+        )
+        .fill(&mut entry);
         crate::activity::with_log(&core.data_dir, |log| log.record(entry));
     }
 }
