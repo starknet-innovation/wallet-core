@@ -72,7 +72,7 @@ v13 payload.
 | 2.7 Swap | done (#50), behind the `mobile` feature | done (M13, Bramble #929), at `v0.3.0`: `mobile/core` is a shell over this crate |
 | Vault switch | done (V1 #58) | G4 done (Bramble #947); M14 done (Bramble #980): mobile pins `v0.4.0` |
 | [Mobile parity](#mobile-parity) | P6 done (#65), P2 done (#68); P1 done (P1a #70, P1b #71, P1c #72) and exported (X1 #111); P3 done (#80), P4 done (#78), P5 done (#83), each with its fixture copied (G7, #109) | M15 (Bramble #1007–#1010) took `v0.6.0` and shipped P2, P4–P6 and P10; M16 (#1019) shipped P3's screens. M18 (#1049) shipped P1's screens |
-| [Parity](#parity) P7–P16 | P7 done for reading (#87, #92): every v13 and v14 collection is read, every vault the extension opens opens here, and what mobile does not operate is kept unused and listed; new vaults are written at 14 and a v13 vault is raised on unlock (#116, `v0.8.0`). P9 done (#84, #91, #104) and exported with P12's revoke (X2+X3 #106). P10 done (#86). P11 exported (X4 #107), P13 exported (X5 #110). P14 done and exported (#108, #117, `v0.8.0`). Fixtures for P3–P5, P7 and P9–P14 copied (G7, #109, #117). P8's core done and exported (#101, #123, #126, #132, #135, #138, `v0.9.0`); its Bluetooth framing (#159), golden transcripts (#162), multisig co-signing and gasless on the device (#163, #164) merged since; P15 spiked (#102), and PR 1's engine slice merged unexported (#168); D3 amended 2026-11-26 to port the SDK's client to Rust (#182), (S1–S7, the fixtures and a hardening pass: #184, #187, #189, #192, #194, #195, #201, #204, #205, merged through #186) with the engine slice deleted (#195), a proof submitted through the send plan as a SNIP-36 invoke (#223), and pre-proof preparation (#232); P16's core done (host contract in `docs/dapp-host.md`): D2 settled 2026-11-25 (an in-app browser); request reading, add-chain and watch-asset, grants, the queue, connecting a site and its export (`DappSession`), the blocklist, phishing feed and site warnings merged (#122, #128, #129, #130, #134, #136, #139, #140, #141), then typed-data review and signing (#156, #158, #160, #161), withdrawing a gone page's cards (#166) and the browser's site check (#170), then the chain methods, `wallet_watchAsset`, `wallet_addInvokeTransaction`, the sign card's decoded rows, the live class read before signing typed data and Ledger typed data (#176, #179, #181, #183, #188, #200); see "P16 progress" under P16 in [Parity](#parity) and [Road to parity](#road-to-parity). P8's Braavos Ledger account merged (#212, #221). P17's core and export merged (#213–#218, #222) | Mobile pins `v0.11.0` (Bramble #1074, after #1032 `v0.7.0`, #1048 `v0.9.0`, #1056 and #1068 `v0.10.0`). P7's kept accounts (#1009) and P10 (#1008) shipped; so did the screens for P12 (M19, #1050), P11 (M20, #1051), P13 (M21, #1052) and P14 (#1053), and P16's in-app browser with connect, the typed-data sign card and the blocked-site check (#1064, #1069, #1070). P8's screens merged (#1072, on `v0.10.0`: connect, pick and sign over Bluetooth; the OS gate and a Braavos Ledger account follow the next bump). Not started: P16's invoke, switch-chain and watch-asset cards |
+| [Parity](#parity) P7–P16 | P7 done for reading (#87, #92): every v13 and v14 collection is read, every vault the extension opens opens here, and what mobile does not operate is kept unused and listed; new vaults are written at 14 and a v13 vault is raised on unlock (#116, `v0.8.0`). P9 done (#84, #91, #104) and exported with P12's revoke (X2+X3 #106). P10 done (#86). P11 exported (X4 #107), P13 exported (X5 #110). P14 done and exported (#108, #117, `v0.8.0`). Fixtures for P3–P5, P7 and P9–P14 copied (G7, #109, #117). P8's core done and exported (#101, #123, #126, #132, #135, #138, `v0.9.0`); its Bluetooth framing (#159), golden transcripts (#162), multisig co-signing and gasless on the device (#163, #164) merged since; P15 spiked (#102), and PR 1's engine slice merged unexported (#168); D3 amended 2026-11-26 to port the SDK's client to Rust (#182), (S1–S7, the fixtures and a hardening pass: #184, #187, #189, #192, #194, #195, #201, #204, #205, merged through #186) with the engine slice deleted (#195), a proof submitted through the send plan as a SNIP-36 invoke (#223), and pre-proof preparation (#232); P16's core done (host contract in `docs/dapp-host.md`): D2 settled 2026-11-25 (an in-app browser); request reading, add-chain and watch-asset, grants, the queue, connecting a site and its export (`DappSession`), the blocklist, phishing feed and site warnings merged (#122, #128, #129, #130, #134, #136, #139, #140, #141), then typed-data review and signing (#156, #158, #160, #161), withdrawing a gone page's cards (#166) and the browser's site check (#170), then the chain methods, `wallet_watchAsset`, `wallet_addInvokeTransaction`, the sign card's decoded rows, the live class read before signing typed data and Ledger typed data (#176, #179, #181, #183, #188, #200); see "P16 progress" under P16 in [Parity](#parity) and [Road to parity](#road-to-parity). P8's Braavos Ledger account merged (#212, #221). P17's core and export merged (#213–#218, #222), then the gallery merge (#231) and the NFT `wallet_watchAsset` approval (#234). P15's mobile exports followed: registration and self-paid shield (#233, #235), private send and unshield (#237), proof facts bound to the pool (#238), STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), Argent multisig STRK20 (#243–#258), and the activate/shield entry and registration fee (#264). Tagged `v0.12.0` (2026-11-30), `v0.13.0` and `v0.14.0` (2026-12-02) | Mobile pins `v0.12.0` (Bramble #1100, after #1032 `v0.7.0`, #1048 `v0.9.0`, #1056 and #1068 `v0.10.0`, #1074 `v0.11.0`). P7's kept accounts (#1009) and P10 (#1008) shipped; so did the screens for P12 (M19, #1050), P11 (M20, #1051), P13 (M21, #1052) and P14 (#1053), and P16's in-app browser with connect, the typed-data sign card and the blocked-site check (#1064, #1069, #1070). P8's screens merged (#1072, on `v0.10.0`: connect, pick and sign over Bluetooth), then the OS check and Braavos Ledger import (#1101, on `v0.12.0`). P16's invoke, switch-chain and watch-asset cards merged (#1091, on `v0.11.0`). P17's screens merged as a debug preview pending 3.1.1 (#1100). P15: the multisig create flow and intent card (#1115, #1117) and the relay fixtures (#1092, #1118) merged; the STRK20 journeys are open (#1121–#1123) |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 `v0.1.0` is tagged at `35abc8b` (GitHub release only) and was what M2 and M3 pinned. `v0.2.0`
@@ -185,9 +185,21 @@ amended 2026-11-26: S1–S7, their fixtures and a hardening pass, #184, #187, #1
 #195, #201, #204, #205, merged through #186; the live smoke harness, #208, with Stage B submitting through the plan, #226) and a proof submitted
 through the send plan as a SNIP-36 invoke (#223), followed by pre-proof preparation (#232); a Braavos Ledger account
 (#212, with its Speculos transcript, #221); P17's core and export (#213–#218, #222); G7c's
-multisig import cases (#219); and the sign card's rows compared to the extension's (#220). The
-next tag carries them. Mobile adopts, with the bump: `create_ledger_wallet` and
-`add_ledger_account` take `activity`, the replies to `ledger_account_activity_requests`, read
+multisig import cases (#219); and the sign card's rows compared to the extension's (#220).
+`v0.12.0` (2026-11-30, through #236) carries them, with the STRK20 maturity store (#229), the NFT
+gallery and watch approval (#227, #230, #231, #234), and mobile's STRK20 registration and
+self-paid shield (#233, #235). `v0.13.0` (2026-12-02, #237–#246) adds private send and unshield
+(#237), proof facts bound to the pool (#238), Ledger signing details and cancellation (#239),
+STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), and
+Argent multisig STRK20 keys, CallSets, resume and SNIP-36 submission (#243–#246). `v0.14.0`
+(2026-12-02, #248–#259) adds multisig STRK20 private send and unshield with the relay fee frozen,
+relay, refresh and recovery (#251, #252, #254, #256), the multisig parity fixes and dapp lane
+(#249, #250, #255), hostile co-owner tests (#257) and the relay fixture (#258). Each tag's
+GitHub release notes list what the apps change on the bump. Mobile is on `v0.12.0` (Bramble
+#1100). Since `v0.14.0`, `main` adds #264: `PrivacyEntry` gains `Activate` and `Shield`, returned
+once `CAPABILITIES` allows them, and `Strk20ProofStep::Review` gains `pool_fee_fri`, the fee the
+registration approves (#260, #261). For the record, `v0.12.0`'s bump asked:
+`create_ledger_wallet` and `add_ledger_account` take `activity`, the replies to `ledger_account_activity_requests`, read
 only for a Braavos account (an empty list otherwise); `ledger_account_candidates` places a
 Braavos key at Ready's scheme and Braavos's deployment class; and a Ledger account's private
 balances are refused as "Private balances are not available for Ledger accounts". The NFT
@@ -195,29 +207,30 @@ exports only add.
 
 #### Road to parity
 
-Written 2026-11-23, against #990's table; updated 2026-11-27. With M15–M21 and gasless merged
-(Bramble #1049–#1053), mobile ships 24 of the extension's 29 user-facing rows; 5 remain:
+Written 2026-11-23, against #990's table; updated 2026-12-03. With M15–M21 and gasless merged
+(Bramble #1049–#1053), mobile shipped 24 of the extension's 29 user-facing rows on 2026-11-27.
+Of the 5 left then:
 
-- exported, screens merged or in progress: Ledger (P8, `v0.9.0`; its Speculos transcripts,
-  multisig co-signing, gasless on the device and the OS gate followed, #162–#164, #199, then a
-  Braavos Ledger account, #212, #221; screens merged in Bramble #1072 on `v0.10.0`, which wire
-  the OS gate and Braavos only after mobile takes the next tag; no core follow-up left, see P8
-  in [Parity](#parity)), and dapp
-  connect and anti-phishing (P16, core done in #202; the host contract is `docs/dapp-host.md`;
-  the browser, connect and sign card merged in Bramble #1064, #1069, #1070, the invoke,
-  switch-chain and watch-asset cards not started);
-- core work left: STRK20 actions, then shadow accounts and multisig STRK20 (P15; D3 below was
-  amended 2026-11-26 to a Rust port of the SDK's client, #182, whose proof job, shadow accounts
-  and multisig hold merged through #186 (S1–S7), with a proof submitted through the send plan
-  (#223). Pre-proof preparation (#232) and the mobile registration and self-paid shield exports
-  are in place. The app journeys and remaining actions follow);
-- exported, screens waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the extension shipped
-  them in v0.10.10, so #990's "parked" row was wrong; core and export #213–#218, #222; G-NFT is
-  Bramble #1077, open). Core also has the NFT `wallet_watchAsset` approval. See P17 in
-  [Parity](#parity).
+- screens merged on `feature/mobile-wallet`: Ledger (P8: screens #1072, then the OS check and
+  Braavos Ledger import #1101 on `v0.12.0`; no core follow-up left, see P8 in
+  [Parity](#parity)), and dapp connect and anti-phishing (P16: the browser, connect and sign
+  card #1064, #1069, #1070, then the invoke, switch-chain and watch-asset cards #1091; the host
+  contract is `docs/dapp-host.md`);
+- core exported, app journeys in progress: STRK20 (P15). The Rust port of the SDK's client (D3,
+  amended 2026-11-26, #182) and every action the extension has are exported through `v0.14.0`:
+  registration, self-paid and sponsored shield, private send and unshield, dapp approvals,
+  shadow accounts and private invokes, and Argent multisig STRK20 (#233–#258), with the
+  activate/shield entry and registration fee after it (#264). The apps' journeys are Bramble
+  #1121–#1123, open; `CAPABILITIES` stays false until they ship. Left in the core: the
+  extension's STRK20 activity rows (#262, waiting on a Bramble fixture), the typed-data relay
+  route (refused for now), and the authorized live relay smoke;
+- screens as a debug preview, waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the
+  extension shipped them in v0.10.10, so #990's "parked" row was wrong; core and export
+  #213–#218, #222, the gallery #231 and the watch approval #234; G-NFT merged as Bramble #1077;
+  screens Bramble #1100). See P17 in [Parity](#parity).
 
-The porting is mostly done; what decides the pace now is P15's flows, the dapp cards and the NFT
-screens:
+The porting is mostly done; what decides the pace now is P15's app journeys and the NFT legal
+review:
 
 - **krusty-kms#257** (a selector from an entrypoint name and Stark signature verification).
   Closed: Krusty 3.2.0 shipped it and K2 (#105) took it, which unblocked P1, P9 and every
@@ -313,9 +326,9 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 
 | PR | Repo | Needs | What it is |
 | --- | --- | --- | --- |
-| P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0` |
-| P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), the invoke, switch-chain and watch-asset cards remain (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
-| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield through `bramble-core`. The app journeys, deployed relay smoke, shadow accounts and multisig remain. See "P15 port" under P15 in [Parity](#parity). |
+| P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0`; the OS check and Braavos import, #1101, on `v0.12.0` |
+| P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), then the invoke, switch-chain and watch-asset cards (#1091) (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
+| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield, dapp approvals, shadow accounts and private invokes (#233–#242), and Argent multisig STRK20 (#243–#258, `v0.14.0`) through `bramble-core`; `privacy_entry` tells activation from shield and the registration review carries its fee (#264). The app journeys (Bramble #1121–#1123), the activity rows (#262) and the deployed relay smoke remain. See "P15 port" under P15 in [Parity](#parity). |
 | P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | Discovery, ownership, metadata, transfers, watched NFTs and the gallery are merged (#213–#218, #222, #230, #231). NFT `wallet_watchAsset` is implemented in `DappSession` (#234). The core tag and M-NFT follow. See P17 in [Parity](#parity). |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
@@ -1693,8 +1706,9 @@ Features, smallest and least dependent first:
   - *Order.* Generator first (G-NFT, Bramble: discovery replies, metadata cases, re-proof
     outcomes and both transfers through the extension's own code), then the core and its
     export, then the screens (M-NFT). About P12's size.
-  - *Status (2026-11-27).* Core and export on `main`:
-    - G-NFT: Bramble #1077 (open).
+  - *Status (2026-12-03).* Core and export on `main`; screens merged in Bramble #1100 as a
+    debug preview pending 3.1.1:
+    - G-NFT: Bramble #1077 (merged).
     - Fixtures #213; core (a) discovery #214, (b) re-proof, token URI and metadata #215,
       (c) the send #216, (d) the watched list #217; the export #218, images only
       (`ffi_nft*.rs`, with `NFT_POLICY` and `NFT_METADATA_LIMITS`). No animation crosses it,
