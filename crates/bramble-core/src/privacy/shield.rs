@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::catalog::TokenInfo;
 use wallet_core::privacy::{self, config::Route, FeeAnswer};
 use wallet_core::send::calls::{
@@ -269,8 +270,8 @@ impl ShieldChecks {
                 if activate && !shield.to_self {
                     return Err(Refusal::ShieldSenderUnregistered);
                 }
-                if !activate && registered != shield.own_key {
-                    return Err(Refusal::ForeignShieldRegistration);
+                if foreign_registration(&registered, &shield.own_key) {
+                    return Err(Refusal::OtherWallet);
                 }
                 self.checked.activate = activate;
             }

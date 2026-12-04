@@ -240,6 +240,10 @@ pub enum PrivacyReading {
     Failed,
     /// No routing for this network (the extension's `network` blocker, reported as an error).
     Unconfigured,
+    /// The pool holds another wallet's viewing key for the account (the extension's
+    /// `other-wallet` blocker): a final answer, no retry. The host records it when a private
+    /// action ends `Strk20ProofError::OtherWallet`.
+    OtherWallet,
     Settled {
         registration: PrivacyRegistration,
     },
@@ -262,6 +266,9 @@ pub enum ShieldTile {
     Activate,
     /// Registered and deployed. Opens Send in Shield mode (public to private).
     Ready,
+    /// Another wallet set up privacy for the account. Opens the privacy journey, which says why
+    /// (accessible name `PRIVACY_OTHER_WALLET`); never offers activation.
+    OtherWallet,
 }
 
 /// A token row's private line (`token-row.ts` `privateBreakdownLine`).
@@ -274,6 +281,8 @@ pub enum PrivateLine {
     Discovering,
     /// A control that opens the privacy journey.
     RegisterToStart,
+    /// "Private balances are off for this account. Another wallet set up its privacy."
+    OtherWallet,
     /// `compactAmount(formatted, 2)` and the symbol.
     Amount {
         text: String,
@@ -299,6 +308,9 @@ pub enum PrivacyBlocker {
     Pending,
     Service,
     Unsupported,
+    /// The pool holds another wallet's viewing key for the account (`other-wallet`): a final
+    /// answer, no retry.
+    OtherWallet,
 }
 
 /// Where a privacy entry point leads (`privacy-ui.ts` `startJourney`).
@@ -322,9 +334,14 @@ pub enum PrivacyEntry {
 pub enum DetailSummary {
     None,
     Retry,
-    Amount { text: String },
+    Amount {
+        text: String,
+    },
     RegisterToStart,
     NotOnThisNetwork,
+    /// "Private balances are off for this account. Another wallet set up its privacy. Use that
+    /// wallet to unshield. The funds will then show here."
+    OtherWallet,
 }
 
 /// Token detail's privacy action (`token-flows.ts` `privacyActions`).
@@ -366,6 +383,8 @@ pub enum PrivacyStatus {
     Current,
     Refreshing,
     Unavailable,
+    /// "Private balances are off for this account. Another wallet set up its privacy."
+    OtherWallet,
 }
 
 /// One Home row with public and private summed (`home-tabs.ts` `unifiedHomeBalances`): the

@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::accounts::multisig::ArgentMultisigConfig;
 use wallet_core::privacy::held::RedactedHeldProof;
 use wallet_core::privacy::invocation::{pool_nonce, pool_nonce_request};
@@ -195,15 +196,13 @@ impl Strk20CallSetPreparation {
         host: &Host<'_>,
         registered: Felt,
     ) -> Result<(), Strk20ProofError> {
-        if self.request.kind == Strk20CallSetKind::Register {
-            return if registered == Felt::ZERO {
+        let register = self.request.kind == Strk20CallSetKind::Register;
+        if registered == Felt::ZERO {
+            return if register {
                 Ok(())
             } else {
-                Err(Strk20ProofError::AlreadyRegistered)
+                Err(Strk20ProofError::ShieldSenderUnregistered)
             };
-        }
-        if registered == Felt::ZERO {
-            return Err(Strk20ProofError::ShieldSenderUnregistered);
         }
         let chain = felt::canonical(&self.route.network.chain_id());
         let key = host
@@ -213,8 +212,11 @@ impl Strk20CallSetPreparation {
             .ok()
             .and_then(|key| felt::parse_canonical_non_zero(&key))
             .ok_or(Strk20ProofError::Refused)?;
-        if registered != expected {
-            return Err(Strk20ProofError::ForeignShieldRegistration);
+        if foreign_registration(&registered, &expected) {
+            return Err(Strk20ProofError::OtherWallet);
+        }
+        if register {
+            return Err(Strk20ProofError::AlreadyRegistered);
         }
         Ok(())
     }

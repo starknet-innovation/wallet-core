@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use bramble_core::{
-    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20Phase, Strk20ProofPurpose,
-    Strk20ProofStep, Strk20SpendError, Strk20SpendKind, Strk20SpendSession,
+    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20Phase, Strk20ProofError,
+    Strk20ProofPurpose, Strk20ProofStep, Strk20SpendError, Strk20SpendKind, Strk20SpendSession,
     Strk20SpendStep as Step, WalletCore,
 };
 use serde_json::{json, Value};

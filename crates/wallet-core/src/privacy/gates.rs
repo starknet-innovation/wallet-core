@@ -121,6 +121,9 @@ pub fn shield_tile(
     {
         return ShieldTile::NoStrkToken;
     }
+    if reading == PrivacyReading::OtherWallet {
+        return ShieldTile::OtherWallet;
+    }
     let needs_deploy = deployed(deployment, reading) == Some(false);
     if needs_deploy && strk_funded == Some(false) {
         ShieldTile::FundFirst
@@ -149,11 +152,15 @@ pub fn private_line(
     if reading == PrivacyReading::Unconfigured {
         return PrivateLine::Unavailable;
     }
+    if reading == PrivacyReading::OtherWallet {
+        return PrivateLine::OtherWallet;
+    }
     if deployed(deployment, reading) == Some(false) {
         return PrivateLine::Shield;
     }
     match reading {
         PrivacyReading::Failed | PrivacyReading::Unconfigured => PrivateLine::Unavailable,
+        PrivacyReading::OtherWallet => PrivateLine::OtherWallet,
         PrivacyReading::Idle | PrivacyReading::Loading => PrivateLine::Discovering,
         PrivacyReading::Settled {
             registration: PrivacyRegistration::Unregistered,
@@ -206,6 +213,10 @@ pub fn entry_outcome(
     if reading == PrivacyReading::Unconfigured {
         return Outcome::Blocked(PrivacyBlocker::Network);
     }
+    // Like `network`, ahead of a deployment offer: deploying would not make privacy available.
+    if reading == PrivacyReading::OtherWallet {
+        return Outcome::Blocked(PrivacyBlocker::OtherWallet);
+    }
     if deployment == DeploymentState::Unknown {
         return Outcome::CheckDeployment;
     }
@@ -247,6 +258,8 @@ pub fn token_detail(
     // A network with no pool is a final answer, ahead of every other summary.
     let summary = if reading == PrivacyReading::Unconfigured {
         DetailSummary::NotOnThisNetwork
+    } else if reading == PrivacyReading::OtherWallet {
+        DetailSummary::OtherWallet
     } else if is_error(reading) && deployment != DeploymentState::Undeployed {
         DetailSummary::Retry
     } else if seen != Some(false) && registered(reading) {
@@ -262,7 +275,10 @@ pub fn token_detail(
     } else {
         DetailSummary::None
     };
-    let action = if reading == PrivacyReading::Unconfigured {
+    let action = if matches!(
+        reading,
+        PrivacyReading::Unconfigured | PrivacyReading::OtherWallet
+    ) {
         DetailAction::None
     } else if seen == Some(false) {
         DetailAction::Shield
@@ -287,7 +303,8 @@ pub fn home_private_row(
 ) -> HomePrivateRow {
     match effective(routes, network, reading) {
         PrivacyReading::Unconfigured => HomePrivateRow::NotOnThisNetwork,
-        PrivacyReading::Failed => HomePrivateRow::Retry,
+        // The extension's `other-wallet` read is an error too, so its row offers the retry.
+        PrivacyReading::Failed | PrivacyReading::OtherWallet => HomePrivateRow::Retry,
         _ => HomePrivateRow::None,
     }
 }
@@ -296,6 +313,7 @@ pub fn home_private_row(
 pub fn status(routes: &[Route], network: NetworkId, reading: PrivacyReading) -> PrivacyStatus {
     match effective(routes, network, reading) {
         PrivacyReading::Failed | PrivacyReading::Unconfigured => PrivacyStatus::Unavailable,
+        PrivacyReading::OtherWallet => PrivacyStatus::OtherWallet,
         PrivacyReading::Idle | PrivacyReading::Loading => PrivacyStatus::Refreshing,
         PrivacyReading::Settled { .. } => PrivacyStatus::Current,
     }
@@ -406,5 +424,36 @@ mod tests {
             entry_outcome(&routes(), m, undeployed, Some(false), LOADING, true),
             Outcome::Blocked(PrivacyBlocker::Fund)
         );
+    }
+
+    #[test]
+    fn another_wallets_registration_is_a_final_answer_ahead_of_deployment() {
+        let (m, other) = (NetworkId::Mainnet, PrivacyReading::OtherWallet);
+        let (nets, r) = (networks(), routes());
+        for deployment in [DeploymentState::Undeployed, DeploymentState::Unknown] {
+            for after_read in [false, true] {
+                assert_eq!(
+                    entry_outcome(&r, m, deployment, Some(false), other, after_read),
+                    Outcome::Blocked(PrivacyBlocker::OtherWallet)
+                );
+            }
+            let tile = shield_tile(&nets, &r, m, deployment, Some(false), other);
+            assert_eq!(tile, ShieldTile::OtherWallet);
+            let line = private_line(&nets, &r, m, deployment, other, "0x1", None);
+            assert_eq!(line, PrivateLine::OtherWallet);
+            let detail = token_detail(&nets, &r, m, deployment, other, "0x1", None);
+            assert_eq!(detail.summary, DetailSummary::OtherWallet);
+            assert_eq!(detail.action, DetailAction::None);
+        }
+        assert_eq!(status(&r, m, other), PrivacyStatus::OtherWallet);
+        assert_eq!(home_private_row(&r, m, other), HomePrivateRow::Retry);
+        assert_eq!(
+            receive_pool_notice(DeploymentState::Deployed, Some(true), other),
+            PoolNotice::Hidden
+        );
+        // A network without a pool stays the network's answer.
+        let s = NetworkId::Sepolia;
+        let entry = entry_outcome(&r, s, DeploymentState::Deployed, None, other, true);
+        assert_eq!(entry, Outcome::Blocked(PrivacyBlocker::Network));
     }
 }
