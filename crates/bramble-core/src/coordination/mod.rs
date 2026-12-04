@@ -19,6 +19,10 @@ use crate::CoreError;
 mod file;
 #[cfg(feature = "mobile")]
 pub use file::*;
+#[cfg(feature = "mobile")]
+mod share;
+#[cfg(feature = "mobile")]
+pub(crate) use share::{cosigner_events, cosigner_recipients, cosigner_wraps, SHARE_UNAVAILABLE};
 
 /// `MULTISIG_NOSTR_IDENTIFIER`: the application kind Krusty authenticates on coordination wraps.
 pub const MULTISIG_NOSTR_IDENTIFIER: &str = "bramble.multisig";

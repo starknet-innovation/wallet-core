@@ -39,8 +39,8 @@ pub fn open_at(mnemonic: &str, index: u32, event: &NostrEvent) -> Option<NostrAp
 }
 
 /// Wraps application data for one recipient at the host's clock (`now`, Unix seconds).
-/// `index` is the sender's Nostr address (the wallet uses 0). Today only the test hooks call it;
-/// intent sharing, which is deferred (docs/nostr-multisig.md §1), will; compiled for them only.
+/// `index` is the sender's Nostr address (the wallet uses 0; tests use 1 as a co-signer). Only the
+/// test hooks call it; the wallet's own shares wrap through `coordination::cosigner_wraps`.
 #[cfg(any(test, feature = "testing"))]
 pub fn wrap(
     mnemonic: &str,

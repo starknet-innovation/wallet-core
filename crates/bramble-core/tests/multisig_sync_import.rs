@@ -158,7 +158,7 @@ pub(crate) fn id_of(event: &Value) -> String {
 
 /// `withCalls`: the same frozen transaction with other calls, re-hashed so it passes every
 /// package validator: what a co-signer's own wallet could publish.
-fn with_calls(package: &str, calls: &[(&str, &str, &[&str])]) -> String {
+pub(crate) fn with_calls(package: &str, calls: &[(&str, &str, &[&str])]) -> String {
     let mut package: Value = serde_json::from_str(package).unwrap();
     let mut intent: SigningIntent = serde_json::from_value(package["intent"].clone()).unwrap();
     let parse = |text: &str| felt::parse(text).unwrap();

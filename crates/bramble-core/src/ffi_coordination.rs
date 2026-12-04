@@ -2,6 +2,11 @@
 //! "Check for updates" as a sans-IO plan the host drives with its WebSockets and RPC. Gift-wrap
 //! plaintext and raw events stay in the core; only counts and intent ids come back.
 //!
+//! Sharing a stored intent (`share_multisig_intent`, the extension's
+//! `wallet.shareArgentMultisigIntent`) is the other direction: the core picks the recipients and
+//! wraps the package, the host sends the frames of a `NostrPublishPlan`, and the core counts the
+//! acknowledgements.
+//!
 //! A sync imports every trusted package it opens, as the extension's `syncIntents` does
 //! (`importSharedIntent` in `multisig-coordination-ops.ts`): each import is checked against a
 //! fresh `MultisigStateRead` of the multisig, which the plan hands the host one at a time.
@@ -9,13 +14,19 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use wallet_core::nostr::relay::PublishMany;
 use wallet_core::nostr::sync_window::nostr_sync_since;
 
-use crate::coordination;
+use crate::account_names::utf16_len;
+use crate::coordination::{self, SHARE_UNAVAILABLE};
 use crate::ffi_coordination_sync::Importing;
 use crate::multisig_rpc::MultisigStateRead;
+use crate::multisig_tx_ops::refused;
+use crate::multisig_tx_remove::MAX_INTENT_ID_LENGTH;
 use crate::nostr_relay::{self, RelayStep, SyncJudge};
-use crate::{multisig_constants, multisig_store, CoreError, WalletCore};
+use crate::{
+    contacts, multisig_constants, multisig_intents, multisig_store, CoreError, WalletCore,
+};
 
 /// Relay selection and the timeouts the host enforces (`RELAY_TIMEOUT_MS` for connect and sync).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -101,6 +112,80 @@ impl NostrSyncPlan {
     }
 }
 
+/// What one share did, as the extension's `shareArgentMultisigIntent` answers: `recipients` is
+/// how many wraps at least one relay accepted, `relays` the acknowledgements in all, and
+/// `total_recipients` how many co-signers were wrapped for.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NostrShareOutcome {
+    pub recipients: u32,
+    pub relays: u32,
+    pub total_recipients: u32,
+}
+
+/// One publish of the gift wraps the core built. The host opens a socket per `relay_urls` entry,
+/// sends every `event_frames` frame, forwards each text frame it receives to `accept_frame`, and
+/// closes a relay on `Finish` or at `RelayPolicy.request_timeout_ms`. Once `durable`, every wrap
+/// has a relay copy and the host may close the rest, as the extension does. Then `outcome`. The
+/// frames are public ciphertext; the host never counts acknowledgements itself.
+#[derive(uniffi::Object)]
+pub struct NostrPublishPlan {
+    publish: Mutex<PublishMany>,
+}
+
+impl NostrPublishPlan {
+    fn publish(&self) -> MutexGuard<'_, PublishMany> {
+        self.publish
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[uniffi::export]
+impl NostrPublishPlan {
+    /// The relays to open, in order; `relay` below indexes this list.
+    pub fn relay_urls(&self) -> Vec<String> {
+        self.publish().relay_urls().to_vec()
+    }
+
+    /// The EVENT frames to send to every relay.
+    pub fn event_frames(&self) -> Vec<String> {
+        self.publish().event_frames()
+    }
+
+    /// Judges one text frame from relay `relay`.
+    pub fn accept_frame(&self, relay: u32, frame: String) -> RelayStep {
+        self.publish().accept_frame(relay as usize, &frame).into()
+    }
+
+    /// Every wrap has been accepted by at least one relay (`returnWhenDurable`).
+    pub fn durable(&self) -> bool {
+        self.publish().durable()
+    }
+
+    /// The counts once the relays are done; "Secure co-signer sharing is unavailable. Try again
+    /// shortly" when no relay accepted anything.
+    pub fn outcome(&self) -> Result<NostrShareOutcome, CoreError> {
+        let counts = self
+            .publish()
+            .acknowledgements()
+            .map_err(|_| unavailable())?;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Ok(NostrShareOutcome {
+            recipients: count(counts.iter().filter(|acks| **acks > 0).count()),
+            relays: counts
+                .iter()
+                .fold(0u32, |sum, acks| sum.saturating_add(*acks)),
+            total_recipients: count(counts.len()),
+        })
+    }
+}
+
+fn unavailable() -> CoreError {
+    CoreError::Coordination {
+        reason: SHARE_UNAVAILABLE.into(),
+    }
+}
+
 pub(crate) fn not_found() -> CoreError {
     CoreError::InvalidInput {
         reason: "shared account not found".into(),
@@ -128,6 +213,55 @@ impl WalletCore {
         let url = nostr_relay::normalize_relay_url(&raw)?;
         coordination::update(self.data_dir(), |file| file.relay_url = url.clone())?;
         Ok(url)
+    }
+
+    /// Shares the stored intent `intent_id` with the saved co-signers, as the extension's
+    /// `shareIntent` (`multisig-coordination-ops.ts:322-374`) at the host clock `now` (Unix
+    /// seconds): the saved contacts on the multisig's network whose Stark key is a signer in the
+    /// intent's own snapshot, one per Nostr key, this wallet's excluded; the package
+    /// (`MultisigIntent.package`) must fit 32 KiB. Any intent state may be shared. Every wrap is
+    /// built or none is.
+    pub fn share_multisig_intent(
+        &self,
+        intent_id: String,
+        now: u64,
+    ) -> Result<Arc<NostrPublishPlan>, CoreError> {
+        if intent_id.is_empty() || utf16_len(&intent_id) > MAX_INTENT_ID_LENGTH {
+            return Err(refused("invalid Nostr multisig share request"));
+        }
+        let saved = contacts::load(self.data_dir())?;
+        let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
+        self.with_session(true, |session| {
+            let intent = multisig_intents::get(self.data_dir(), &intent_id)?
+                .ok_or_else(|| refused("Argent multisig intent not found"))?;
+            let record = self.multisig_record(&intent.account_id)?;
+            let vault = &session.payload;
+            let recipients = coordination::cosigner_recipients(
+                vault,
+                &saved,
+                &record.network_id,
+                &intent.config_snapshot.signer_guids,
+            )?;
+            let content = intent.package().to_json();
+            if !wallet_core::nostr::is_application_data(&content) {
+                return Err(refused(
+                    "This intent is too large for secure relay sharing. Copy the intent package instead",
+                ));
+            }
+            let wraps = coordination::cosigner_wraps(
+                vault,
+                &recipients,
+                coordination::MULTISIG_NOSTR_IDENTIFIER,
+                &content,
+                now,
+            )
+            .map_err(|_| unavailable())?;
+            let publish =
+                nostr_relay::publish_many(&wraps, &relay_urls).map_err(|_| unavailable())?;
+            Ok(Arc::new(NostrPublishPlan {
+                publish: Mutex::new(publish),
+            }))
+        })
     }
 
     /// Starts a coordination sync for one shared account at the host clock `now` (Unix seconds).
