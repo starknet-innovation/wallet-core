@@ -8,7 +8,7 @@ use crate::wallet::WalletCore;
 use crate::{coordination, multisig_intents, CoreError};
 
 /// `readRemoveIntentInput`'s longest id.
-const MAX_INTENT_ID_LENGTH: usize = 256;
+pub(crate) const MAX_INTENT_ID_LENGTH: usize = 256;
 
 #[uniffi::export]
 impl WalletCore {

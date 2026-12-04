@@ -9,6 +9,9 @@ use wallet_core::nostr::relay::NostrGiftWrapDelivery;
 use crate::account_store::VaultPayload;
 use crate::{contacts, nostr, CoreError};
 
+/// `shareIntent`'s answer when wrapping or publishing fails, or no relay accepted anything.
+pub const SHARE_UNAVAILABLE: &str = "Secure co-signer sharing is unavailable. Try again shortly";
+
 /// The Nostr keys of the saved contacts on `network_id` whose Stark key's signer GUID is in
 /// `guids`, this wallet's own key excluded, one per key. "Save a co-signer wallet card before
 /// sharing securely" when none qualifies.
