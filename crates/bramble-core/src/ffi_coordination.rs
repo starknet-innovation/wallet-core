@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use wallet_core::nostr::relay::PublishMany;
 use wallet_core::nostr::sync_window::nostr_sync_since;
 
+use crate::account_names::utf16_len;
 use crate::coordination::{self, SHARE_UNAVAILABLE};
 use crate::ffi_coordination_sync::Importing;
 use crate::multisig_rpc::MultisigStateRead;
@@ -225,7 +226,7 @@ impl WalletCore {
         intent_id: String,
         now: u64,
     ) -> Result<Arc<NostrPublishPlan>, CoreError> {
-        if intent_id.is_empty() || intent_id.len() > MAX_INTENT_ID_LENGTH {
+        if intent_id.is_empty() || utf16_len(&intent_id) > MAX_INTENT_ID_LENGTH {
             return Err(refused("invalid Nostr multisig share request"));
         }
         let saved = contacts::load(self.data_dir())?;

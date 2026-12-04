@@ -2,6 +2,7 @@
 //! "Delete"). The removal is recorded in `coordination.json` first, so a relay serving the
 //! intent's package again cannot bring it back on the next sync.
 
+use crate::account_names::utf16_len;
 use crate::multisig_guard::OperationClaim;
 use crate::multisig_tx_ops::refused;
 use crate::wallet::WalletCore;
@@ -17,7 +18,7 @@ impl WalletCore {
     /// submission is under way is refused: the submission stores the intent again when it
     /// records its broadcast, which would bring a removed intent back.
     pub fn remove_multisig_intent(&self, intent_id: String) -> Result<(), CoreError> {
-        if intent_id.is_empty() || intent_id.len() > MAX_INTENT_ID_LENGTH {
+        if intent_id.is_empty() || utf16_len(&intent_id) > MAX_INTENT_ID_LENGTH {
             return Err(refused("invalid Argent multisig intent removal request"));
         }
         self.require_unlocked()?;
