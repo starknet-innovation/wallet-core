@@ -158,7 +158,7 @@ fn a_refresh_takes_up_an_accepted_signer_change() {
     // Sent but not yet accepted: the chain's new threshold is not taken up.
     let view = wallet
         .core
-        .refresh_multisig(wallet.authority(3, &guids))
+        .refresh_multisig(wallet.authority(3, &guids), None)
         .unwrap();
     assert_eq!(view.threshold, Some(2));
     assert!(stored_record(&wallet).get("currentConfig").is_none());
@@ -168,7 +168,7 @@ fn a_refresh_takes_up_an_accepted_signer_change() {
     // stored as the current configuration, and nothing else moves.
     let view = wallet
         .core
-        .refresh_multisig(wallet.current_authority())
+        .refresh_multisig(wallet.current_authority(), None)
         .unwrap();
     assert_eq!(view.threshold, Some(2));
     assert!(view.has_current_config);
@@ -176,7 +176,7 @@ fn a_refresh_takes_up_an_accepted_signer_change() {
     // The chain shows the change (`:101-108`).
     let view = wallet
         .core
-        .refresh_multisig(wallet.authority(3, &guids))
+        .refresh_multisig(wallet.authority(3, &guids), None)
         .unwrap();
     assert_eq!(view.threshold, Some(3));
     let record = stored_record(&wallet);
@@ -201,7 +201,7 @@ fn a_refresh_marks_intents_on_another_authority_stale() {
     assert_eq!(collecting.state, IntentState::Collecting);
     let view = wallet
         .core
-        .refresh_multisig(wallet.authority(1, &wallet.guids()))
+        .refresh_multisig(wallet.authority(1, &wallet.guids()), None)
         .unwrap();
     assert_eq!(view.threshold, Some(2));
     assert!(!view.has_current_config);
@@ -216,7 +216,7 @@ fn a_refresh_marks_intents_on_another_authority_stale() {
     let open = other.propose();
     other
         .core
-        .refresh_multisig(other.current_authority())
+        .refresh_multisig(other.current_authority(), None)
         .unwrap();
     assert_eq!(
         stored_intent(&other, &open.id)["state"],
@@ -243,10 +243,10 @@ fn a_read_that_is_not_available_writes_nothing() {
         read.status(),
         Some(MultisigAuthorityStatus::NetworkUnavailable)
     );
-    let view = wallet.core.refresh_multisig(read).unwrap();
+    let view = wallet.core.refresh_multisig(read, None).unwrap();
     assert_eq!(view.id, open.multisig_id);
     assert_eq!(files(&wallet), before);
 
     let elsewhere = MultisigAuthorityRead::new(NetworkId::Sepolia, "0x123".into()).unwrap();
-    assert!(wallet.core.refresh_multisig(elsewhere).is_err());
+    assert!(wallet.core.refresh_multisig(elsewhere, None).is_err());
 }

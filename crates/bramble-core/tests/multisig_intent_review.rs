@@ -153,7 +153,7 @@ fn a_signer_change_decodes_only_while_the_stored_config_is_its_snapshot() {
     // The same signer set, now as `currentConfig`: still the snapshot, still decoded.
     wallet
         .core
-        .add_multisig(wallet.current_authority())
+        .add_multisig(wallet.current_authority(), None)
         .unwrap();
     let intent = listed();
     assert_eq!(
@@ -168,7 +168,7 @@ fn a_signer_change_decodes_only_while_the_stored_config_is_its_snapshot() {
     let guids = wallet.guids();
     wallet
         .core
-        .add_multisig(wallet.authority(1, &guids[..2]))
+        .add_multisig(wallet.authority(1, &guids[..2]), None)
         .unwrap();
     let intent = listed();
     assert_eq!((intent.change, intent.next_config), (None, None));

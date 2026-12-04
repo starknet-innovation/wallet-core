@@ -30,7 +30,7 @@ const CONTRACT_NOT_FOUND: i64 = 20;
 const BLOCK_NOT_FOUND: i64 = 24;
 
 /// Outcome of one authority read, as the extension's `ArgentMultisigAuthorityStatus` minus
-/// `unsupported-signers`, which needs `SignerLinked` event discovery (deferred).
+/// `unsupported-signers`, which the `SignerLinked` read reports (`multisig_signers`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MultisigAuthorityStatus {
     Available,
