@@ -549,14 +549,19 @@ but are recorded nowhere.
   hiding an account drops or keeps grants as the extension does.
 
 - **A10 Switching to the network the wallet is on (#1041/#1046; P16).**
-  *Extension.* `chain-ops.ts:347-356`: when the requested network is the active one and every
-  granted account is a vault account on it, `wallet_switchStarknetChain` answers
-  `{chainId, ok: true}` with no card; a granted multisig keeps the card, since the switch could
-  reselect a hidden vault account.
-  *Here.* `dapp_chain.rs` always queues a card.
-  *Port.* The same shortcut in `dapp::chain::switch_chain`, with "active" read as the active
-  account's network (mobile has no separate network preference) and `dapp_multisig::presented`
-  for the multisig case.
+  *Extension.* `chain-ops.ts:347-356`: when the requested network is the active one and the
+  account the site sees (at most one, the active account its grant covers,
+  `vault/src/service/origin-grants.ts:29-39`) is a vault account on it,
+  `wallet_switchStarknetChain` answers at once (`{chainId, ok: true}`, which the page sees as
+  `true`, `results.ts:402-404`) with no card; a presented multisig keeps the card, since the
+  switch could reselect the vault account behind it.
+  *Done* (A10): `dapp::chain::switch_chain` returns `Switch::Current` and `dapp_chain.rs`
+  answers `true` with no card; "active" is the active account's network (mobile has no separate
+  network preference) and the multisig case is `dapp_multisig::presented`. An open switch card
+  for the same network is left alone, as in the extension. Owed: a Bramble generator line
+  (`scripts/mobile-parity-dapp/`, `connect` block: a switch to the active network answers
+  `true`, to another queues a card), routed through `chain::switch_chain` in
+  `dapp_connect_parity.rs` when copied.
 
 - **A11 Removing tokens and tracking held ones (#663; portfolio).**
   *Extension.* `withoutToken` (`settings/src/preferences-tokens.ts:27-85,122-125`, wired as
