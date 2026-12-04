@@ -290,6 +290,9 @@ pub enum Observation {
         /// starknet.js `waitForTransaction` waits for.
         accepted_finality: bool,
         finalized_on_l1: bool,
+        /// The node returned a real finality (`RECEIVED`, `CANDIDATE` and on) or a revert: proof
+        /// it held the hash. A synthesized pending answer is found but not seen.
+        seen: bool,
     },
     NotFound,
     /// No usable answer; changes nothing.
@@ -305,20 +308,19 @@ pub fn status(answer: Option<Answer>) -> Observation {
                 .unwrap_or("");
             let reverted =
                 result.get("execution_status").and_then(Value::as_str) == Some("REVERTED");
-            let status = if reverted {
-                TxStatus::Reverted
-            } else {
-                match finality {
-                    "ACCEPTED_ON_L1" | "ACCEPTED_ON_L2" => TxStatus::Accepted,
-                    "PRE_CONFIRMED" => TxStatus::Preconfirmed,
-                    "REJECTED" => TxStatus::Rejected,
-                    _ => TxStatus::Pending,
-                }
+            let (status, seen) = match finality {
+                _ if reverted => (TxStatus::Reverted, true),
+                "ACCEPTED_ON_L1" | "ACCEPTED_ON_L2" => (TxStatus::Accepted, true),
+                "PRE_CONFIRMED" => (TxStatus::Preconfirmed, true),
+                "REJECTED" => (TxStatus::Rejected, true),
+                "RECEIVED" | "CANDIDATE" => (TxStatus::Pending, true),
+                _ => (TxStatus::Pending, false),
             };
             Observation::Found {
                 status,
                 accepted_finality: matches!(finality, "ACCEPTED_ON_L1" | "ACCEPTED_ON_L2"),
                 finalized_on_l1: finality == "ACCEPTED_ON_L1",
+                seen,
             }
         }
         Some(Answer::Error { code, text }) => {
@@ -329,6 +331,7 @@ pub fn status(answer: Option<Answer>) -> Observation {
                     status: TxStatus::Pending,
                     accepted_finality: false,
                     finalized_on_l1: false,
+                    seen: false,
                 }
             }
         }

@@ -92,8 +92,9 @@ fn close_between_auto_deploy_write_and_reply_keeps_the_pending_record() {
     assert_eq!(interrupted.code, SendFailureCode::DeploymentUnconfirmed);
     assert_eq!(interrupted.hash.as_deref(), Some(hash.as_str()));
 
-    // Three consecutive not-found answers settle it as rejected.
-    for expected in [TxStatus::Pending, TxStatus::Pending, TxStatus::Rejected] {
+    // The chain never showed it, so not-found answers leave it pending (`disappearedOutcome`):
+    // it retires with "could not confirm" rather than a false "rejected" (audit #247).
+    for expected in [TxStatus::Pending; 4] {
         let refresh = core
             .clone()
             .refresh_activity(
@@ -394,6 +395,7 @@ fn submitted_and_on_chain_rows_share_one_log() {
         kind: ActivityKind::Transfer,
         network: NetworkId::Sepolia,
         not_found_count: None,
+        seen_on_chain: None,
         status: TxStatus::Accepted,
         submitted_at: 1,
         summary: "Received 2 STRK from 0x123".into(),

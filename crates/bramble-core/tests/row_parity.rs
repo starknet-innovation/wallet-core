@@ -52,6 +52,7 @@ fn loose_entry(v: &JsValue) -> ActivityEntry {
         },
         network: network(&text(v, "networkId")),
         not_found_count: None,
+        seen_on_chain: None,
         status: match text(v, "status").as_str() {
             "pending" => TxStatus::Pending,
             "preconfirmed" => TxStatus::Preconfirmed,

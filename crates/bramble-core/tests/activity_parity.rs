@@ -91,6 +91,7 @@ fn a_fee_is_read_only_where_reconciliation_reads_one() {
             status: observed,
             accepted_finality: observed == TxStatus::Accepted,
             finalized_on_l1: false,
+            seen: true,
         };
         assert_eq!(log.observe(&scope, &hash, found), Some(observed));
         let read = case.get("receiptRead") == Some(&JsValue::Bool(true));
