@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use starknet_types_core::felt::Felt;
 
 use super::multisig::{self, ArgentMultisigClass, ArgentMultisigConfig};
-use crate::kms::{utf16_length, NetworkId};
+use crate::js::num::{js_trim, utf16_len};
+use crate::kms::NetworkId;
 use crate::{felt, Error};
 
 /// An optional key that may be absent but never `null`: the extension's `!== undefined` guards
@@ -93,7 +94,7 @@ fn normalized_guids(
 /// unchanged by JavaScript's `trim`. Stricter than the record check below, which allows an
 /// untrimmed name; this one guards what a rename or a setup may write.
 pub fn is_name(name: &str, max_name_length: usize) -> bool {
-    (1..=max_name_length).contains(&utf16_length(name)) && crate::js::num::js_trim(name) == name
+    (1..=max_name_length).contains(&utf16_len(name)) && js_trim(name) == name
 }
 
 /// `isArgentMultisigRecord`, for records of `class` whose name is at most `max_name_length`
@@ -102,7 +103,7 @@ pub fn is_record(record: &Record, class: &ArgentMultisigClass, max_name_length: 
     let name_ok = record
         .name
         .as_deref()
-        .is_none_or(|name| (1..=max_name_length).contains(&utf16_length(name)));
+        .is_none_or(|name| (1..=max_name_length).contains(&utf16_len(name)));
     let deployment_ok = record.deployment.as_ref().is_none_or(|deployment| {
         felt::parse_canonical(&deployment.salt).is_some()
             && normalized_guids(&deployment.signer_public_keys, deployment.threshold, class)
