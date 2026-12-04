@@ -185,10 +185,17 @@ pub enum SendCancelOutcome {
 #[uniffi::remote(Enum)]
 pub enum StepReply {
     Start,
+    /// A reply read in full. On a write, report any HTTP status this way, with `status` and the
+    /// `url` it was POSTed to: the wallet gateway's coded refusal (a 4xx or 503 from its own
+    /// host) proves nothing was sent, and HTTP 429 is a refusal.
     Rpc {
         id: u64,
         body: String,
         now_ms: u64,
+        #[uniffi(default = None)]
+        status: Option<u16>,
+        #[uniffi(default = None)]
+        url: Option<String>,
     },
     TransportFailure {
         id: u64,
@@ -323,6 +330,9 @@ pub enum SendFailureCode {
     /// no longer one of its signers (the extension's "This multisig changed since this request
     /// was reviewed."). Nothing was signed.
     MultisigAuthorityChanged,
+    /// The wallet gateway refused the write before forwarding it: nothing was submitted and no
+    /// activity row is kept. `detail` is its code; show `gateway_refusal_message(detail)`.
+    GatewayRefused,
 }
 
 /// A failure, with the hash of anything already accepted (a deployment, or an ambiguous write).

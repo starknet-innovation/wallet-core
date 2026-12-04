@@ -68,12 +68,9 @@ const PRE_FORWARD_EXECUTE_CODES: [GaslessCode; 5] = [
 
 /// `CODE_PATTERN`: `^[a-z0-9_]{1,64}$`.
 fn code_text(value: Option<&JsValue>) -> Option<&str> {
-    let text = value?.as_str()?;
-    ((1..=64).contains(&text.len())
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
-    .then_some(text)
+    value?
+        .as_str()
+        .filter(|text| crate::rpc::is_gateway_code(text))
 }
 
 fn named(code: &str) -> GaslessCode {
@@ -87,12 +84,9 @@ fn only_keys(value: &JsValue, keys: &[&str]) -> bool {
         .is_some_and(|entries| entries.iter().all(|(key, _)| keys.contains(&key.as_str())))
 }
 
-/// `gatewayCode`: the gateway's own `{"error": "<code>"}` body.
+/// `gatewayCode`: the gateway's own `{"error": "<code>"}` body, read as a broadcast's is.
 fn gateway_code(body: &JsValue) -> Option<GaslessCode> {
-    if !only_keys(body, &["error"]) {
-        return None;
-    }
-    code_text(body.get("error")).map(named)
+    crate::rpc::gateway_error_code(body).map(named)
 }
 
 /// `relayCode`: the `data` of a JSON-RPC error.

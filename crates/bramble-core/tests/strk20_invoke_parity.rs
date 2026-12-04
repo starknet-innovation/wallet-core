@@ -224,6 +224,8 @@ pub(crate) fn reply(id: u64, recorded: &Value) -> StepReply {
         id,
         body: body.to_string(),
         now_ms: NOW,
+        status: None,
+        url: None,
     }
 }
 
