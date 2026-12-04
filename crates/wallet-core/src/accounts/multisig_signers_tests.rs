@@ -336,3 +336,94 @@ fn the_guid_set_is_checked_before_any_request() {
     assert!(read.accept_response(request.id + 1, "{}").is_err());
     assert_eq!(read.next_request().unwrap().id, request.id);
 }
+
+/// `rpc-not-found.ts` matches the message in any case as well as the code: a code-less
+/// "contract not found" still halves the bisection, and a code-less "block not found" re-pins.
+#[test]
+fn not_found_is_read_from_the_message_too() {
+    let guids = [guid("0x123")];
+    let mut read = self::read(&guids);
+    let found = || json!({ "result": { "events": [event(&guid("0x123"), &["0x0", "0x123"])] } });
+    let sent = run(&mut read, |method, params| match method {
+        "starknet_getClassHashAt"
+            if params["block_id"]["block_number"]
+                .as_u64()
+                .is_some_and(|n| n < 50) =>
+        {
+            json!({ "error": { "code": -32000, "message": "CONTRACT NOT FOUND" } })
+        }
+        _ => node(0, |_| found())(method, params),
+    });
+    assert!(read.completed());
+    let page = sent
+        .iter()
+        .find(|body| body["method"] == "starknet_getEvents")
+        .unwrap();
+    assert_eq!(
+        page["params"]["filter"]["from_block"],
+        json!({ "block_number": 50 })
+    );
+
+    let mut read = self::read(&guids);
+    let mut missed = false;
+    let sent = run(&mut read, |method, params| {
+        if method == "starknet_getEvents" && !missed {
+            missed = true;
+            return json!({ "error": { "code": -32000, "message": "Block Not Found" } });
+        }
+        node(0, |_| found())(method, params)
+    });
+    assert!(read.completed());
+    let pins = sent
+        .iter()
+        .filter(|body| body["method"] == "starknet_blockHashAndNumber")
+        .count();
+    assert_eq!(pins, 2);
+}
+
+/// A re-pin mid-history starts the history again: a key linked on a page under the lost pin is
+/// forgotten unless the new pin's pages link it again.
+#[test]
+fn a_re_pin_forgets_keys_linked_under_the_lost_pin() {
+    let mut guids = vec![guid("0x123"), guid("0x456")];
+    guids.sort();
+    let mut read = self::read(&guids);
+    let mut served = 0;
+    run(
+        &mut read,
+        node(0, |_| {
+            served += 1;
+            match served {
+                1 => json!({ "result": {
+                    "events": [event(&guid("0x123"), &["0x0", "0x123"])],
+                    "continuation_token": "t1"
+                } }),
+                2 => json!({ "error": { "code": 24, "message": "Block not found" } }),
+                _ => json!({ "result": { "events": [event(&guid("0x456"), &["0x0", "0x456"])] } }),
+            }
+        }),
+    );
+    assert_eq!(
+        read.discovery(),
+        Some(SignerDiscovery {
+            signer_public_keys: vec!["0x456".into()],
+            unsupported_signers: Vec::new(),
+        })
+    );
+    assert!(read.completed());
+}
+
+/// `acceptedBlockIdentifier` refuses a zero block hash: the read ends before pinning it.
+#[test]
+fn a_zero_block_hash_is_never_pinned() {
+    let guids = [guid("0x123")];
+    let mut read = self::read(&guids);
+    let sent = run(&mut read, |method, params| match method {
+        "starknet_blockHashAndNumber" => {
+            json!({ "result": { "block_hash": "0x0", "block_number": 123 } })
+        }
+        _ => node(0, |_| json!({ "result": { "events": [] } }))(method, params),
+    });
+    assert_eq!(sent.len(), 2);
+    assert!(!read.completed());
+}

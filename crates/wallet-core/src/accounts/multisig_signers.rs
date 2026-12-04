@@ -23,8 +23,6 @@ use crate::send::judge::{self, Answer, ChainAnswer};
 use crate::{felt, Error};
 
 const PINNED_READ_ATTEMPTS: u32 = 3;
-const CONTRACT_NOT_FOUND: i64 = 20;
-const BLOCK_NOT_FOUND: i64 = 24;
 /// The extension's `chunk_size`.
 pub const EVENT_PAGE_SIZE: u64 = 100;
 /// The extension refuses a history past this many pages ("…too large to verify").
@@ -295,16 +293,12 @@ impl SignerLinkedRead {
 
     fn advance(&mut self, answer: Option<Answer>) -> Result<Phase, Stop> {
         let pinned = self.attempt().is_some();
+        let missing_block = judge::block_not_found(&answer);
+        let missing_contract = judge::contract_not_found(&answer);
         let result = match answer {
             Some(Answer::Result(result)) => result,
-            Some(Answer::Error {
-                code: Some(BLOCK_NOT_FOUND),
-                ..
-            }) if pinned => return Err(Stop::Repin),
-            Some(Answer::Error {
-                code: Some(CONTRACT_NOT_FOUND),
-                ..
-            }) => {
+            Some(Answer::Error { .. }) if pinned && missing_block => return Err(Stop::Repin),
+            Some(Answer::Error { .. }) if missing_contract => {
                 // Below the deployment block: the bisection's lower half is empty.
                 if let Phase::Bisect {
                     pin,
