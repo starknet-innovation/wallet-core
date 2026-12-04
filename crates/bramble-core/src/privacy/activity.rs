@@ -246,10 +246,10 @@ mod tests {
                 assert_eq!(case["rows"][0]["summary"], "Sweep shadow account");
                 continue;
             }
-            let [expected] = case["rows"].as_array().expect("rows").as_slice() else {
+            let [expected_json] = case["rows"].as_array().expect("rows").as_slice() else {
                 panic!("{name}: one row expected")
             };
-            let expected: Entry = serde_json::from_value(expected.clone()).expect("entry");
+            let expected: Entry = serde_json::from_value(expected_json.clone()).expect("entry");
             let hash = case["result"]["transactionHash"].as_str().expect("hash");
             let account_id = &expected.account_id;
             let build = if route == "sponsored-relay" {
@@ -292,7 +292,9 @@ mod tests {
                 )
                 .fill(&mut entry);
             }
-            assert_eq!(entry, expected, "{name}");
+            // Compared as JSON so a fixture key `Entry` lacks fails rather than being dropped.
+            let built = serde_json::to_value(&entry).expect("row json");
+            assert_eq!(&built, expected_json, "{name}");
             replayed += 1;
         }
         assert_eq!(replayed, 15);
