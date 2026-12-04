@@ -114,6 +114,49 @@ fn shares_a_stored_intent_with_the_saved_cosigner() {
     assert_ne!(again[0]["id"], sent[0]["id"]);
 }
 
+// Two co-signer cards with different Nostr keys, one acknowledged: the outcome counts the
+// recipient a relay holds against all the wraps (`totalRecipients`).
+#[test]
+fn counts_only_the_recipients_a_relay_acknowledged() {
+    let (wallet, id) = holding_proposal();
+    wallet.core.set_nostr_relay_url(RELAY.into()).unwrap();
+    let cosigner = wallet.core.contacts(wallet.network).unwrap().remove(0);
+    wallet
+        .core
+        .save_contact(
+            wallet.network,
+            "Co-signer's other device".into(),
+            format!("0x{}", "6".repeat(63)),
+            cosigner.public_key_x.clone(),
+            Some(nostr_public_key_at(&phrase(), 2).unwrap()),
+        )
+        .unwrap();
+    let plan = wallet.core.share_multisig_intent(id, NOW).unwrap();
+    let sent = events(&plan);
+    assert_eq!(sent.len(), 2);
+    let mut tagged: Vec<Value> = sent
+        .iter()
+        .map(|event| event["tags"][0][1].clone())
+        .collect();
+    tagged.sort_by_key(|key| key.to_string());
+    let mut expected = vec![
+        json!(nostr_public_key_at(&phrase(), 1).unwrap()),
+        json!(nostr_public_key_at(&phrase(), 2).unwrap()),
+    ];
+    expected.sort_by_key(|key| key.to_string());
+    assert_eq!(tagged, expected);
+
+    plan.accept_frame(0, ok(&sent[0], true, ""));
+    assert_eq!(
+        plan.outcome().unwrap(),
+        NostrShareOutcome {
+            recipients: 1,
+            relays: 1,
+            total_recipients: 2,
+        }
+    );
+}
+
 // `publishWithPool`'s "Nostr relays are unavailable", which `shareIntent` answers in its words.
 #[test]
 fn nothing_accepted_is_unavailable() {
