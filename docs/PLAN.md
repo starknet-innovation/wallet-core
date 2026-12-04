@@ -539,14 +539,20 @@ but are recorded nowhere.
 
 - **A9 Connected sites (#972/#987; P16).**
   *Extension.* Settings lists each site and the accounts it can see, and disconnects one
-  account or the whole site (`packages/platform/vault/src/service/service.ts:350-365`, `revokeOrigin`), after
-  which the site gets `accountsChanged` (`events.ts:93`).
-  *Here.* `dapp::grants::connected_sites` and `without_origin_access` exist, but only
-  tests call them (`grants_tests.rs`, `dapp_connect_parity.rs`); nothing is exported.
-  *Port.* `DappSession::connected_sites()` and `revoke_origin(origin, account_id:
-  Option<String>)`, written through `WalletCore::commit`; `docs/dapp-host.md` (which does not mention
-  `accountsChanged` yet) gains that the host then emits `accountsChanged` to open pages of that origin. Check that removing a multisig or
-  hiding an account drops or keeps grants as the extension does.
+  account or the whole site. The vault half is `packages/platform/vault/src/service/service.ts:350-365`
+  (`revokeOrigin`). The handler, `apps/extension/src/background/settings/origins-ops.ts:22-57`,
+  also revokes the same id from the multisig grant ledger and merges the two lists
+  (`provider/multisig-grants.ts:261-298`). Then `accountsChanged` is broadcast
+  (`background/runtime/events.ts:93`), and each tab's bridge re-reads its origin's accounts.
+  *Done* (this PR): `DappSession::connected_sites()` and `revoke_origin(origin, account_id)`
+  (`dapp_grants.rs`), over `grants::connected_sites` and `without_origin_access`, with the side
+  file through `dapp_multisig::revoked`. Each site lists entries (id, address, multisig) rather
+  than the extension's id lists. One divergence: a side file that cannot be opened refuses the
+  revoke before the vault write, where the extension writes the vault first. `docs/dapp-host.md`
+  gives the host every `accountsChanged` trigger. Hiding an account keeps its grants and removing
+  a multisig drops them, in both (`account-visibility-ops.ts:118-140`,
+  `multisig-account-ops.ts:186-190`; `account_visibility.rs`, `dapp_multisig::forget`). Neither
+  wallet removes a vault account.
 
 - **A10 Switching to the network the wallet is on (#1041/#1046; P16).**
   *Extension.* `chain-ops.ts:347-356`: when the requested network is the active one and every
@@ -2102,6 +2108,8 @@ Features, smallest and least dependent first:
     - *Done* (#140): the connect-only slice is exported first, so Bramble can build and test
       the WebView bridge against real dapps while review and signing follow. Connect's card is
       a site and an account, so the slice does not wait on M19–M21.
+    - *Done* (A9): connected sites and their revoke, across the vault and the multisig side
+      file (`dapp_grants.rs`). The host's `accountsChanged` duty is in `docs/dapp-host.md`.
     - Owed outside this repo: P16's generator in Bramble (every PR here is on unit tests ported
       from the extension's own); the browser shell, bridge and approval screens on each app; a `provider` key on the app's `starknet_bramble`, as the
       extension's has since #1065, without which starknet-react 5's discovery lists no Bramble wallet;
