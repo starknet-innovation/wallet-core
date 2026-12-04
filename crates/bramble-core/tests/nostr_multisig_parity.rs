@@ -158,7 +158,7 @@ fn joined_records_are_what_the_extension_stores() {
         );
         respond(&read, Value::Array(guids));
         assert_eq!(read.status(), Some(MultisigAuthorityStatus::Available));
-        core.add_multisig(read).unwrap();
+        core.add_multisig(read, None).unwrap();
         let stored: Value = serde_json::from_str(
             &std::fs::read_to_string(dir.path().join("multisigs.json")).unwrap(),
         )
