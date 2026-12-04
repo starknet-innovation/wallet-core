@@ -130,7 +130,9 @@ Grep first; extend in place rather than adding a sibling.
   arbitrary entrypoints (`kms::selector`) and Stark signature verification
   (`kms::stark_signature_is_valid`) come from Krusty through `kms.rs`, never a local copy.
   Importing a co-signer's package (chain authority and nonce, the wallet's own review, merge,
-  store checks) is `send::multisig_import::import_intent`.
+  store checks) is `send::multisig_import::import_intent`. A refresh's reconcile (this wallet's
+  accepted signer changes into the next configuration) and its config staleness are
+  `send::multisig_reconcile`, wired by `bramble-core`'s `WalletCore::refresh_multisig`.
 - Signer changes are `accounts::multisig_change` (change, self-call, parser, next config,
   review); a multisig batch's safety rule and review are `send::multisig_review`; the
   extension's call summaries (`decodeCall`) and recipient positions are `send::call_decode`, over

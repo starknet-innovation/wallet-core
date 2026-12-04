@@ -20,7 +20,7 @@ use super::multisig_intent::{ConfigSnapshot, IntentPackage, SigningIntent};
 use super::multisig_review::{review_calls, CallReviewError};
 use crate::accounts::multisig::ArgentMultisigClass;
 use crate::accounts::multisig_read::MultisigAuthorityRead;
-use crate::accounts::multisig_records::{authority, PublicConfig, Record};
+use crate::accounts::multisig_records::{authority, stored_config, PublicConfig, Record};
 use crate::felt;
 use crate::js::felt::same_felt;
 use crate::kms::NetworkId;
@@ -192,10 +192,5 @@ pub fn held_config(
     authority(record, class).filter(|held| {
         held.threshold == chain.threshold && held.signer_guids == chain.signer_guids
     })?;
-    record.current_config.clone().or_else(|| {
-        record.deployment.as_ref().map(|deployment| PublicConfig {
-            signer_public_keys: deployment.signer_public_keys.clone(),
-            threshold: deployment.threshold,
-        })
-    })
+    stored_config(record)
 }

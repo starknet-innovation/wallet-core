@@ -19,9 +19,11 @@ use wallet_core::allowances::calls::{record_submitted, AllowanceOwner};
 use wallet_core::allowances::retention::Ranking;
 use wallet_core::history::activity::ActivityKind;
 use wallet_core::send::call_decode::Known;
+use wallet_core::send::judge::TxStatus;
 use wallet_core::send::multisig_import::{require_current, ImportError};
-use wallet_core::send::multisig_intent::{IntentState, SigningIntent, StaleReason};
+use wallet_core::send::multisig_intent::{ConfigSnapshot, IntentState, SigningIntent, StaleReason};
 use wallet_core::send::multisig_invoke::{as_calls, MultisigCall};
+use wallet_core::send::multisig_reconcile;
 use wallet_core::send::multisig_stale::{
     needs_lookup, nonce_moved_past, paid_counterparty, recover_stale, resend, settled,
     stale_versions, Recovered, Resend, Resolution, SignedHash, ALREADY_SENT,
@@ -178,6 +180,70 @@ pub(crate) fn settle(dir: &Path, account_id: &str) -> Result<(), CoreError> {
         if let Some(next) = status.and_then(|status| settled(&intent, status)) {
             let _ = multisig_intents::upsert(dir, &next);
         }
+    }
+    Ok(())
+}
+
+/// `reconcileArgentCurrentConfig`: when `record`'s stored configuration is not the chain's,
+/// takes up this wallet's own accepted signer changes that lead to it
+/// (`multisig_reconcile::reconcile`), stores the next configuration only while the stored one is
+/// unchanged, then moves each applied intent still submitted to accepted. A failed intent write
+/// is returned, as the extension's; the next refresh settles it from its row. Returns the record
+/// as stored after.
+pub(crate) fn reconcile(
+    dir: &Path,
+    record: &Record,
+    chain: &ConfigSnapshot,
+) -> Result<Record, CoreError> {
+    let Some(current) = multisig_store::stored_config(record) else {
+        return Ok(record.clone());
+    };
+    let accepted: Vec<String> = with_log(dir, |log| log.list(&record.id))
+        .into_iter()
+        .filter(|row| {
+            row.network_id == record.network_id
+                && parse_status(&row.status) == Some(TxStatus::Accepted)
+        })
+        .map(|row| row.hash)
+        .collect();
+    let intents = multisig_intents::load(dir)?;
+    let class = multisig_constants::argent_multisig_class();
+    let Some(found) =
+        multisig_reconcile::reconcile(record, &current, chain, &intents, &accepted, class)
+    else {
+        return Ok(record.clone());
+    };
+    if !multisig_store::advance_config(dir, &record.id, &current, found.next.clone())? {
+        return Ok(record.clone());
+    }
+    for intent in intents.iter().filter(|intent| {
+        intent.state == IntentState::Submitted && found.applied.contains(&intent.id)
+    }) {
+        multisig_intents::upsert(
+            dir,
+            &SigningIntent {
+                state: IntentState::Accepted,
+                ..intent.clone()
+            },
+        )?;
+    }
+    Ok(Record {
+        current_config: Some(found.next),
+        ..record.clone()
+    })
+}
+
+/// `markChangedIntentsStale`: `account_id`'s collecting or ready intents frozen on another
+/// authority than `chain` are stored stale (`Config`), so no card offers Sign on them. Best
+/// effort, as every other stale mark here.
+pub(crate) fn mark_config_stale(
+    dir: &Path,
+    account_id: &str,
+    chain: &ConfigSnapshot,
+) -> Result<(), CoreError> {
+    let intents = multisig_intents::load(dir)?;
+    for stale in multisig_reconcile::stale_on_config(&intents, account_id, chain) {
+        let _ = multisig_intents::upsert(dir, &stale);
     }
     Ok(())
 }
