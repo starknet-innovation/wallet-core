@@ -16,7 +16,7 @@
 
 use super::call_decode::{decode_call, CallKind};
 use super::calls::{execute_calldata, Call};
-use super::multisig_review::{batch_line, is_poisoned, refuse_poisoned, CallReviewError};
+use super::multisig_review::{batch_line, refuse_poisoned, CallReviewError};
 use super::plan::PendingKind;
 use super::proof_invoke::{check_shape, ProofSubmission, SubmissionUnavailable};
 use super::review_flags::{call_flags, dedupe, ReviewContext, RiskFlag};
@@ -126,12 +126,12 @@ pub fn verify_calls(
         .collect()
 }
 
-/// `verifyCalls(..).flags`: every call's flags, in order, each line once (`dedupeFlags`), as the
-/// extension's card lists them.
 /// [`verify_calls`] with `addressPoisoningFlag`, the last rule `verifyCalls` applies to a call:
-/// what a card queued for the person shows. A payee, spender or operator that mimics a trusted
-/// address is flagged here and refused only when the batch is signed (`refuse_poisoned`, through
-/// [`Invoke::reviewed`]), so a site asking learns nothing about who the person trusts.
+/// what a card queued for the person shows. A payee that mimics a trusted address is flagged
+/// `AddressPoisoning`, a grant's spender or operator (not a revoke's) `SpenderPoisoning`, both by
+/// the refusal's own rule (`refuse_poisoned`, a call at a time); the batch is refused only when
+/// it is signed (through [`Invoke::reviewed`]), so a site asking learns nothing about who the
+/// person trusts.
 pub fn verify_calls_for_card(
     network: NetworkId,
     sender: &Felt,
@@ -140,13 +140,23 @@ pub fn verify_calls_for_card(
 ) -> Vec<ReviewedCall> {
     let mut reviewed = verify_calls(network, sender, calls, context);
     for (call, reviewed) in calls.iter().zip(reviewed.iter_mut()) {
-        if is_poisoned(sender, call, context.trusted) {
-            reviewed.flags.push(RiskFlag::AddressPoisoning);
+        let one = std::slice::from_ref(call);
+        // A call names a payee or a grantee, never both, so at most one flag.
+        match refuse_poisoned(sender, one, &context.known, &[], context.trusted) {
+            Err(CallReviewError::PoisonedRecipient) => {
+                reviewed.flags.push(RiskFlag::AddressPoisoning);
+            }
+            Err(CallReviewError::PoisonedSpender) => {
+                reviewed.flags.push(RiskFlag::SpenderPoisoning);
+            }
+            _ => {}
         }
     }
     reviewed
 }
 
+/// `verifyCalls(..).flags`: every call's flags, in order, each line once (`dedupeFlags`), as the
+/// extension's card lists them.
 pub fn batch_flags(calls: &[ReviewedCall]) -> Vec<&RiskFlag> {
     dedupe(calls.iter().flat_map(|call| call.flags.iter()))
 }

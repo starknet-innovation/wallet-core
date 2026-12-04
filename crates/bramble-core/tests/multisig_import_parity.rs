@@ -46,7 +46,7 @@ const DIVERGENCES: &[(&str, &str)] = &[
     ),
     (
         "an approve to a contact's lookalike",
-        "The address this allows closely mimics an address you saved or paid but is a different \
+        "The approved address closely mimics an address you saved or paid but is a different \
          account. Re-check every character before approving.",
     ),
 ];
