@@ -233,6 +233,128 @@ fn setups_require_a_local_deployment_signer_and_rederive() {
     assert!(core.multisigs(NetworkId::Sepolia).unwrap().is_empty());
 }
 
+fn refusal(result: Result<MultisigRecord, CoreError>) -> String {
+    match result {
+        Err(CoreError::InvalidInput { reason }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// A saved setup named `name`, signed by account 0.
+fn named_setup(core: &WalletCore, name: Option<&str>) -> Result<MultisigRecord, CoreError> {
+    core.save_multisig_setup(
+        NetworkId::Sepolia,
+        name.map(Into::into),
+        ArgentMultisigConfig {
+            threshold: 1,
+            signer_public_keys: vec![key(core, 0), "0x456".into()],
+        },
+        "0x0".into(),
+        account_id(core, 0),
+    )
+}
+
+/// The extension's `wallet.renameMultisig`: only `name` moves, `None` clears it
+/// (`background-argent-multisig-rename.test.ts:16-39`, `repository-rename.test.ts:35-52`).
+#[test]
+fn renames_only_the_name_and_clears_it() {
+    let (dir, core) = wallet(PHRASE);
+    let saved = named_setup(&core, Some("Setup")).unwrap();
+    let before = stored_record(&dir);
+    let renamed = core
+        .rename_multisig(saved.id.clone(), Some("Payroll".into()))
+        .unwrap();
+    assert_eq!(renamed.name.as_deref(), Some("Payroll"));
+    let mut expected = before.clone();
+    expected["name"] = json!("Payroll");
+    assert_eq!(stored_record(&dir), expected);
+    let cleared = core.rename_multisig(saved.id, None).unwrap();
+    assert_eq!(cleared.name, None);
+    let mut expected = before;
+    expected.as_object_mut().unwrap().remove("name");
+    assert_eq!(stored_record(&dir), expected);
+}
+
+/// `isMultisigName` and the unknown id (`background-argent-multisig-rename.test.ts:41-64`,
+/// `repository-rename.test.ts:54-64`, `background-argent-multisig-inputs.test.ts:85-125`):
+/// lengths are UTF-16 units and "untrimmed" is JavaScript's `trim`. A refusal writes nothing.
+#[test]
+fn rename_refuses_bad_names_and_unknown_ids_and_writes_nothing() {
+    let (dir, core) = wallet(PHRASE);
+    let saved = named_setup(&core, Some("Setup")).unwrap();
+    let file = dir.path().join("multisigs.json");
+    let before = std::fs::read(&file).unwrap();
+    for bad in [
+        String::new(),
+        " Payroll".into(),
+        "Payroll\u{feff}".into(),
+        "\u{a0}Payroll".into(),
+        "x".repeat(49),
+        "\u{1f600}".repeat(25),
+    ] {
+        assert_eq!(
+            refusal(core.rename_multisig(saved.id.clone(), Some(bad.clone()))),
+            "invalid Argent multisig rename request",
+            "{bad:?}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before, "{bad:?}");
+    }
+    assert_eq!(
+        refusal(core.rename_multisig("SN_SEPOLIA:0x123".into(), Some("Payroll".into()))),
+        "Argent multisig not found"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    for good in ["x".repeat(48), "\u{1f600}".repeat(24), "Pay roll".into()] {
+        let renamed = core
+            .rename_multisig(saved.id.clone(), Some(good.clone()))
+            .unwrap();
+        assert_eq!(renamed.name, Some(good));
+    }
+}
+
+/// A locked wallet renames nothing (the extension's "wallet locked" and its rollback,
+/// `repository-rename.test.ts:66-75`: here the write runs under the session).
+#[test]
+fn rename_needs_an_unlocked_wallet() {
+    let (_dir, core) = wallet(PHRASE);
+    let saved = named_setup(&core, Some("Setup")).unwrap();
+    core.lock();
+    assert!(matches!(
+        core.rename_multisig(saved.id.clone(), Some("Payroll".into())),
+        Err(CoreError::Locked)
+    ));
+    core.unlock(PASSWORD.into()).unwrap();
+    let rows = core.multisigs(NetworkId::Sepolia).unwrap();
+    assert_eq!(rows[0].name.as_deref(), Some("Setup"));
+}
+
+/// A rename survives a re-add and a nameless re-save; a named re-save replaces it, as
+/// `upsertMultisig` does (`repository-rename.test.ts:77-85`, `repository-enrich.test.ts:48-59`).
+#[test]
+fn a_stored_name_survives_a_re_add_and_a_nameless_re_save() {
+    let (_dir, core) = wallet(PHRASE);
+    let saved = named_setup(&core, Some("Setup")).unwrap();
+    core.rename_multisig(saved.id.clone(), Some("Payroll".into()))
+        .unwrap();
+    let read = MultisigAuthorityRead::new(NetworkId::Sepolia, saved.address.clone()).unwrap();
+    respond(
+        &read,
+        json!(felt::canonical(&NetworkId::Sepolia.chain_id())),
+    );
+    respond(&read, json!({"block_hash":"0xabc","block_number":7}));
+    let request = read.next_request().unwrap();
+    let body = json!({"jsonrpc":"2.0","id":request.id,
+        "error":{"code":20,"message":"Contract not found"}});
+    read.accept_response(request.id, body.to_string()).unwrap();
+    assert_eq!(read.status(), Some(MultisigAuthorityStatus::Undeployed));
+    let joined = core.add_multisig(read).unwrap();
+    assert_eq!(joined.name.as_deref(), Some("Payroll"));
+    let resaved = named_setup(&core, None).unwrap();
+    assert_eq!(resaved.name.as_deref(), Some("Payroll"));
+    let replaced = named_setup(&core, Some("Ops")).unwrap();
+    assert_eq!(replaced.name.as_deref(), Some("Ops"));
+}
+
 /// Coordination sync flows (trust, checkpoints, lock and delete), split out to keep
 /// each file under the size limit; they share this module's helpers.
 #[path = "ffi_coordination_tests.rs"]

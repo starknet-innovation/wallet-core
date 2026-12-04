@@ -89,6 +89,13 @@ fn normalized_guids(
     (normalized.signer_public_keys == keys).then(|| guids.iter().map(felt::canonical).collect())
 }
 
+/// `isMultisigName` for a present name: non-empty, at most `max_name_length` UTF-16 units, and
+/// unchanged by JavaScript's `trim`. Stricter than the record check below, which allows an
+/// untrimmed name; this one guards what a rename or a setup may write.
+pub fn is_name(name: &str, max_name_length: usize) -> bool {
+    (1..=max_name_length).contains(&utf16_length(name)) && crate::js::num::js_trim(name) == name
+}
+
 /// `isArgentMultisigRecord`, for records of `class` whose name is at most `max_name_length`
 /// UTF-16 units.
 pub fn is_record(record: &Record, class: &ArgentMultisigClass, max_name_length: usize) -> bool {
