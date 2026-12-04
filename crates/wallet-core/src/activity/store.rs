@@ -6,12 +6,15 @@
 //! host only stores it, through `Storage`, under `ACTIVITY_FILE`.
 //!
 //! Rules mirror `packages/features/transactions/src/activity/activity.ts` and
-//! `tx-observation.ts` (whose policy is `observation.rs`): entries are validated on read (invalid ones are dropped), at most 200
-//! per scope (oldest dropped), de-duplicated by numeric hash, status moves forward only
-//! (`monotonicTxStatus`), and three consecutive not-found answers make a watched entry
-//! `rejected` only if the wallet saw it on chain and it is not `accepted` (`disappearedOutcome`). A file that cannot be read as version 1 is never overwritten blind: it is renamed
-//! `activity.v1.corrupt-<n>.json` (`Storage::rename`) and the store starts empty; if it cannot be
-//! renamed, every write is refused until it can. Writes are `Storage::write`, which is atomic.
+//! `tx-observation.ts` (whose policy is `observation.rs`): entries are validated on read (invalid
+//! ones are dropped), at most 200 per scope (oldest dropped), de-duplicated by numeric hash,
+//! status moves forward only (`monotonicTxStatus`), and three consecutive not-found answers make
+//! a watched entry `rejected` only if the wallet saw it on chain and it is not `accepted`
+//! (`disappearedOutcome`). An `accepted` or `preconfirmed` entry that turns `rejected` or
+//! `reverted` owes one failure notice (`owesNotice`). A file that cannot be read as version 1 is
+//! never overwritten blind: it is renamed `activity.v1.corrupt-<n>.json` (`Storage::rename`) and
+//! the store starts empty; if it cannot be renamed, every write is refused until it can. Writes
+//! are `Storage::write`, which is atomic.
 //!
 //! The log is an `ActivityLog` over the host's storage. Every operation is one read-modify-write
 //! of the file, so a wallet keeps one log per file and serialises every call on it (mobile holds
@@ -446,6 +449,14 @@ fn observe_entry(entry: &mut Entry, observation: Observation) -> Option<TxStatus
             monotonic(current, status)
         }
     };
+    // `owesNotice`: the journey moved on from an accepted or preconfirmed answer, so a later
+    // failure interrupts the person, once.
+    if entry.failure_notice.is_none()
+        && matches!(status, TxStatus::Accepted | TxStatus::Preconfirmed)
+        && matches!(next, TxStatus::Rejected | TxStatus::Reverted)
+    {
+        entry.failure_notice = Some("pending".into());
+    }
     entry.status = status_text(next).into();
     Some(next)
 }

@@ -316,6 +316,56 @@ fn an_expired_unresolved_entry_is_retired_once_and_its_notice_delivered_once() {
 }
 
 #[test]
+fn an_accepted_or_preconfirmed_entry_that_fails_owes_one_notice() {
+    let storage = Memory::default();
+    let mut log = ActivityLog::new(&storage);
+    for (hash, status) in [
+        ("0xa1", "preconfirmed"),
+        ("0xa2", "accepted"),
+        ("0xa3", "pending"),
+        ("0xa4", "accepted"),
+    ] {
+        let mut e = entry(hash, 1_000);
+        e.status = status.into();
+        e.seen_on_chain = Some(true);
+        if hash == "0xa4" {
+            e.failure_notice = Some("delivered".into());
+        }
+        log.record(e);
+    }
+    let hash = |h: &str| felt::parse(h).unwrap();
+    // Preconfirmed, then gone: seen on chain, so rejected after three misses.
+    for _ in 0..NOT_FOUND_FAILURE_THRESHOLD {
+        log.observe(SCOPE, &hash("0xa1"), Observation::NotFound);
+    }
+    assert_eq!(
+        log.observe(SCOPE, &hash("0xa2"), found(TxStatus::Reverted)),
+        Some(TxStatus::Reverted)
+    );
+    // Pending to rejected is the Send flow's own failure: no notice.
+    for _ in 0..NOT_FOUND_FAILURE_THRESHOLD {
+        log.observe(SCOPE, &hash("0xa3"), Observation::NotFound);
+    }
+    // Already noticed (retired unresolved, then reverted): not owed again.
+    log.observe(SCOPE, &hash("0xa4"), found(TxStatus::Reverted));
+
+    let rows = log.list(SCOPE);
+    let status = |h: &str| rows.iter().find(|e| e.hash == h).unwrap().status.clone();
+    assert_eq!(status("0xa1"), "rejected");
+    assert_eq!(status("0xa3"), "rejected");
+    assert_eq!(status("0xa4"), "reverted");
+
+    let mut taken: Vec<_> = log
+        .take_failure_notices(SCOPE)
+        .into_iter()
+        .map(|e| e.hash)
+        .collect();
+    taken.sort();
+    assert_eq!(taken, ["0xa1", "0xa2"]);
+    assert!(log.take_failure_notices(SCOPE).is_empty(), "delivered once");
+}
+
+#[test]
 fn notices_are_drained_at_most_five_at_a_time() {
     let storage = Memory::default();
     let mut log = ActivityLog::new(&storage);
