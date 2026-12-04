@@ -358,7 +358,8 @@ impl WalletCore {
         let record = multisig_guard::reconcile(dir, &record, &chain)?;
         match multisig_store::stored_config(&record) {
             Some(stored) if record.current_config.is_none() && matches_chain(&stored, &chain) => {
-                multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
+                // A lost compare-and-set race is fine: the extension ignores it too.
+                let _ = multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
             }
             Some(_) => {}
             None => {
