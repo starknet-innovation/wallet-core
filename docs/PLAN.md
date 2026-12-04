@@ -1248,7 +1248,11 @@ Features, smallest and least dependent first:
     Confirmation consumes the review once and claims the scope. The gate rechecks deployment,
     pool registration, recipient policy, the pool fee and shielded funds, including both debits
     when they use one token. `ProofPreparation` and `ProofJob` prove the user action and fee
-    withdrawal in one signed `CallSet`.
+    withdrawal in one signed `CallSet`. A shortfall names the short token
+    (`InsufficientFunds { token_symbol }`, the extension's "Not enough private {symbol}"); unlike
+    the extension, which compares the amount alone, it counts the relay fee too, since the relay
+    takes it from the same private balance. `Strk20SpendSession::progress` reports the
+    preparation's phases, then `RelayingPrivately` until the relay answers (#266).
 
     Both flows use the paymaster's `apply_action` route, without SNIP-9 typed data. The relay
     submits the judged pool `apply_actions` call and proof. Rust checks the proved public withdrawals
