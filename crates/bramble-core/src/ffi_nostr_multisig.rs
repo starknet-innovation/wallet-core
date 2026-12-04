@@ -312,8 +312,10 @@ impl WalletCore {
                 })
             }
         };
-        self.require_unlocked()?;
-        multisig_store::upsert_joined(self.data_dir(), record, observed)?;
+        // Under the session, as `rename_multisig`: the hold orders every write to the file.
+        self.with_session(false, |_| {
+            multisig_store::upsert_joined(self.data_dir(), record, observed)
+        })?;
         self.view_by_id(&id)
     }
 
@@ -360,7 +362,9 @@ impl WalletCore {
             name,
             network_id: network_catalog_id(network).into(),
         };
-        multisig_store::upsert_setup(self.data_dir(), record)?;
+        self.with_session(false, |_| {
+            multisig_store::upsert_setup(self.data_dir(), record)
+        })?;
         self.view_by_id(&id)
     }
 
