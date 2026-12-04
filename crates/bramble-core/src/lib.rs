@@ -117,6 +117,7 @@ pub const SEND_POLICY: starknet_wallet_core::send::plan::Policy =
         confirmation_delays_ms: &CONFIRMATION_DELAYS_MS,
         max_invoke_calls: MAX_INVOKE_CALLS,
         max_call_calldata_felts: MAX_CALL_CALLDATA_FELTS,
+        gateway_hosts: catalogs::networks::WALLET_GATEWAY_HOSTS,
     };
 
 /// Bramble's portfolio choices, for `starknet_wallet_core::portfolio`'s stores: the schema tag of

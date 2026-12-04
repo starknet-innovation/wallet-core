@@ -154,6 +154,7 @@ mod swap_parity;
 mod token_parity;
 mod transactions_block_pin;
 mod transactions_device;
+mod transactions_gateway_refusal;
 mod transactions_invoke;
 mod transactions_invoke_fee;
 mod transactions_lifecycle;

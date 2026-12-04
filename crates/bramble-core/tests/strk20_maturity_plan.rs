@@ -159,28 +159,43 @@ fn a_refused_write_restores_the_record_and_a_lost_answer_keeps_the_journal() {
     let floor = MaturityRecord::Released { accepted_block: 5 };
     let refusal =
         json!({"jsonrpc": "2.0", "error": {"code": 55, "message": "Account validation failed"}});
-    for determinate in [true, false] {
+    // HTTP 429 and the wallet gateway's coded refusal (which sent nothing) restore it too.
+    let http = |id, status: u16, url: &str| StepReply::Rpc {
+        id,
+        body: r#"{"error":"screening_pending"}"#.into(),
+        now_ms: NOW,
+        status: Some(status),
+        url: Some(url.into()),
+    };
+    for case in ["node", "lost", "429", "gateway"] {
         let (host, line) = (Host::new(), line());
         let scope = scope(&host, &line);
         store(&host).write(&scope, Some(&floor)).unwrap();
         let mut plan = reviewed(&host, &host, &line);
         let step = plan.advance(&host, StepReply::Confirm).unwrap();
         let id = to_write(&mut plan, &host, &line, step);
-        let answer = if determinate {
-            reply(id, &refusal)
-        } else {
-            StepReply::TransportFailure { id, now_ms: NOW }
+        let answer = match case {
+            "node" => reply(id, &refusal),
+            "lost" => StepReply::TransportFailure { id, now_ms: NOW },
+            "429" => http(id, 429, "https://rpc.example/key"),
+            _ => http(
+                id,
+                503,
+                "https://wallet.nodes.starknet.org/rpc/sepolia/v0_10",
+            ),
         };
-        let step = plan.advance(&host, answer).unwrap();
-        assert_eq!(
-            failure(&step).hash,
-            Some(felt::canonical(&signed_hash(&line)))
-        );
-        let after = store(&host).read(&scope).unwrap().unwrap();
-        if determinate {
-            assert_eq!(after, floor);
+        let failed = failure(&plan.advance(&host, answer).unwrap()).clone();
+        let hash = Some(felt::canonical(&signed_hash(&line)));
+        if case == "gateway" {
+            assert_eq!((failed.code, failed.hash), (Code::GatewayRefused, None));
         } else {
+            assert_eq!(failed.hash, hash, "{case}");
+        }
+        let after = store(&host).read(&scope).unwrap().unwrap();
+        if case == "lost" {
             assert!(after.names_hash(&signed_hash(&line)), "{after:?}");
+        } else {
+            assert_eq!(after, floor, "{case}");
         }
         assert!(!host.live.is_live(&scope));
     }

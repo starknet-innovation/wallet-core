@@ -78,6 +78,14 @@ impl PlanHost for TransferPlan {
         self.record_row(&core, record, None, None);
     }
 
+    /// The gateway refused the write before any node saw it: no row, as the extension keeps none.
+    /// The batch's allowance changes stay filed, as for any write that did not land.
+    fn drop_pending(&self, hash: &Felt) {
+        if let Some(core) = self.core.upgrade() {
+            with_log(&core.data_dir, |log| log.forget(&self.account_id, hash));
+        }
+    }
+
     fn wants_fee(&self, hash: &Felt) -> bool {
         self.core.upgrade().is_some_and(|core| {
             with_log(&core.data_dir, |log| log.wants_fee(&self.account_id, hash))
