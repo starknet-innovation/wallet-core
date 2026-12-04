@@ -74,6 +74,19 @@ fn balance_disclosure_is_one_time_and_limited_to_the_reviewed_tokens() {
     else {
         panic!("expected chain check");
     };
+    // The site's disclosure resolves the same context: the pool's key first.
+    let DappStrk20Step::Read {
+        step:
+            PrivacyStep::Rpc {
+                id,
+                purpose: PrivacyPurpose::PoolKey,
+                ..
+            },
+        ..
+    } = rpc(&dapp, &card, id, json!(MAINNET_CHAIN))
+    else {
+        panic!("expected the pool-key check");
+    };
     let DappStrk20Step::Read {
         step:
             PrivacyStep::Post {
@@ -82,7 +95,7 @@ fn balance_disclosure_is_one_time_and_limited_to_the_reviewed_tokens() {
                 ..
             },
         ..
-    } = rpc(&dapp, &card, id, json!(MAINNET_CHAIN))
+    } = rpc(&dapp, &card, id, json!(["0x0"]))
     else {
         panic!("expected preflight");
     };

@@ -67,6 +67,8 @@ pub enum PrivacyPurpose {
     PreflightCheck,
     IncomingState,
     PoolFee,
+    /// The pool's `get_public_key(address)`: who set up privacy for the account.
+    PoolKey,
 }
 
 /// The next thing the host must do for a read plan.
@@ -178,7 +180,8 @@ pub enum PrivacyReply {
     },
 }
 
-/// Why a read ended without a state. The UI shows each as "Unavailable" with "Try again".
+/// Why a read ended without a state. The UI shows each as "Unavailable" with "Try again",
+/// except `OtherWallet`, a final answer.
 #[uniffi::remote(Enum)]
 pub enum PrivacyFailure {
     NotConfigured,
@@ -191,6 +194,9 @@ pub enum PrivacyFailure {
     InvalidResponse,
     PoolReadFailed,
     Locked,
+    /// The pool holds another wallet's viewing key for the account: a final answer, never a
+    /// retry. The host records `PrivacyReading::OtherWallet`.
+    OtherWallet,
 }
 
 /// Refusals raised synchronously by the plan API.
@@ -241,8 +247,8 @@ pub enum PrivacyReading {
     /// No routing for this network (the extension's `network` blocker, reported as an error).
     Unconfigured,
     /// The pool holds another wallet's viewing key for the account (the extension's
-    /// `other-wallet` blocker): a final answer, no retry. The host records it when a private
-    /// action ends `Strk20ProofError::OtherWallet`.
+    /// `other-wallet` blocker): a final answer, no retry. The host records it when a read ends
+    /// `PrivacyFailure::OtherWallet`.
     OtherWallet,
     Settled {
         registration: PrivacyRegistration,

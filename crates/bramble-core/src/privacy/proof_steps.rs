@@ -191,7 +191,7 @@ pub enum Strk20ProofError {
     ShieldRecipientUnregistered,
     /// The pool holds another wallet's viewing key for the account (the extension's
     /// `other-wallet`, `PRIVACY_OTHER_WALLET_ACTION`): raised before any proof, signature or fee,
-    /// for every private action. Final; record `PrivacyReading::OtherWallet`.
+    /// for every private action. Final.
     #[error(
         "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
     )]

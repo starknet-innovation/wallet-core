@@ -356,6 +356,7 @@ impl Script {
                     id,
                     match purpose {
                         PrivacyPurpose::ChainId => json!(MAINNET_CHAIN),
+                        PrivacyPurpose::PoolKey => json!([self.own_key]),
                         PrivacyPurpose::PoolFee => json!([self.pool_fee]),
                         _ => panic!("unexpected balance RPC"),
                     },
