@@ -215,8 +215,9 @@ pub(crate) fn summarise_calls(
 
 /// `refuseOnPoisonedRecipient`: a payee, or a grant's spender or operator (not a revoke's,
 /// `spender_for_flags`, with `confirmed` its read-proved tokens), that mimics `account` or an
-/// address in `trusted`.
-pub(crate) fn refuse_poisoned(
+/// address in `trusted`. Public for a STRK20 private invoke, whose calls never pass through
+/// `Invoke::reviewed` but must take the same refusal.
+pub fn refuse_poisoned(
     account: &Felt,
     calls: &[Call],
     known: &Known,
