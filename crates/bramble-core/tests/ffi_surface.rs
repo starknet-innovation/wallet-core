@@ -424,7 +424,8 @@ fn no_export_takes_calls_to_sign() {
 /// APDU replies for the hash the core computed. `set_selected_multisig` and `selected_multisig`
 /// choose which saved multisig sites are shown, granting nothing; a presented multisig signs
 /// through the same cards, and `propose_invoke` takes an invoke card's id and an authority read
-/// (which only gates it) for a proposal that signs nothing. Widen this list deliberately.
+/// (which only gates it) for a proposal that signs nothing. `connected_sites` and `revoke_origin`
+/// list and remove grants, granting nothing. Widen this list deliberately.
 #[test]
 fn the_dapp_session_signs_only_an_approved_card() {
     // Every `dapp_*.rs` file, in name order, so a new one cannot add an export unseen.
@@ -449,7 +450,8 @@ fn the_dapp_session_signs_only_an_approved_card() {
     assert_eq!(
         names.join(" "),
         "pending_approvals deny approve_switch_chain answer_read settle_expired \
-         withdraw approve_invoke settle_invoke set_selected_multisig selected_multisig \
+         withdraw connected_sites revoke_origin approve_invoke settle_invoke \
+         set_selected_multisig selected_multisig \
          propose_invoke new request approve_connect \
          answer_sign_device sign_device_transport_failure retry_sign_device cancel_sign_device \
          approve_sign_typed_data answer_sign_read refresh_phishing_feed \

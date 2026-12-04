@@ -29,7 +29,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use wallet_core::container::SealedPayload;
-use wallet_core::dapp::grants::{with_origin_grant, OriginGrant};
+use wallet_core::dapp::grants::{with_origin_grant, without_origin_access, OriginGrant};
 use wallet_core::dapp::DappAccount;
 use wallet_core::side_file;
 
@@ -155,17 +155,22 @@ fn update(
     if next == before && !broken {
         return Ok(());
     }
+    seal(dir, session, &next)
+}
+
+/// Seals `state` as the side file.
+fn seal(dir: &Path, session: &Session, state: &MultisigDapp) -> Result<(), CoreError> {
     let document = Document {
-        grants: next
+        grants: state
             .grants
-            .into_iter()
+            .iter()
             .map(|grant| Grant {
-                multisig_ids: grant.account_ids,
-                origin: grant.origin,
+                multisig_ids: grant.account_ids.clone(),
+                origin: grant.origin.clone(),
             })
             .collect(),
         schema_version: 1,
-        selected_multisig_id: next.selected,
+        selected_multisig_id: state.selected.clone(),
     };
     let failed = || CoreError::Storage {
         reason: format!("{MULTISIG_DAPP_FILE} not written"),
@@ -203,6 +208,43 @@ pub(crate) fn forget(dir: &Path, session: &Session, multisig_id: &str) -> Result
             state.selected = None;
         }
     })
+}
+
+/// `multisigGrants.sites`: every site's multisig grant; nothing when the file cannot be used
+/// (`readEncrypted` fails closed).
+pub(crate) fn site_grants(dir: &Path, session: &Session) -> Vec<OriginGrant> {
+    load(dir, session)
+        .ok()
+        .flatten()
+        .map(|state| state.grants)
+        .unwrap_or_default()
+}
+
+/// `multisigGrants.revoke`'s next state: `origin`'s grant without `multisig_id`, or without the
+/// site, the selection kept; `None` when nothing changes. A document that does not validate
+/// grants nothing and is left as it is, since rewriting it would drop the unknown selection that
+/// keeps the vault account hidden. A file that cannot be opened is refused (`GRANTS_UNREADABLE`).
+/// Write the state with `write_revoked`, under the same session hold.
+pub(crate) fn revoked(
+    dir: &Path,
+    session: &Session,
+    origin: &str,
+    multisig_id: Option<&str>,
+) -> Result<Option<MultisigDapp>, CoreError> {
+    Ok(load(dir, session)?.and_then(|state| {
+        let grants = without_origin_access(&state.grants, origin, multisig_id)?;
+        Some(MultisigDapp { grants, ..state })
+    }))
+}
+
+/// Seals a state `revoked` returned; returns its grants.
+pub(crate) fn write_revoked(
+    dir: &Path,
+    session: &Session,
+    state: MultisigDapp,
+) -> Result<Vec<OriginGrant>, CoreError> {
+    seal(dir, session, &state)?;
+    Ok(state.grants)
 }
 
 /// A multisig presented on the active network: its record (`None` when the registry no longer
