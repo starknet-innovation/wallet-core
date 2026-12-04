@@ -456,7 +456,7 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
         assert_eq!(record()[0]["transactionHash"], "0xabc");
         assert_eq!(phase(), None);
         assert_eq!(record()[0]["writeOnceSlots"], row["claimSlots"]);
-        let to = format!(" to 0x{:0>64}", "123");
+        let to = " to 0x123";
         let summary = match kind {
             Strk20SpendKind::PrivateSend => "Send 0.000000000000000005 STRK privately".into(),
             Strk20SpendKind::Unshield => format!("Unshield 0.000000000000000005 STRK{to}"),
