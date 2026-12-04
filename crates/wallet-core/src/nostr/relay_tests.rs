@@ -55,6 +55,32 @@ fn publish_counts_duplicates_as_accepted_and_fails_when_nothing_landed() {
     );
 }
 
+// "returns after one durable relay copy and accepts idempotent duplicate acks": one relay's
+// copy of every wrap is enough, the other relay silent.
+#[test]
+fn durable_returns_after_one_relay_copy() {
+    let wraps: Vec<NostrGiftWrapDelivery> = ["aa", "bb"]
+        .iter()
+        .map(|id| NostrGiftWrapDelivery {
+            event_json: event(&id.repeat(32), RECIPIENT).to_string(),
+            recipient_public_key: RECIPIENT.into(),
+        })
+        .collect();
+    let limits = RelayLimits {
+        max_relays: 2,
+        max_sync_pages: 4,
+    };
+    let mut publish = publish_many_nostr_gift_wraps(&wraps, &urls(&DEFAULTS), limits).unwrap();
+    assert!(!publish.durable());
+    let duplicate =
+        |id: &str| json!(["OK", id.repeat(32), false, "duplicate: already saved"]).to_string();
+    publish.accept_frame(0, &duplicate("aa"));
+    assert!(!publish.durable(), "one wrap still has no copy");
+    publish.accept_frame(0, &duplicate("bb"));
+    assert!(publish.durable());
+    assert_eq!(publish.acknowledgements(), Ok(vec![1, 1]));
+}
+
 // The first OK for an event decides it; malformed and unrelated frames are ignored.
 #[test]
 fn the_first_ok_decides_and_other_frames_are_ignored() {

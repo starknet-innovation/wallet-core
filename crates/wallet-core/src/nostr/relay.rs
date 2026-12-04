@@ -241,6 +241,17 @@ impl PublishMany {
         }
     }
 
+    /// `returnWhenDurable`: every wrap has been accepted by at least one relay, so the host may
+    /// stop waiting for the rest.
+    pub fn durable(&self) -> bool {
+        let count = self.judges.first().map_or(0, |judge| judge.acks.len());
+        (0..count).all(|index| {
+            self.judges
+                .iter()
+                .any(|judge| judge.acks.get(index) == Some(&Some(true)))
+        })
+    }
+
     /// The acknowledgement count of each wrap, in delivery order, once every relay has finished,
     /// failed or timed out.
     pub fn acknowledgements(&self) -> Result<Vec<u32>, RelayError> {
