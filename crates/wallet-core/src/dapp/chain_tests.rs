@@ -1,6 +1,7 @@
 //! Ported from the extension's `tests/background/provider/add-chain-ops.test.ts`,
-//! `transactions/chain-ops-switch.test.ts` and `portfolio/background-discovery-messages.test.ts`:
-//! each gate in the extension's order, and the result shapes `results.ts` gives the page.
+//! `provider/background-switch-chain-grant.test.ts`, `provider/multisig-switch-chain.test.ts` and
+//! `portfolio/background-discovery-messages.test.ts`: each gate in the extension's order, and the
+//! result shapes `results.ts` gives the page.
 
 use super::*;
 use crate::dapp::grants::OriginGrant;
@@ -68,24 +69,28 @@ fn switch_chain_needs_an_unblocked_known_chain_and_a_connected_site() {
         active: Some(&account),
     };
     assert_eq!(
-        switch_chain(&site(false, Some(unlocked)), SEPOLIA),
-        Ok(NetworkId::Sepolia)
+        switch_chain(&site(false, Some(unlocked)), SEPOLIA, false),
+        Ok(Switch::Approve(NetworkId::Sepolia))
     );
     // Blocked first, even when connected and the chain is unknown.
     assert_eq!(
-        switch_chain(&site(true, Some(unlocked)), "0x1")
+        switch_chain(&site(true, Some(unlocked)), "0x1", false)
             .unwrap_err()
             .code,
         163
     );
     // An unknown chain is 117 before the grant is read, so an unconnected site learns it too.
     assert_eq!(
-        switch_chain(&site(false, None), "0x1").unwrap_err().code,
+        switch_chain(&site(false, None), "0x1", false)
+            .unwrap_err()
+            .code,
         117
     );
     // Locked, or not connected: "origin not connected".
     assert_eq!(
-        switch_chain(&site(false, None), SEPOLIA).unwrap_err().code,
+        switch_chain(&site(false, None), SEPOLIA, false)
+            .unwrap_err()
+            .code,
         163
     );
     let other = granted(&["SN_MAIN:0x2"]);
@@ -94,10 +99,54 @@ fn switch_chain_needs_an_unblocked_known_chain_and_a_connected_site() {
         active: Some(&account),
     };
     assert_eq!(
-        switch_chain(&site(false, Some(unconnected)), SEPOLIA)
+        switch_chain(&site(false, Some(unconnected)), SEPOLIA, false)
             .unwrap_err()
             .code,
         163
+    );
+}
+
+// "answers a switch to the network it is already on without a prompt (mc-wallet 1041)" and
+// multisig-switch-chain.test.ts's "keeps the approval on the network it is already on".
+#[test]
+fn a_switch_to_the_network_the_site_already_sees_needs_no_card() {
+    let account = account();
+    let grants = granted(&[&account.id]);
+    let connected = site(
+        false,
+        Some(Unlocked {
+            grants: &grants,
+            active: Some(&account),
+        }),
+    );
+    for chain_id in [MAINNET, "0x0534e5f4d41494e"] {
+        assert_eq!(
+            switch_chain(&connected, chain_id, false),
+            Ok(Switch::Current)
+        );
+    }
+    // A presented multisig on that network: the switch may reselect the vault account behind it.
+    assert_eq!(
+        switch_chain(&connected, MAINNET, true),
+        Ok(Switch::Approve(NetworkId::Mainnet))
+    );
+    // The active network is Mainnet but the account the site sees is not on it.
+    let sepolia = DappAccount {
+        id: "SN_SEPOLIA:0x9".into(),
+        address: "0x9".into(),
+        network_id: "SN_SEPOLIA".into(),
+    };
+    let grants = granted(&[&sepolia.id]);
+    let elsewhere = site(
+        false,
+        Some(Unlocked {
+            grants: &grants,
+            active: Some(&sepolia),
+        }),
+    );
+    assert_eq!(
+        switch_chain(&elsewhere, MAINNET, false),
+        Ok(Switch::Approve(NetworkId::Mainnet))
     );
 }
 
