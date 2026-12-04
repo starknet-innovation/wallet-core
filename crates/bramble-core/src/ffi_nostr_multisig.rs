@@ -327,16 +327,10 @@ impl WalletCore {
         salt: String,
         deployer_account_id: String,
     ) -> Result<MultisigRecord, CoreError> {
-        let name = name
-            .map(|n| contact_card::js_trim(&n).to_string())
-            .filter(|n| !n.is_empty());
-        if name
-            .as_deref()
-            .is_some_and(|n| nostr::utf16_length(n) > multisig_constants::get().limits.name_length)
-        {
-            return Err(CoreError::InvalidInput {
-                reason: "shared account name is too long".into(),
-            });
+        // `isMultisigName`, as the extension's review request (`multisig-inputs.ts:455`): an
+        // empty or untrimmed name is refused, not trimmed. The apps trim, as its form does.
+        if !name.as_deref().is_none_or(multisig_store::is_name) {
+            return Err(refused("invalid Argent multisig deployment review request"));
         }
         let prediction = argent_multisig::predict(&config, &salt)?;
         let local = self.local_public_keys(network)?;

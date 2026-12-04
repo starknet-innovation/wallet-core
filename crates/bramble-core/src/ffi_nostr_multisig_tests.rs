@@ -193,11 +193,25 @@ fn setups_require_a_local_deployment_signer_and_rederive() {
         threshold: 1,
         signer_public_keys: vec![key(&core, 0), "0x456".into()],
     };
+    // `isMultisigName`, as the extension's review request: refused, not trimmed.
+    for bad in [String::new(), " Team ".into(), "x".repeat(49)] {
+        assert_eq!(
+            refusal(core.save_multisig_setup(
+                NetworkId::Sepolia,
+                Some(bad),
+                config.clone(),
+                "0x0".into(),
+                account_id(&core, 0),
+            )),
+            "invalid Argent multisig deployment review request"
+        );
+    }
+    assert!(core.multisigs(NetworkId::Sepolia).unwrap().is_empty());
     let saved = core
         .save_multisig_setup(
             NetworkId::Sepolia,
-            Some(" Team ".into()),
-            config.clone(),
+            Some("Team".into()),
+            config,
             "0x0".into(),
             account_id(&core, 0),
         )
@@ -214,15 +228,6 @@ fn setups_require_a_local_deployment_signer_and_rederive() {
             NetworkId::Sepolia,
             None,
             outsider,
-            "0x0".into(),
-            account_id(&core, 0)
-        )
-        .is_err());
-    assert!(core
-        .save_multisig_setup(
-            NetworkId::Sepolia,
-            Some("x".repeat(49)),
-            config,
             "0x0".into(),
             account_id(&core, 0)
         )
