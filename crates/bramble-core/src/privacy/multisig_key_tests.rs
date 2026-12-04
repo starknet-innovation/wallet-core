@@ -371,3 +371,22 @@ fn a_wallet_whose_only_co_owner_is_a_ledger_account_accepts_reads_and_shares_the
         Held
     );
 }
+
+// `multisig-strk20-key-ops.ts:256-258`: no saved co-signer card, in the extension's words.
+#[test]
+fn a_key_share_with_no_saved_cosigner_is_refused_in_the_extensions_words() {
+    let pair = Pair::new();
+    let sender = &pair.wallets[0];
+    let id = &pair.record.id;
+    sender
+        .create_multisig_strk20_key(id.clone(), pair.read_for(sender))
+        .unwrap();
+    for contact in sender.contacts(NetworkId::Mainnet).unwrap() {
+        sender.remove_contact(contact.id).unwrap();
+    }
+    assert!(matches!(
+        sender.share_multisig_strk20_key(id.clone(), pair.read_for(sender), NOW),
+        Err(CoreError::InvalidInput { reason })
+            if reason == "Save a co-signer wallet card before sharing securely"
+    ));
+}

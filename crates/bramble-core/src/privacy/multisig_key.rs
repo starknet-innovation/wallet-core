@@ -83,44 +83,6 @@ pub(super) fn callset_key(
     Scope::new(record, route).usable_key(vault)
 }
 
-/// Gift wraps of `content` for the saved contacts on `network_id` who are current signers.
-pub(super) fn cosigner_wraps(
-    vault: &VaultPayload,
-    saved: &[contacts::Entry],
-    network_id: &str,
-    guids: &[String],
-    identifier: &str,
-    content: &str,
-    now: u64,
-) -> Result<Vec<String>, CoreError> {
-    let phrase = vault.phrase()?;
-    let own = nostr::public_key(phrase)?;
-    let saved: Vec<_> = saved
-        .iter()
-        .map(|entry| coordination::AddressBookEntry {
-            id: entry.id.clone(),
-            network_id: entry.network_id.clone(),
-            nostr_public_key: entry.nostr_public_key.clone(),
-            public_key_x: entry.public_key_x.clone(),
-        })
-        .collect();
-    let recipients = coordination::coordination_recipients(&saved, network_id, &own, guids);
-    if recipients.is_empty() {
-        return Err(refused(
-            "save a co-signer wallet card before sharing securely",
-        ));
-    }
-    Ok(recipients
-        .iter()
-        .filter_map(|contact| contact.nostr_public_key.as_deref())
-        .map(|recipient| {
-            wallet_core::wrap_nostr_application_data(
-                phrase, 0, 0, recipient, identifier, content, now, None,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?)
-}
-
 impl WalletCore {
     /// An offered key is committed under the generation that opened the encrypted event.
     /// False leaves the event eligible for another sync.
@@ -299,15 +261,18 @@ impl WalletCore {
                 serde_json::to_string(&package)
                     .map_err(|_| refused("multisig viewing key package is invalid"))?,
             );
-            let events = cosigner_wraps(
+            let recipients =
+                coordination::cosigner_recipients(vault, &saved, &record.network_id, &guids)?;
+            let events = coordination::cosigner_wraps(
                 vault,
-                &saved,
-                &record.network_id,
-                &guids,
+                &recipients,
                 coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
                 &content,
                 now,
-            )?;
+            )?
+            .into_iter()
+            .map(|wrap| wrap.event_json)
+            .collect();
             Ok(MultisigStrk20KeyShare { relay_urls, events })
         })
     }
