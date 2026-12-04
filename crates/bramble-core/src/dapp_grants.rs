@@ -8,7 +8,7 @@
 //! `accountCount`): each site carries the entries its screen shows (`siteEntries`), so the apps
 //! never split an id.
 
-use starknet_wallet_core::dapp::grants::{connected_sites, without_origin_access, OriginGrant};
+use starknet_wallet_core::dapp::grants::{without_origin_access, OriginGrant};
 use starknet_wallet_core::history::explorer::account_id_address;
 use starknet_wallet_core::js::num::utf16_cmp;
 
@@ -39,11 +39,9 @@ pub struct ConnectedSite {
 /// origin, vault ids first, in JavaScript string order of origin.
 fn sites(vault: &[OriginGrant], multisig: &[OriginGrant]) -> Vec<ConnectedSite> {
     let mut merged: Vec<ConnectedSite> = Vec::new();
-    let lists = [
-        (connected_sites(vault), false),
-        (connected_sites(multisig), true),
-    ];
-    for (grants, is_multisig) in lists {
+    // One sort at the end (`connected_sites` sorts each list too); stable, so ids keep their
+    // grant order within a site.
+    for (grants, is_multisig) in [(vault, false), (multisig, true)] {
         for grant in grants {
             let accounts = grant.account_ids.iter().map(|id| ConnectedAccount {
                 id: id.clone(),
@@ -111,7 +109,7 @@ impl DappSession {
             // Ceiling: a side-file write that fails after the vault commit leaves the vault half
             // revoked, as the extension's two stores do; a retry finishes it.
             let multisig = match multisig {
-                Some(revoked) => dapp_multisig::write_grants(dir, session, revoked)?,
+                Some(revoked) => dapp_multisig::write_revoked(dir, session, revoked)?,
                 None => dapp_multisig::site_grants(dir, session),
             };
             Ok(sites(&session.payload.kept.origin_grants, &multisig))

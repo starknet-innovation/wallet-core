@@ -282,6 +282,19 @@ fn a_revoked_active_account_is_no_longer_served() {
             json: format!(r#"["{second}"]"#)
         }
     );
+    // The site's last vault account, then its multisigs: the last one takes the site with it.
+    let after = revoke(&w, ALPHA, Some(&w.second));
+    assert_eq!(
+        after.iter().find(|site| site.origin == ALPHA),
+        Some(&site(ALPHA, vec![multisig(&w.one), multisig(&w.two)]))
+    );
+    revoke(&w, ALPHA, Some(&w.one));
+    let after = revoke(&w, ALPHA, Some(&w.two));
+    assert!(after.iter().all(|site| site.origin != ALPHA));
+    assert_eq!(
+        silent_accounts(&w, ALPHA),
+        DappReply::Result { json: "[]".into() }
+    );
 }
 
 // "reports wallet locked when revoking with a locked session"
