@@ -230,6 +230,10 @@ pub fn drive(plan: &PrivacyReadPlan, mut script: Script, clock: &mut dyn FnMut(u
                     PrivacyPurpose::ChainId => {
                         format!(r#"{{"jsonrpc":"2.0","id":{id},"result":"{MAINNET_CHAIN}"}}"#)
                     }
+                    // Zero clears the pool-key check; these scripts pin the service read after it.
+                    PrivacyPurpose::PoolKey => {
+                        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#)
+                    }
                     _ => script
                         .fee
                         .pop_front()

@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::catalog::TokenInfo;
 use wallet_core::privacy::config::Route;
 use wallet_core::privacy::types::{PrivacyRegistration, PrivacyState};
@@ -224,6 +225,9 @@ impl PublicRead {
             };
         }
         match (self, judge::call_felts(answer).as_deref()) {
+            (Self::Sender(_), Ok([key])) if foreign_registration(key, &sender_key) => {
+                Err(Strk20ProofError::OtherWallet.into())
+            }
             (Self::Sender(_), Ok([key])) if *key == sender_key => Ok(()),
             (Self::Sender(_), Ok([_])) => Err(Error::SenderUnregistered),
             (Self::Recipient(_), Ok([key]))
