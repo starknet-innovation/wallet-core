@@ -152,6 +152,7 @@ mod tests {
             kind: ActivityKind::Transfer,
             network: NetworkId::Sepolia,
             not_found_count: None,
+            seen_on_chain: None,
             origin: None,
             status: TxStatus::Pending,
             submitted_at: 1_752_501_900_000,
