@@ -381,18 +381,15 @@ impl WalletCore {
                 return Err(refused("STRK20 CallSet package is too large to share"));
             }
             let vault = &session.payload;
-            let recipients =
-                coordination::cosigner_recipients(vault, &saved, &record.network_id, &guids)?;
-            let events = coordination::cosigner_wraps(
+            let events = coordination::cosigner_events(
                 vault,
-                &recipients,
+                &saved,
+                &record.network_id,
+                &guids,
                 coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
                 &content,
                 now,
-            )?
-            .into_iter()
-            .map(|wrap| wrap.event_json)
-            .collect();
+            )?;
             Ok(super::multisig_key::MultisigStrk20KeyShare { relay_urls, events })
         })
     }

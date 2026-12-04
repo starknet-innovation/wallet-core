@@ -64,3 +64,23 @@ pub(crate) fn cosigner_wraps(
         })
         .collect()
 }
+
+/// The event JSON of `content`'s wraps to the co-signers `cosigner_recipients` picks, for a
+/// caller with nothing to refuse between the two (the STRK20 key and CallSet shares).
+pub(crate) fn cosigner_events(
+    vault: &VaultPayload,
+    saved: &[contacts::Entry],
+    network_id: &str,
+    guids: &[String],
+    identifier: &str,
+    content: &str,
+    now: u64,
+) -> Result<Vec<String>, CoreError> {
+    let recipients = cosigner_recipients(vault, saved, network_id, guids)?;
+    Ok(
+        cosigner_wraps(vault, &recipients, identifier, content, now)?
+            .into_iter()
+            .map(|wrap| wrap.event_json)
+            .collect(),
+    )
+}

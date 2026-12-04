@@ -261,18 +261,15 @@ impl WalletCore {
                 serde_json::to_string(&package)
                     .map_err(|_| refused("multisig viewing key package is invalid"))?,
             );
-            let recipients =
-                coordination::cosigner_recipients(vault, &saved, &record.network_id, &guids)?;
-            let events = coordination::cosigner_wraps(
+            let events = coordination::cosigner_events(
                 vault,
-                &recipients,
+                &saved,
+                &record.network_id,
+                &guids,
                 coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
                 &content,
                 now,
-            )?
-            .into_iter()
-            .map(|wrap| wrap.event_json)
-            .collect();
+            )?;
             Ok(MultisigStrk20KeyShare { relay_urls, events })
         })
     }
