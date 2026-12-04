@@ -228,7 +228,8 @@ impl DappSession {
         gated.unwrap_or_else(|_| Err(unknown()))
     }
 
-    /// `Invoke::reviewed` for the multisig: the batch reviewed again, refusing a poisoned payee.
+    /// `Invoke::reviewed` for the multisig: the batch reviewed again, refusing a poisoned payee or
+    /// spender.
     fn reviewed(&self, account: &Account, card: &InvokeCard) -> Option<Invoke> {
         let inputs = self.review_inputs_for(card.network)?;
         Invoke::reviewed(account, card.calls.clone(), &SEND_POLICY, &inputs.context()).ok()
