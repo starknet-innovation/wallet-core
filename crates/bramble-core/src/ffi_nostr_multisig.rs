@@ -11,6 +11,7 @@ use crate::contacts::{self, network_catalog_id, network_from_catalog_id, Contact
 use crate::coordination;
 use crate::multisig_rpc::{MultisigAuthorityRead, MultisigAuthorityStatus};
 use crate::multisig_store::{self, Deployment, Observed, PublicConfig, Record};
+use crate::multisig_tx_ops::{refused, NOT_FOUND};
 use crate::networks::NetworkId;
 use crate::nostr_relay;
 use crate::{felt, multisig_constants, nostr, CoreError, WalletCore};
@@ -311,8 +312,10 @@ impl WalletCore {
                 })
             }
         };
-        self.require_unlocked()?;
-        multisig_store::upsert_joined(self.data_dir(), record, observed)?;
+        // Under the session, as `rename_multisig`: the hold orders every write to the file.
+        self.with_session(false, |_| {
+            multisig_store::upsert_joined(self.data_dir(), record, observed)
+        })?;
         self.view_by_id(&id)
     }
 
@@ -326,16 +329,10 @@ impl WalletCore {
         salt: String,
         deployer_account_id: String,
     ) -> Result<MultisigRecord, CoreError> {
-        let name = name
-            .map(|n| contact_card::js_trim(&n).to_string())
-            .filter(|n| !n.is_empty());
-        if name
-            .as_deref()
-            .is_some_and(|n| nostr::utf16_length(n) > multisig_constants::get().limits.name_length)
-        {
-            return Err(CoreError::InvalidInput {
-                reason: "shared account name is too long".into(),
-            });
+        // `isMultisigName`, as the extension's review request (`multisig-inputs.ts:455`): an
+        // empty or untrimmed name is refused, not trimmed. The apps trim, as its form does.
+        if !name.as_deref().is_none_or(multisig_store::is_name) {
+            return Err(refused("invalid Argent multisig deployment review request"));
         }
         let prediction = argent_multisig::predict(&config, &salt)?;
         let local = self.local_public_keys(network)?;
@@ -365,8 +362,34 @@ impl WalletCore {
             name,
             network_id: network_catalog_id(network).into(),
         };
-        multisig_store::upsert_setup(self.data_dir(), record)?;
+        self.with_session(false, |_| {
+            multisig_store::upsert_setup(self.data_dir(), record)
+        })?;
         self.view_by_id(&id)
+    }
+
+    /// `wallet.renameMultisig`: sets or clears (`None`) the name and changes nothing else. A
+    /// name must pass `isMultisigName` (non-empty, JavaScript-trimmed, at most `name_length`
+    /// UTF-16 units); the apps trim and send `None` for an empty field, as the extension's form
+    /// does. Unlike the extension, the record need not be on an active network: the core has
+    /// none, and the id names its network.
+    pub fn rename_multisig(
+        &self,
+        multisig_id: String,
+        name: Option<String>,
+    ) -> Result<MultisigRecord, CoreError> {
+        if !name.as_deref().is_none_or(multisig_store::is_name) {
+            return Err(refused("invalid Argent multisig rename request"));
+        }
+        // Written under the session, so a lock cannot land mid-write (the extension rolls a
+        // rename back when authorization lapses during it).
+        let found = self.with_session(false, |_| {
+            multisig_store::rename(self.data_dir(), &multisig_id, name)
+        })?;
+        if !found {
+            return Err(refused(NOT_FOUND));
+        }
+        self.view_by_id(&multisig_id)
     }
 
     /// Removes a shared account, its observed authority, signing intents, checkpoint and held
