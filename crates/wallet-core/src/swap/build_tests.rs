@@ -272,9 +272,9 @@ fn a_prepared_swap_hands_the_plan_its_router_approval_and_its_asset() {
         PendingKind::Invoke {
             asset: Some(asset),
             counterparty: None,
-            allowances: vec![approval],
         }
     );
+    assert_eq!(invoke.allowance_changes(), [approval]);
 }
 
 #[test]

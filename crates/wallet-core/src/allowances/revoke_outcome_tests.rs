@@ -68,10 +68,7 @@ fn grant_then_revoke(storage: &Memory) -> (AllowanceLog<'_>, String) {
     let id = log.list().unwrap()[0].id.clone();
     let target = resolve(&id, &log.list().unwrap(), &lists.known()).unwrap();
     let invoke = build(&target, &lists.known(), &[]).unwrap();
-    let PendingKind::Invoke { allowances, .. } = invoke.pending_kind() else {
-        panic!("a revoke is a call batch");
-    };
-    record_changes(&mut log, &allowances, REVOKE_HASH, &ranking);
+    record_changes(&mut log, invoke.allowance_changes(), REVOKE_HASH, &ranking);
     (log, id)
 }
 
@@ -94,18 +91,21 @@ fn a_revoke_carries_exactly_the_zero_approve_for_its_pair() {
         PendingKind::Invoke {
             asset: None,
             counterparty: None,
-            allowances: vec![AllowanceChange {
-                kind: ChangeKind::Set,
-                input: AllowanceInput {
-                    account_id: ACCOUNT.into(),
-                    network: NetworkId::Mainnet,
-                    token: CANONICAL_TOKEN.into(),
-                    spender: LONG_SPENDER.into(),
-                    amount: U256::ZERO,
-                    lower_bound: false,
-                },
-            }],
         }
+    );
+    assert_eq!(
+        invoke.allowance_changes(),
+        [AllowanceChange {
+            kind: ChangeKind::Set,
+            input: AllowanceInput {
+                account_id: ACCOUNT.into(),
+                network: NetworkId::Mainnet,
+                token: CANONICAL_TOKEN.into(),
+                spender: LONG_SPENDER.into(),
+                amount: U256::ZERO,
+                lower_bound: false,
+            },
+        }]
     );
 }
 
