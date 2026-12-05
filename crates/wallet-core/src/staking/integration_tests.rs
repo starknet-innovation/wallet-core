@@ -1,7 +1,7 @@
 //! A staking action through the batch review and the allowance log (`assetsFor` and
 //! `recordStakingSubmission` in `staking-action.ts`): the verified pool is pinned for the review,
-//! the stake's exact-amount approval reaches the plan's pending record, and the action names its
-//! own activity row.
+//! the stake carries its exact-amount approval (`Invoke::allowance_changes`), and the action names
+//! its own activity row.
 
 use super::calls::StakingAction;
 use super::prepare::{PrepareInput, StakingPreparation};

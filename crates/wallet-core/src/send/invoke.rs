@@ -246,7 +246,7 @@ impl Invoke {
         let summary = batch_line(&summaries, MAX_SUMMARY_LENGTH, "");
         let calldata = execute_calldata(&calls);
         // What the batch grants, read with the lists the review read (`allowanceChangesFromCalls`
-        // under `allowanceOwner(account)`), so the plan's pending record carries it to the log.
+        // under `allowanceOwner(account)`), which the plan files once its write may be on chain.
         let allowances = AllowanceOwner::of(account.network, &account.address)
             .map(|owner| allowance_changes(&calls, &owner, &context.known))
             .unwrap_or_default();

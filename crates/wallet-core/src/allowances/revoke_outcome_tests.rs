@@ -51,7 +51,7 @@ fn outcomes(log: &AllowanceLog, entries: &[ActivityEntry]) -> Vec<RevokeOutcome>
 }
 
 // Grants through a submitted batch, then revokes the grant as the manager does: resolve, build,
-// and file the changes the plan's pending record carries under the revoke's hash.
+// and file the batch's changes under the revoke's hash, as `PlanHost::record_allowances` does.
 fn grant_then_revoke(storage: &Memory) -> (AllowanceLog<'_>, String) {
     let lists = Lists::standard();
     let mut log = AllowanceLog::new(storage, TEST_POLICY);

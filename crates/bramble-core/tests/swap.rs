@@ -1,8 +1,8 @@
 //! The AVNU swap through mobile's exports, end to end against canned AVNU replies and a canned
 //! node: the quote and its value check, the build against the router `SWAP_POLICY` pins for
 //! Sepolia, the plan with its review and fee, the approval filed in the allowance log once the
-//! node accepts the write, and the refusals. The mechanism is wallet-core's `swap` (its unit tests carry the
-//! extension's hostile builds, one per guard).
+//! node accepts the write, and the refusals. The mechanism is wallet-core's `swap` (its unit tests
+//! carry the extension's hostile builds, one per guard).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::send_support;

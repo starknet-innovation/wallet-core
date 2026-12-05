@@ -1205,12 +1205,13 @@ Foundations, which the features need, and Ledger, which needs only the first:
   router or pool, the token contracts, Bramble's `known_token_addresses`, and the allowance
   log). It is the only constructor (#96 removed `Invoke::new`, which under-warned), and the
   review card reads the signed batch's flags from `Plan::risk_flags()`. `reviewed` also reads
-  the batch's allowance changes (`allowanceChangesFromCalls`, with the lists the review read),
-  and the plan's pending record carries them (`PendingKind::Invoke`) with the amount and token
-  a builder named for the row (`ActivityAsset`): the extension files a batch's approvals and
-  then its row for any hash that may be on chain. The row is written before the write leaves;
-  the approvals wait until the node accepts it or its answer is lost
-  (`PlanHost::record_allowances`, never for a node's refusal), and the host files them with
+  the batch's allowance changes (`allowanceChangesFromCalls`, with the lists the review read,
+  `Invoke::allowance_changes`); the plan's pending record carries the amount and token a
+  builder named for the row (`ActivityAsset`, `PendingKind::Invoke`): the extension files a
+  batch's approvals and then its row for any hash that may be on chain. The row is written
+  before the write leaves; the approvals wait for its answer and are filed once, under the
+  signed hash, for any answer but a node's refusal (accepted, a different hash, or lost:
+  `PlanHost::record_allowances`), and the host files them with
   `allowances::calls::record_changes`; only a transfer's row has a direction. The builder names the activity row (`with_activity_summary`, clamped
   as `clampActivitySummary`; `with_dapp_origin`, "<origin> submitted N call(s)" from the
   batch's own count and `activityOrigin`), falling back to the review line; it rides on the
@@ -1334,7 +1335,8 @@ Features, smallest and least dependent first:
   fungibility again, and hands `approve(spender, 0)` to `send::invoke::Invoke::reviewed` with
   no pinned contract, as `verifyCalls([call], trusted)` (so a token known only from the read
   still warns as an unknown contract); the activity line is the review's summary, and the
-  zero approve rides the pending record to the log, which marks the grant `revoking`. `revoke_outcomes` is the background's `revokeOutcomes`
+  zero approve reaches the log once the write may be on chain (`PlanHost::record_allowances`),
+  which marks the grant `revoking`. `revoke_outcomes` is the background's `revokeOutcomes`
   over `ActivityEntry` rows (this wallet's own rows in the revoking scope and network,
   canonical hash). The extension revokes ERC-20 allowances only; operator and NFT approvals are
   refused, not revoked. `settle_revocations` now indexes readings and outcomes once. Departures:
