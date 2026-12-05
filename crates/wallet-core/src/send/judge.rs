@@ -276,6 +276,9 @@ pub fn write(answer: Option<Answer>, signed: &Felt) -> WriteAnswer {
                 None => WriteAnswer::Indeterminate,
             }
         }
+        // Only a node that answered gives a numeric code; without one the extension reads the
+        // error as transport (`isTransportRpcError`), so the write may have gone.
+        Some(Answer::Error { code: None, .. }) => WriteAnswer::Indeterminate,
         Some(Answer::Error { .. }) => WriteAnswer::NodeError,
         None => WriteAnswer::Indeterminate,
     }
