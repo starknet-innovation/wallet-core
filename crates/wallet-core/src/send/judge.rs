@@ -276,6 +276,9 @@ pub fn write(answer: Option<Answer>, signed: &Felt) -> WriteAnswer {
                 None => WriteAnswer::Indeterminate,
             }
         }
+        // Only a node that answered gives a numeric code; without one the extension reads the
+        // error as transport (`isTransportRpcError`), so the write may have gone.
+        Some(Answer::Error { code: None, .. }) => WriteAnswer::Indeterminate,
         Some(Answer::Error { .. }) => WriteAnswer::NodeError,
         None => WriteAnswer::Indeterminate,
     }
@@ -352,4 +355,34 @@ pub fn receipt_fee(answer: Option<&Answer>) -> Option<TransactionFee> {
 /// Whether a `starknet_getTransactionReceipt` reply carries a receipt.
 pub fn receipt(answer: Option<Answer>) -> bool {
     matches!(answer, Some(Answer::Result(Value::Object(_))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written(error: &str) -> WriteAnswer {
+        let body = format!(r#"{{"jsonrpc":"2.0","id":1,"error":{error}}}"#);
+        write(answer(&body, 1), &Felt::ONE)
+    }
+
+    #[test]
+    fn a_write_error_is_a_refusal_only_with_a_numeric_code() {
+        assert_eq!(
+            written(r#"{"code":55,"message":"Account validation failed"}"#),
+            WriteAnswer::NodeError
+        );
+        assert_eq!(
+            written(r#"{"message":"upstream timed out"}"#),
+            WriteAnswer::Indeterminate
+        );
+        assert_eq!(
+            written(r#"{"code":"20","message":"x"}"#),
+            WriteAnswer::Indeterminate
+        );
+        assert_eq!(
+            written(r#"{"code":null,"message":"x"}"#),
+            WriteAnswer::Indeterminate
+        );
+    }
 }
