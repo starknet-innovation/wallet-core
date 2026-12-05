@@ -35,6 +35,7 @@ mod activity_feed_parity;
 mod activity_parity;
 mod allowances;
 mod allowances_log_parity;
+mod allowances_on_accept;
 mod allowances_parity;
 mod allowances_scan_parity;
 mod auto_lock;
