@@ -5,6 +5,7 @@
 //! extension's `maturity.test.ts`, `maturity-resolution.test.ts` and `maturity-review-fixes.test.ts`.
 
 use serde_json::{json, Value};
+use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::maturity::{
     Claim, MaturityHost, MaturityRecord, MaturityScope, Route, SignedSubmission,
@@ -455,6 +456,9 @@ impl PlanHost for NoStore<'_> {
     }
     fn record_pending(&self, record: PendingRecord) {
         self.0.record_pending(record);
+    }
+    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {
+        self.0.record_allowances(hash, changes);
     }
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus> {
         self.0.observe(hash, observation)

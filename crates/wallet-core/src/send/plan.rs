@@ -41,7 +41,7 @@ pub trait PlanHost {
     fn record_pending(&self, record: PendingRecord);
     /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
     /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
-    fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
+    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]);
     /// Merges a status observation into the record for `hash`; its settled status, if recorded.
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus>;
     /// Whether the record for `hash` still wants the fee its receipt reports (`wantsFee`: this
