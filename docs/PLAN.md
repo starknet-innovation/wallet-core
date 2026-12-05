@@ -1208,8 +1208,9 @@ Foundations, which the features need, and Ledger, which needs only the first:
   the batch's allowance changes (`allowanceChangesFromCalls`, with the lists the review read),
   and the plan's pending record carries them (`PendingKind::Invoke`) with the amount and token
   a builder named for the row (`ActivityAsset`): the extension files a batch's approvals and
-  then its row for any hash that may be on chain, and the pending record is where the core
-  hands a host both, before the write leaves. The host files them with
+  then its row for any hash that may be on chain. The row is written before the write leaves;
+  the approvals wait until the node accepts it or its answer is lost
+  (`PlanHost::record_allowances`, never for a node's refusal), and the host files them with
   `allowances::calls::record_changes`; only a transfer's row has a direction. The builder names the activity row (`with_activity_summary`, clamped
   as `clampActivitySummary`; `with_dapp_origin`, "<origin> submitted N call(s)" from the
   batch's own count and `activityOrigin`), falling back to the review line; it rides on the

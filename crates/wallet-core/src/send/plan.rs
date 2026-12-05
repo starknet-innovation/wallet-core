@@ -19,6 +19,7 @@ pub use super::types::{
 use super::types::{
     RpcPurpose, SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferReview,
 };
+use crate::allowances::calls::AllowanceChange;
 use crate::kms::StarkSignature;
 use crate::{felt, Felt};
 
@@ -38,6 +39,9 @@ pub trait PlanHost {
     /// never blocks or rewrites a send. The plan never removes one: whatever the node answers, a
     /// signed write may land, so the record settles only through `observe`.
     fn record_pending(&self, record: PendingRecord);
+    /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
+    /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
+    fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     /// Merges a status observation into the record for `hash`; its settled status, if recorded.
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus>;
     /// Whether the record for `hash` still wants the fee its receipt reports (`wantsFee`: this

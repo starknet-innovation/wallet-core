@@ -1,7 +1,7 @@
 //! The AVNU swap through mobile's exports, end to end against canned AVNU replies and a canned
 //! node: the quote and its value check, the build against the router `SWAP_POLICY` pins for
-//! Sepolia, the plan with its review and fee, the approval filed in the allowance log before the
-//! row, and the refusals. The mechanism is wallet-core's `swap` (its unit tests carry the
+//! Sepolia, the plan with its review and fee, the approval filed in the allowance log once the
+//! node accepts the write, and the refusals. The mechanism is wallet-core's `swap` (its unit tests carry the
 //! extension's hostile builds, one per guard).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
@@ -220,10 +220,10 @@ fn a_swap_is_quoted_built_against_the_pinned_router_and_planned_with_its_fee() {
     assert_eq!(swap.plan(None).err(), Some(SwapError::NotFound));
 }
 
-// The approval is filed before the write leaves, and without the row: here the activity file
-// cannot be written at all. A normal run files both, the grant first.
+// The approval is filed once the node accepts the write, and without the row: here the activity
+// file cannot be written at all. A normal run files both, the row first.
 #[test]
-fn a_swaps_approval_is_filed_before_its_row_and_without_it() {
+fn a_swaps_approval_is_filed_on_acceptance_and_without_its_row() {
     for blocked in [false, true] {
         let (dir, core) = wallet();
         if blocked {
@@ -238,14 +238,22 @@ fn a_swaps_approval_is_filed_before_its_row_and_without_it() {
         );
         let step = plan.advance(StepReply::Confirm).unwrap();
         let write = run_until(&plan, &core, &mut node, step, |_, is_write| is_write);
-        let (_, _, params, is_write) = rpc_parts(&write);
+        let (id, method, params, is_write) = rpc_parts(&write);
         assert!(is_write, "{write:?}");
         let signed = felts(&params["invoke_transaction"]["calldata"]);
         let approve = (ETH, "approve", vec![ROUTER.into(), hex(SELL), "0x0".into()]);
         let swap = (ROUTER, "multi_route_swap", route(ACCOUNT_0, MIN_BUY));
         assert_eq!(signed, execute(&[approve, swap]), "the signed calldata");
+        assert!(
+            allowance_log(dir.path()).is_empty(),
+            "not before the answer"
+        );
+        let hash = plan.interrupted_failure().unwrap().hash;
+        let answer = node.reply(&method, &params, hash.as_deref());
+        let step = plan.advance(rpc_reply(id, &answer)).unwrap();
+        assert!(matches!(step, SendStep::Broadcast { .. }), "{step:?}");
         let filed = allowance_log(dir.path());
-        assert_eq!(filed.len(), 1, "filed before the write left");
+        assert_eq!(filed.len(), 1, "filed on acceptance");
         assert_eq!(
             (
                 &filed[0]["token"],

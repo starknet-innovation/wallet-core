@@ -241,8 +241,8 @@ Grep first; extend in place rather than adding a sibling.
   (`tracked.rs`). Allowance writes and the revoke are `allowances::calls` (`AllowanceOwner`,
   `record_submitted`, `record_changes`, `approved_asset_kind`, `standing_allowance_totals`) and
   `allowances::revoke` (`RevokeTarget`, `revoke_outcomes`); a submitted batch's approvals reach
-  the log only through `record_changes`, from the plan's pending record, or `record_submitted`
-  for calls no plan carried. Bramble's numbers are `ALLOWANCE_POLICY` in
+  the log only through `record_changes`, from `PlanHost::record_allowances` once the write may
+  be on chain (never for a node's refusal), or `record_submitted` for calls no plan carried. Bramble's numbers are `ALLOWANCE_POLICY` in
   `bramble-core`'s `lib.rs`.
 - Activity lives in `crates/wallet-core/src/history/` and `activity/`: the row type
   (`history::activity::ActivityEntry`, `ActivityKind`), the Starkscan lane (`starkscan.rs`), the

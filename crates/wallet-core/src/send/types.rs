@@ -460,10 +460,9 @@ pub enum PendingKind {
         /// The payee the row names, when the batch's builder named one (an NFT's recipient,
         /// `recordSubmittedActivity`'s `counterparty`).
         counterparty: Option<Felt>,
-        /// Every allowance the batch changes. The host files them under the record's hash
-        /// (`allowances::calls::record_changes`) before it writes the row, as the extension
-        /// does for any hash that may be on chain: a row that fails to write must not lose a
-        /// grant from the list a person revokes from.
+        /// Every allowance the batch changes. The host files them only once the write may be
+        /// on chain (`PlanHost::record_allowances`), never with this record: a refused write
+        /// must not leave a grant or revoke in the log that never happened.
         allowances: Vec<AllowanceChange>,
     },
     Deployment,

@@ -360,7 +360,7 @@ fn row(kind: PendingKind) -> (ActivityKind, Text, Text, Text, Text, bool) {
             Some(felt::canonical(&token_address)),
             true,
         ),
-        // Its `allowances` were filed in the allowance log before this row (`record_pending`).
+        // Its `allowances` are filed once the write may be on chain (`record_allowances`).
         PendingKind::Invoke {
             asset,
             counterparty,
