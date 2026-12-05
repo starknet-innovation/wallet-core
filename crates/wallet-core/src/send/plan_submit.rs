@@ -388,16 +388,9 @@ impl Plan {
     ) -> SendStep {
         // Once signed, the invoke may land whatever the node answers, even an error (the
         // extension, which records only after an accepted write, differs here on purpose): its
-        // record stays and every failure carries its hash. Its allowance changes follow the
-        // extension: filed for every answer but a node's refusal, once.
+        // record stays and every failure carries its hash.
         let written = judge::write(answer, &hash);
         self.record_write(host, &hash, &written);
-        let changes = self
-            .invoke()
-            .map_or(&[][..], |invoke| invoke.allowance_changes());
-        if written != WriteAnswer::NodeError && !changes.is_empty() {
-            host.record_allowances(&hash, changes);
-        }
         let code = match written {
             WriteAnswer::Accepted => {
                 self.work.invoke_accepted = true;
