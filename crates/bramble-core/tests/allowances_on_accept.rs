@@ -1,7 +1,8 @@
 //! A batch's allowance changes reach the log only once its write may be on chain, as the
 //! extension's `recordApproveAllowances` runs only for an accepted or indeterminate broadcast
 //! (`allowance-ops.ts`'s `submitRevoke`, `provider-ops.ts`'s `recordSubmitted`): the node
-//! accepted it, or its answer was lost. A node's refusal files nothing, and nothing is filed twice.
+//! accepted it (even under another hash), or its answer was lost. A node's refusal files nothing,
+//! and nothing is filed twice.
 
 use crate::plan_support;
 
@@ -111,6 +112,28 @@ fn a_lost_answer_files_its_changes_once() {
     let filed = host.filed.borrow();
     assert_eq!(filed.len(), 1);
     assert_eq!(Some(felt::canonical(&filed[0].0)), failure.hash);
+}
+
+#[test]
+fn a_reply_naming_another_hash_files_once_under_the_signed_hash() {
+    // The node accepted something, so the signed write may be on chain: its changes are filed
+    // under the hash the wallet signed, never the one the node named.
+    let host = Host::new();
+    let mut node = Node::sepolia(true);
+    let mut plan = approve_plan(&host, &mut node);
+    let (id, _) = to_invoke_write(&mut plan, &host, &mut node);
+    let signed = latest_hash(&host);
+    let other = json!({"result": {"transaction_hash": "0x123"}});
+    let SendStep::Failed { failure } = plan.advance(&host, reply(id, &other)).unwrap() else {
+        panic!("expected a failure");
+    };
+    assert_eq!(failure.code, Code::HashMismatch);
+    let filed = host.filed.borrow();
+    let [(filed_hash, changes)] = &filed[..] else {
+        panic!("filed {} times", filed.len());
+    };
+    assert_eq!(felt::canonical(filed_hash), signed);
+    assert_eq!(changes[..], *plan.invoke().unwrap().allowance_changes());
 }
 
 #[test]
