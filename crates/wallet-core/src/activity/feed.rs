@@ -4,6 +4,7 @@
 //! log, so under the caller's lock a merge can never overwrite a status the transactions side
 //! just observed.
 
+use super::retention;
 use super::store::{ActivityLog, Entry, SyncRecord, MAX_ENTRIES_PER_SCOPE};
 use crate::history::activity::{entry_from_json, entry_to_json, merge_activity, ActivityEntry};
 use crate::history::activity_rules::without_planted_rows;
@@ -49,7 +50,7 @@ impl ActivityLog<'_> {
     }
 
     /// `mergeActivity(local, onChain)` into the scope, then `markHistorySynced`; returns the
-    /// merged rows newest first. Rows that fail validation are dropped, never stored.
+    /// merged rows newest first, every one, though the scope keeps only its best 200. Rows that fail validation are dropped, never stored.
     pub fn merge(
         &mut self,
         account_id: &str,
@@ -63,16 +64,17 @@ impl ActivityLog<'_> {
             .map(|entries| entries.iter().filter_map(typed).collect())
             .unwrap_or_default();
         let local = without_planted_rows(local);
-        let mut merged = merge_activity(&local, on_chain);
-        merged.truncate(MAX_ENTRIES_PER_SCOPE);
-        // Oldest first on disk, as `record` appends.
-        let rows: Vec<Entry> = merged
+        let merged = merge_activity(&local, on_chain);
+        // `scopeSnapshot` then `withinScopeLimit`; the caller still gets every merged row.
+        let mut rows: Vec<Entry> = merged
             .iter()
             .rev()
             .filter(|entry| entry.account_id == account_id)
             .filter_map(stored)
             .collect();
+        retention::keep_best(&mut rows, MAX_ENTRIES_PER_SCOPE);
         log.scopes.insert(account_id.to_string(), rows);
+        retention::within_scope_limit(&mut log.scopes, account_id);
         mark(&mut log.sync, account_id, now_ms, false);
         self.save_log(&log);
         merged
