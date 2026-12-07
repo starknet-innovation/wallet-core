@@ -677,8 +677,19 @@ but are recorded nowhere.
   receipt, one read more than the extension's receipt-only backfill; the log never moves a
   status backwards, so the result is the same. Pinned by Bramble #1152
   (`extension-activity-backfill.jsonl`, `activity_backfill_parity.rs`).
+  *Done* (A13c, retention): `activity::retention` (`is_owed`, `keep_best`, `within_scope_limit`,
+  `MAX_ACTIVITY_SCOPES`): `record` keeps the scope's best 199 other rows and the new one,
+  `merge` stores the scope's best 200 (still returning every merged row, as the extension does),
+  and both drop whole scopes past 50. The byte budget is the core's own: a save that would
+  outgrow `MAX_FILE_BYTES`, which a load refuses and sets aside, sheds the oldest settled rows
+  first, owed ones last and never the row just recorded (`retention::fitted`), as the
+  extension's `withinByteBudget` does in its own bytes. `record` keeps a stored row whose hash
+  it already holds, the extension's `recordIfAbsent`, never `record`'s replacement (a
+  deliberate departure: the plan may record a hash twice, and replacing would reset an
+  observed status). Pinned by Bramble #1155 (`extension-activity-upkeep.jsonl`,
+  `activity_upkeep_parity.rs`, its `record` block and the `merge` cases that read no status).
   *Port* (still owed): A13b, a status batch for new outgoing legs in `ActivityBook` before the
-  merge (`withRevertedChainLegs`); A13c, `keepOrder` and the scope cap in `ActivityLog`.
+  merge (`withRevertedChainLegs`), as a two-step `PendingMerge` (decided 2026-12-07).
 
 - **A14 Removing a guardian or 2FA (accounts).**
   *Extension.* `background/accounts/account-recovery.ts` with
