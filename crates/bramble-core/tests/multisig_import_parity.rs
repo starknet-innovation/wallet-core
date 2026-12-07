@@ -23,7 +23,7 @@ use starknet_wallet_core::send::multisig_import::{
 };
 use starknet_wallet_core::send::multisig_intent::{IntentState, SigningIntent, StaleReason};
 use starknet_wallet_core::send::multisig_invoke::{MultisigCall, MultisigSignature};
-use starknet_wallet_core::send::multisig_review::{review_calls, CallReviewError};
+use starknet_wallet_core::send::multisig_review::review_calls;
 use starknet_wallet_core::{felt, Felt, NetworkId};
 
 /// Cases decided before the core's rules run: `WalletCore` refuses a locked wallet itself, and
@@ -36,20 +36,13 @@ const WALLET_LEVEL: &[(&str, &str)] = &[
     ),
 ];
 
-/// Where the core answers differently, with its answer: the extension's `divergence` lines, and
-/// "another account class", where the core's authority read refuses a class it does not know
-/// before any snapshot is compared, so the import is refused as unavailable, not stale.
-const DIVERGENCES: &[(&str, &str)] = &[
-    (
-        "another account class",
-        "Argent multisig config unavailable",
-    ),
-    (
-        "an approve to a contact's lookalike",
-        "The approved address closely mimics an address you saved or paid but is a different \
-         account. Re-check every character before approving.",
-    ),
-];
+/// Where the core answers differently, with its answer: "another account class", which both
+/// refuse before any snapshot is compared, the extension naming the pinned class and the core's
+/// authority read answering that the config is unavailable.
+const DIVERGENCES: &[(&str, &str)] = &[(
+    "another account class",
+    "Argent multisig config unavailable",
+)];
 
 /// Where the extension shows what its read threw, the core has its fixed fallback sentence
 /// (`ImportError::AuthorityUnavailable`): the host's error text never reaches it.
@@ -343,15 +336,6 @@ fn call_reviews_answer_as_the_extension_does() {
             &wallet.trusted,
             summary_length(),
         );
-        if let Some(answer) = departure(name, DIVERGENCES) {
-            assert!(
-                case["divergence"].is_string(),
-                "{name}: no longer a divergence"
-            );
-            assert_eq!(got, Err(CallReviewError::PoisonedSpender), "{name}");
-            assert_eq!(CallReviewError::PoisonedSpender.message(), answer, "{name}");
-            continue;
-        }
         let refusal = case["error"].as_str().or(case["thrown"].as_str());
         match (got, refusal) {
             (Ok(review), None) => {
