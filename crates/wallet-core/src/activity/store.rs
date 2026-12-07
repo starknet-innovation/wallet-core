@@ -7,7 +7,8 @@
 //!
 //! Rules mirror `packages/features/transactions/src/activity/activity.ts` and
 //! `tx-observation.ts` (whose policy is `observation.rs`): entries are validated on read (invalid
-//! ones are dropped), at most 200 per scope (oldest dropped), de-duplicated by numeric hash,
+//! ones are dropped), at most 200 per scope and 50 scopes (`retention.rs`: owed rows first, then the
+//! newest), de-duplicated by numeric hash,
 //! status moves forward only (`monotonicTxStatus`), and three consecutive not-found answers make
 //! a watched entry `rejected` only if the wallet saw it on chain and it is not `accepted`
 //! (`disappearedOutcome`). An `accepted` or `preconfirmed` entry that turns `rejected` or
@@ -27,6 +28,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::observation;
+use super::retention;
 use crate::felt;
 use crate::history::activity_rules::{
     is_recorded_token_address, parse_direction, relay_execution, submitted_price, transaction_fee,
@@ -42,7 +44,7 @@ pub const ACTIVITY_FILE: &str = "activity.v1.json";
 /// Where an unreadable log is set aside: this, then `<n>.json` for the first free `n` below 1000.
 pub const CORRUPT_FILE_PREFIX: &str = "activity.v1.corrupt-";
 pub(super) const MAX_ENTRIES_PER_SCOPE: usize = 200;
-const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+pub(super) const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 200;
 /// `NOT_FOUND_FAILURE_THRESHOLD` in `tx-observation.ts`.
 pub const NOT_FOUND_FAILURE_THRESHOLD: u32 = 3;
@@ -254,33 +256,48 @@ impl<'a> ActivityLog<'a> {
 
     /// Writes the whole log (`Storage::write`, atomic).
     pub(super) fn save_log(&mut self, log: &Log) -> bool {
+        self.save_keeping(log, None)
+    }
+
+    /// `save_log`, trimmed to what a load reads (`retention::within_byte_budget`), never dropping
+    /// `kept` (`(scope, hash)`). A log that still does not fit is not written.
+    pub(super) fn save_keeping(&mut self, log: &Log, kept: Option<(&str, &str)>) -> bool {
         if self.stuck {
             return false;
         }
-        let scopes = &log.scopes;
-        let file = File {
-            version: 1,
-            sync: log
-                .sync
-                .iter()
-                .filter_map(|record| serde_json::to_value(record).ok())
-                .collect(),
-            scopes: scopes
-                .iter()
-                .map(|(scope, entries)| {
-                    let values = entries
-                        .iter()
-                        .filter_map(|entry| serde_json::to_value(entry).ok())
-                        .collect();
-                    (scope.clone(), values)
-                })
-                .collect(),
-        };
-        let Ok(body) = serde_json::to_vec(&file) else {
+        let Some(body) = retention::fitted(&log.scopes, &log.sync, kept) else {
             return false;
         };
         self.storage.write(ACTIVITY_FILE, &body).is_ok()
     }
+}
+
+/// The file's bytes.
+pub(super) fn encode(
+    scopes: &BTreeMap<String, Vec<Entry>>,
+    sync: &[SyncRecord],
+) -> Option<Vec<u8>> {
+    let file = File {
+        version: 1,
+        sync: sync
+            .iter()
+            .filter_map(|record| serde_json::to_value(record).ok())
+            .collect(),
+        scopes: scopes
+            .iter()
+            .map(|(scope, entries)| {
+                let values = entries
+                    .iter()
+                    .filter_map(|entry| serde_json::to_value(entry).ok())
+                    .collect();
+                (scope.clone(), values)
+            })
+            .collect(),
+    };
+    serde_json::to_vec(&file).ok()
+}
+
+impl ActivityLog<'_> {
     /// Records a new entry (status `pending`). An entry whose hash is already recorded in the scope
     /// is kept as it is. Returns whether the file now holds the entry.
     pub fn record(&mut self, entry: Entry) -> bool {
@@ -297,10 +314,14 @@ impl<'a> ActivityLog<'a> {
         if entries.iter().any(|e| felt::parse(&e.hash) == Some(hash)) {
             return true;
         }
+        // `entriesAfterRecord`: the scope's best other rows, then this one.
+        if entries.len() >= MAX_ENTRIES_PER_SCOPE {
+            retention::keep_best(entries, MAX_ENTRIES_PER_SCOPE - 1);
+        }
+        let kept = (entry.account_id.clone(), entry.hash.clone());
         entries.push(entry);
-        let excess = entries.len().saturating_sub(MAX_ENTRIES_PER_SCOPE);
-        entries.drain(..excess);
-        self.save_log(&log)
+        retention::within_scope_limit(scopes, &kept.0);
+        self.save_keeping(&log, Some((&kept.0, &kept.1)))
     }
 
     /// Removes the scope's entries for `hash`: a write the wallet gateway refused before any node
