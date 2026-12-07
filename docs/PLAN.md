@@ -688,8 +688,14 @@ but are recorded nowhere.
   deliberate departure: the plan may record a hash twice, and replacing would reset an
   observed status). Pinned by Bramble #1155 (`extension-activity-upkeep.jsonl`,
   `activity_upkeep_parity.rs`, its `record` block and the `merge` cases that read no status).
-  *Port* (still owed): A13b, a status batch for new outgoing legs in `ActivityBook` before the
-  merge (`withRevertedChainLegs`), as a two-step `PendingMerge` (decided 2026-12-07).
+  *Done* (A13b, reverted chain legs): `ActivityBook::starkscan_apply` and `scan_apply` return a
+  `PendingMerge` (decided 2026-12-07) instead of merging: its `requests` are one
+  `starknet_getTransactionStatus` per outgoing accepted row whose hash the scope does not hold,
+  once each; `finish` stores every row of a hash its reply shows reverted as reverted, then
+  merges and marks the scope synced, and a failed, missing or foreign reply changes nothing.
+  `bramble-core` exports it as `ActivityMerge` (`requests`, `finish`). The apps now make one
+  round trip more on each history read, none when no leg is new. Replayed against the
+  fixture's `merge` block in `activity_upkeep_parity.rs`.
 
 - **A14 Removing a guardian or 2FA (accounts).**
   *Extension.* `background/accounts/account-recovery.ts` with

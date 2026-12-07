@@ -238,6 +238,8 @@ fn history_cadence_and_lane_authority() {
             1_000.0,
         )
         .expect("an answering page is authoritative");
+    assert!(view.requests().is_empty(), "an empty page reads no status");
+    let view = view.finish(&mut log, &[]);
     assert!(view.entries.is_empty() && !view.history_unavailable);
     assert!(!book.history_due(
         &mut log,

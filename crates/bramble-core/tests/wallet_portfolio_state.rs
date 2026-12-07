@@ -137,7 +137,8 @@ fn history_objects_wrap_the_cores_log_and_scan() {
     );
     let view = book
         .starkscan_apply(id.clone(), NetworkId::Mainnet, tracked(), page(""), 2_000.0)
-        .expect("an answering page is authoritative");
+        .expect("an answering page is authoritative")
+        .finish(Vec::new());
     assert!(!view.history_unavailable);
     assert!(!book.history_due(id.clone(), NetworkId::Mainnet, false, 2_000.0));
     let limited = HttpOutcome {
@@ -157,7 +158,9 @@ fn history_objects_wrap_the_cores_log_and_scan() {
     assert!(restored
         .starkscan_request(id.clone(), NetworkId::Mainnet, tracked(), true, 4_000.0)
         .is_some());
-    let rows = book.scan_apply(id.clone(), NetworkId::Mainnet, Vec::new(), 5_000.0);
+    let rows = book
+        .scan_apply(id.clone(), NetworkId::Mainnet, Vec::new(), 5_000.0)
+        .finish(Vec::new());
     assert_eq!(rows, book.cached(id.clone(), NetworkId::Mainnet));
 
     assert!(matches!(

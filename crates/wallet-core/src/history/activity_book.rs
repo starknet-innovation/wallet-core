@@ -5,7 +5,7 @@
 //! transactions this wallet submitted, reached through the caller's `ActivityLog`; the host
 //! never interprets activity. Scopes are account record ids (`activity_account_id`).
 
-use super::activity::{is_activity_entry, ActivityEntry};
+use super::activity::{is_activity_entry, ActivityEntry, TransferDirection, TxStatus};
 use super::explorer::is_account_id_for_network;
 use super::starkscan::{cooldown_ms, transfers_request, transfers_to_activity};
 use super::HistoryPolicy;
@@ -13,7 +13,10 @@ use crate::activity::ActivityLog;
 use crate::js::num::is_safe_integer;
 use crate::portfolio::model::TokenConfig;
 use crate::portfolio::wire::{HttpOutcome, HttpRequest};
-use crate::NetworkId;
+use crate::rpc::{Request, Response};
+use crate::send::judge::{self, Observation};
+use crate::send::rpc_bodies;
+use crate::{felt, Felt, NetworkId};
 
 const HISTORY_FRESH_MS: f64 = 5.0 * 60_000.0;
 const HISTORY_RETRY_MS: f64 = 60_000.0;
@@ -34,6 +37,127 @@ pub struct ActivityBook {
     policy: HistoryPolicy,
 }
 
+fn scoped(account_id: &str, network: NetworkId) -> bool {
+    is_account_id_for_network(account_id, network)
+}
+
+/// Merges `on_chain` into the scope and marks it synced; an unscoped id or a bad clock writes
+/// nothing and returns the scope as saved.
+fn merged_view(
+    log: &mut ActivityLog<'_>,
+    account_id: &str,
+    network: NetworkId,
+    on_chain: &[ActivityEntry],
+    now_ms: f64,
+) -> ActivityView {
+    let entries = match stamp(now_ms).filter(|_| scoped(account_id, network)) {
+        Some(now) => log.merge(account_id, on_chain, now),
+        None => log.scope(account_id),
+    };
+    ActivityView {
+        entries,
+        history_unavailable: false,
+    }
+}
+
+/// A history page's rows waiting on one status read per new outgoing leg
+/// (`withRevertedChainLegs`, #656). A reverted transaction still pays its fee, and that payment
+/// is a Transfer from the account, so an outgoing leg alone does not show the send succeeded:
+/// each outgoing accepted row whose hash the scope does not already hold is read once, before it
+/// is stored, and a row the read shows reverted is stored reverted. Incoming legs are never read
+/// (a reverted transaction emits no event but its sender's fee). A read that fails or does not
+/// answer leaves its rows as found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingMerge {
+    account_id: String,
+    network: NetworkId,
+    rows: Vec<ActivityEntry>,
+    reads: Vec<Felt>,
+    now_ms: f64,
+}
+
+fn outgoing_accepted(row: &ActivityEntry) -> bool {
+    row.direction == Some(TransferDirection::Out) && row.status == TxStatus::Accepted
+}
+
+impl PendingMerge {
+    fn new(
+        log: &mut ActivityLog<'_>,
+        account_id: String,
+        network: NetworkId,
+        rows: Vec<ActivityEntry>,
+        now_ms: f64,
+    ) -> Self {
+        let mut reads: Vec<Felt> = Vec::new();
+        if scoped(&account_id, network) {
+            let known: Vec<Felt> = log
+                .scope(&account_id)
+                .iter()
+                .filter_map(|e| felt::parse(&e.hash))
+                .collect();
+            for hash in rows
+                .iter()
+                .filter(|row| outgoing_accepted(row))
+                .filter_map(|row| felt::parse(&row.hash))
+            {
+                if !known.contains(&hash) && !reads.contains(&hash) {
+                    reads.push(hash);
+                }
+            }
+        }
+        Self {
+            account_id,
+            network,
+            rows,
+            reads,
+            now_ms,
+        }
+    }
+
+    /// One `starknet_getTransactionStatus` per new outgoing leg, ids from 1; empty when there is
+    /// none, and the host finishes with no replies.
+    pub fn requests(&self) -> Vec<Request> {
+        self.reads
+            .iter()
+            .zip(1u64..)
+            .map(|(hash, id)| Request::new(id, rpc_bodies::transaction_status(id, hash)))
+            .collect()
+    }
+
+    /// Merges the rows, those of a hash the replies show reverted stored reverted, and marks the
+    /// scope synced. A missing, failed or unreadable reply changes nothing.
+    pub fn finish(&self, log: &mut ActivityLog<'_>, responses: &[Response]) -> ActivityView {
+        let reverted: Vec<Felt> = responses
+            .iter()
+            .filter_map(|reply| {
+                let index = usize::try_from(reply.id).ok()?.checked_sub(1)?;
+                let hash = self.reads.get(index)?;
+                let answer = judge::answer(&reply.body, reply.id);
+                matches!(
+                    judge::status(answer),
+                    Observation::Found {
+                        status: TxStatus::Reverted,
+                        ..
+                    }
+                )
+                .then_some(*hash)
+            })
+            .collect();
+        let rows: Vec<ActivityEntry> = self
+            .rows
+            .iter()
+            .cloned()
+            .map(|mut row| {
+                if felt::parse(&row.hash).is_some_and(|hash| reverted.contains(&hash)) {
+                    row.status = TxStatus::Reverted;
+                }
+                row
+            })
+            .collect();
+        merged_view(log, &self.account_id, self.network, &rows, self.now_ms)
+    }
+}
+
 /// A whole-millisecond clock reading, as the store keeps it; `None` for anything else.
 fn stamp(now_ms: f64) -> Option<u64> {
     (is_safe_integer(now_ms) && now_ms >= 0.0).then_some(now_ms as u64)
@@ -48,28 +172,6 @@ impl ActivityBook {
         }
     }
 
-    fn scoped(account_id: &str, network: NetworkId) -> bool {
-        is_account_id_for_network(account_id, network)
-    }
-
-    fn merged_view(
-        &self,
-        log: &mut ActivityLog<'_>,
-        account_id: &str,
-        network: NetworkId,
-        on_chain: &[ActivityEntry],
-        now_ms: f64,
-    ) -> ActivityView {
-        let entries = match stamp(now_ms).filter(|_| Self::scoped(account_id, network)) {
-            Some(now) => log.merge(account_id, on_chain, now),
-            None => log.scope(account_id),
-        };
-        ActivityView {
-            entries,
-            history_unavailable: false,
-        }
-    }
-
     /// The saved feed for one scope (submitted and on-chain rows), newest first, with the last
     /// read's availability.
     pub fn cached(
@@ -78,7 +180,7 @@ impl ActivityBook {
         account_id: String,
         network: NetworkId,
     ) -> ActivityView {
-        if !Self::scoped(&account_id, network) {
+        if !scoped(&account_id, network) {
             return ActivityView {
                 entries: Vec::new(),
                 history_unavailable: false,
@@ -131,12 +233,13 @@ impl ActivityBook {
     ) -> Option<HttpRequest> {
         let tracked_here = tracked.iter().any(|t| t.network == network);
         let cooling = self.retry_at > now_ms;
-        (explorer_allowed && tracked_here && !cooling && Self::scoped(&account_id, network))
+        (explorer_allowed && tracked_here && !cooling && scoped(&account_id, network))
             .then(|| transfers_request(network, &account_id, &self.policy))
     }
 
-    /// An answering page is authoritative (merged and marked synced, even when empty). A failure
-    /// returns `None` after recording the cooldown its outcome earns; the host then runs the scan.
+    /// An answering page is authoritative: its rows wait in a `PendingMerge` for the status reads
+    /// it asks, then are merged and the scope marked synced, even when empty. A failure returns
+    /// `None` after recording the cooldown its outcome earns; the host then runs the scan.
     pub fn starkscan_apply(
         &mut self,
         log: &mut ActivityLog<'_>,
@@ -145,7 +248,7 @@ impl ActivityBook {
         tracked: Vec<TokenConfig>,
         outcome: HttpOutcome,
         now_ms: f64,
-    ) -> Option<ActivityView> {
+    ) -> Option<PendingMerge> {
         let tokens: Vec<TokenConfig> = tracked
             .into_iter()
             .filter(|t| t.network == network)
@@ -153,7 +256,7 @@ impl ActivityBook {
         match transfers_to_activity(&outcome, &account_id, network, &tokens, &self.policy) {
             Some(rows) => {
                 self.retry_at = 0.0;
-                Some(self.merged_view(log, &account_id, network, &rows, now_ms))
+                Some(PendingMerge::new(log, account_id, network, rows, now_ms))
             }
             None => {
                 if let Some(cooldown) = cooldown_ms(&outcome, now_ms) {
@@ -164,7 +267,8 @@ impl ActivityBook {
         }
     }
 
-    /// Merges the rows of a finished RPC scan (`HistoryScan::finish`) and marks the scope synced.
+    /// The rows of a finished RPC scan (`HistoryScan::finish`), waiting in a `PendingMerge` for
+    /// the status reads it asks; finishing it merges them and marks the scope synced.
     pub fn scan_apply(
         &self,
         log: &mut ActivityLog<'_>,
@@ -172,9 +276,9 @@ impl ActivityBook {
         network: NetworkId,
         rows: Vec<ActivityEntry>,
         now_ms: f64,
-    ) -> ActivityView {
+    ) -> PendingMerge {
         let rows: Vec<ActivityEntry> = rows.into_iter().filter(is_activity_entry).collect();
-        self.merged_view(log, &account_id, network, &rows, now_ms)
+        PendingMerge::new(log, account_id, network, rows, now_ms)
     }
 
     /// No lane answered: keep the log and mark the scope unavailable (retried after 60 s).
@@ -185,7 +289,7 @@ impl ActivityBook {
         network: NetworkId,
         now_ms: f64,
     ) -> ActivityView {
-        if let Some(now) = stamp(now_ms).filter(|_| Self::scoped(&account_id, network)) {
+        if let Some(now) = stamp(now_ms).filter(|_| scoped(&account_id, network)) {
             log.mark_unavailable(&account_id, now);
         }
         ActivityView {

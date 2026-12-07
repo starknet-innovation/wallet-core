@@ -16,6 +16,7 @@ use crate::activity::with_log;
 use crate::networks::NetworkId;
 use crate::portfolio::model::TokenConfig;
 use crate::portfolio::wire::{HttpOutcome, HttpRequest};
+use crate::rpc_request::{RpcRequest, RpcResponse};
 
 /// One account's feed on one network.
 #[uniffi::remote(Record)]
@@ -86,7 +87,8 @@ impl ActivityBook {
             .starkscan_request(account_id, network, tracked, explorer_allowed, now_ms)
     }
 
-    /// An answering page is authoritative (merged and marked synced, even when empty). A failure
+    /// An answering page is authoritative: the host POSTs the merge's `requests` (none, often),
+    /// then `finish`es it, which merges and marks the scope synced, even when empty. A failure
     /// returns `None` after recording the cooldown its outcome earns; the host then runs the scan.
     pub fn starkscan_apply(
         &self,
@@ -95,25 +97,28 @@ impl ActivityBook {
         tracked: Vec<TokenConfig>,
         outcome: HttpOutcome,
         now_ms: f64,
-    ) -> Option<ActivityView> {
+    ) -> Option<Arc<ActivityMerge>> {
         with_log(&self.dir, |log| {
             self.book()
                 .starkscan_apply(log, account_id, network, tracked, outcome, now_ms)
         })
+        .map(|pending| ActivityMerge::at(self.dir.clone(), pending))
     }
 
-    /// Merges the rows of a finished RPC scan (`HistoryScan::finish`) and marks the scope synced.
+    /// The rows of a finished RPC scan (`HistoryScan::finish`), as a merge: the host POSTs its
+    /// `requests`, then `finish`es it, which merges and marks the scope synced.
     pub fn scan_apply(
         &self,
         account_id: String,
         network: NetworkId,
         rows: Vec<ActivityEntry>,
         now_ms: f64,
-    ) -> ActivityView {
-        with_log(&self.dir, |log| {
+    ) -> Arc<ActivityMerge> {
+        let pending = with_log(&self.dir, |log| {
             self.book()
                 .scan_apply(log, account_id, network, rows, now_ms)
-        })
+        });
+        ActivityMerge::at(self.dir.clone(), pending)
     }
 
     /// No lane answered: keep the log and mark the scope unavailable (retried after 60 s).
@@ -127,5 +132,36 @@ impl ActivityBook {
             self.book()
                 .mark_unavailable(log, account_id, network, now_ms)
         })
+    }
+}
+
+/// A history page's rows waiting on one status read per new outgoing leg
+/// (`wallet_core::history::activity_book::PendingMerge`, `withRevertedChainLegs`): a reverted
+/// transaction still pays its fee, a Transfer from the account, so each outgoing leg the scope
+/// does not hold yet is read once and stored reverted when the read says so. A failed or missing
+/// reply leaves its rows as found.
+#[derive(uniffi::Object)]
+pub struct ActivityMerge {
+    dir: PathBuf,
+    pending: port::PendingMerge,
+}
+
+impl ActivityMerge {
+    fn at(dir: PathBuf, pending: port::PendingMerge) -> Arc<Self> {
+        Arc::new(Self { dir, pending })
+    }
+}
+
+#[uniffi::export]
+impl ActivityMerge {
+    /// One status read per new outgoing leg; empty when there is none to read.
+    pub fn requests(&self) -> Vec<RpcRequest> {
+        self.pending.requests()
+    }
+
+    /// Merges the rows with whatever replies the host read (a failed POST is left out) and marks
+    /// the scope synced. Finishing again merges the same rows again, which changes nothing.
+    pub fn finish(&self, responses: Vec<RpcResponse>) -> ActivityView {
+        with_log(&self.dir, |log| self.pending.finish(log, &responses))
     }
 }

@@ -253,7 +253,8 @@ Grep first; extend in place rather than adding a sibling.
   Bramble's numbers are `ALLOWANCE_POLICY` in `bramble-core`'s `lib.rs`.
 - Activity lives in `crates/wallet-core/src/history/` and `activity/`: the row type
   (`history::activity::ActivityEntry`, `ActivityKind`), the Starkscan lane (`starkscan.rs`), the
-  RPC history scan (`events::HistoryScan`), the read cadence (`activity_book::ActivityBook`), row
+  RPC history scan (`events::HistoryScan`), the read cadence (`activity_book::ActivityBook`, whose
+  `PendingMerge` reads a new outgoing leg's status before a merge stores it), row
   presentation (`appearance.rs`, `classify.rs`; a row's tracked token is
   `appearance::activity_tracked_token`), the feed's filter, amount sort and stale-axis reset
   (`history::filter`) and its per-counterparty summary (`history::party`); the one log is
