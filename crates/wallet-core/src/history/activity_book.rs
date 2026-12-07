@@ -6,6 +6,7 @@
 //! never interprets activity. Scopes are account record ids (`activity_account_id`).
 
 use super::activity::{is_activity_entry, ActivityEntry, TransferDirection, TxStatus};
+use super::activity_rules::without_planted_rows;
 use super::explorer::is_account_id_for_network;
 use super::starkscan::{cooldown_ms, transfers_request, transfers_to_activity};
 use super::HistoryPolicy;
@@ -13,7 +14,7 @@ use crate::activity::ActivityLog;
 use crate::js::num::is_safe_integer;
 use crate::portfolio::model::TokenConfig;
 use crate::portfolio::wire::{HttpOutcome, HttpRequest};
-use crate::rpc::{Request, Response};
+use crate::rpc::{Request, Response, MAX_RESPONSE_BYTES};
 use crate::send::judge::{self, Observation};
 use crate::send::rpc_bodies;
 use crate::{felt, Felt, NetworkId};
@@ -90,8 +91,8 @@ impl PendingMerge {
     ) -> Self {
         let mut reads: Vec<Felt> = Vec::new();
         if scoped(&account_id, network) {
-            let known: Vec<Felt> = log
-                .scope(&account_id)
+            // As the extension does, a planted row (audit #163) never counts as known.
+            let known: Vec<Felt> = without_planted_rows(log.scope(&account_id))
                 .iter()
                 .filter_map(|e| felt::parse(&e.hash))
                 .collect();
@@ -115,12 +116,17 @@ impl PendingMerge {
     }
 
     /// One `starknet_getTransactionStatus` per new outgoing leg, ids from 1; empty when there is
-    /// none, and the host finishes with no replies.
+    /// none, and the host finishes with no replies. Each is optional: a failed POST is answered
+    /// with an empty body, never failing the batch, so the rows are stored as found (the
+    /// extension's `.catch(() => ({}))`).
     pub fn requests(&self) -> Vec<Request> {
         self.reads
             .iter()
             .zip(1u64..)
-            .map(|(hash, id)| Request::new(id, rpc_bodies::transaction_status(id, hash)))
+            .map(|(hash, id)| {
+                let body = rpc_bodies::transaction_status(id, hash);
+                Request::optional(id, body, MAX_RESPONSE_BYTES)
+            })
             .collect()
     }
 

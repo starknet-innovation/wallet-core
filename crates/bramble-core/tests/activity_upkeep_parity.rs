@@ -198,3 +198,41 @@ fn a_reply_to_another_request_reverts_nothing() {
         .iter()
         .all(|e| status_text(e.status) == "accepted"));
 }
+
+// The first merge case's outgoing leg, its hash already stored as `stored`.
+fn reads_with_stored(stored: Entry) -> Vec<starknet_wallet_core::rpc::Request> {
+    let case = lines("merge").into_iter().next().unwrap();
+    let scope = case["scope"].as_str().unwrap();
+    let storage = Memory::default();
+    let mut log = seeded(&storage, &[stored], "seed");
+    let typed_rows: Vec<_> = entries(&case["onChain"])
+        .iter()
+        .map(|e| typed(e).unwrap())
+        .collect();
+    let book = ActivityBook::new(HISTORY_POLICY);
+    book.scan_apply(&mut log, scope.into(), NetworkId::Mainnet, typed_rows, 1.0)
+        .requests()
+}
+
+#[test]
+fn a_status_read_is_optional_and_a_planted_row_is_not_known() {
+    let case = lines("merge").into_iter().next().unwrap();
+    let leg: Entry = serde_json::from_value(case["onChain"][0].clone()).unwrap();
+    assert_eq!(leg.direction.as_deref(), Some("out"));
+    // A discovered zero-amount transfer is planted (audit #163): dropped before the merge, so
+    // its hash does not spare the new leg its read.
+    let planted = Entry {
+        amount: Some("0".into()),
+        ..leg.clone()
+    };
+    let reads = reads_with_stored(planted);
+    assert_eq!(reads.len(), 1);
+    assert!(
+        reads.iter().all(|r| r.optional),
+        "a failed read never fails the batch"
+    );
+    assert!(
+        reads_with_stored(leg).is_empty(),
+        "a stored real row is known"
+    );
+}
