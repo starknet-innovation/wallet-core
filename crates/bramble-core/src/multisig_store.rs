@@ -12,7 +12,9 @@ use wallet_core::accounts::multisig_records;
 use crate::networks::NetworkId;
 use crate::{multisig_constants, public_store, CoreError};
 
-pub use wallet_core::accounts::multisig_records::{Authority, Deployment, PublicConfig, Record};
+pub use wallet_core::accounts::multisig_records::{
+    stored_config, Authority, Deployment, PublicConfig, Record,
+};
 
 /// Mobile-only chain authority for a record without `currentConfig`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +191,28 @@ pub fn upsert_setup(dir: &Path, record: Record) -> Result<Record, CoreError> {
     Ok(stored)
 }
 
+/// The extension's `updateCurrentConfig`: stores `next` as record `id`'s `currentConfig` only
+/// while its stored configuration is still `expected`. `false` on a conflict or a missing record.
+pub fn advance_config(
+    dir: &Path,
+    id: &str,
+    expected: &PublicConfig,
+    next: PublicConfig,
+) -> Result<bool, CoreError> {
+    let mut file = load(dir)?;
+    let Some(record) = file.records.iter_mut().find(|record| record.id == id) else {
+        return Ok(false);
+    };
+    if stored_config(record).as_ref() != Some(expected) {
+        return Ok(false);
+    }
+    record.current_config = Some(next);
+    // `observed` backs only a record without `currentConfig`.
+    file.observed.retain(|observed| observed.id != id);
+    store(dir, &file)?;
+    Ok(true)
+}
+
 /// Removes a record and its observed authority.
 pub fn remove(dir: &Path, id: &str) -> Result<(), CoreError> {
     let mut file = load(dir)?;
@@ -248,5 +272,33 @@ mod tests {
             threshold: 1,
         };
         assert_eq!(authority(&file, &record(Some(broken_config), None)), None);
+    }
+
+    /// `updateCurrentConfig`: a compare-and-set on the stored (else deployed) configuration.
+    #[test]
+    fn a_config_advances_only_from_the_expected_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = |threshold| {
+            let (normalized, _) =
+                crate::argent_multisig::normalize(&crate::argent_multisig::ArgentMultisigConfig {
+                    threshold,
+                    signer_public_keys: vec!["0x111".into(), "0x222".into()],
+                })
+                .unwrap();
+            PublicConfig {
+                signer_public_keys: normalized.signer_public_keys,
+                threshold,
+            }
+        };
+        let (two, one) = (config(2), config(1));
+        upsert_joined(dir.path(), record(Some(two.clone()), None), None).unwrap();
+        let id = "SN_SEPOLIA:0x123";
+        assert!(!advance_config(dir.path(), id, &one, two.clone()).unwrap());
+        assert!(!advance_config(dir.path(), "SN_SEPOLIA:0x124", &two, one.clone()).unwrap());
+        assert!(advance_config(dir.path(), id, &two, one.clone()).unwrap());
+        assert_eq!(
+            load(dir.path()).unwrap().records[0].current_config,
+            Some(one)
+        );
     }
 }

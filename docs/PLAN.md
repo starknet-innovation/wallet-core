@@ -375,7 +375,7 @@ setting itself.
 Each finding below gives the extension's behaviour (the oracle), what the core does, the port
 (where it lands, by `AGENTS.md`'s map), its evidence, and any decision owed. A1–A5 come first:
 the core either lets through what the extension refuses, or tells the person something false.
-A6–A19 are features the extension ships and the core lacks; each needs a port or a departure
+A6–A20 are features the extension ships and the core lacks; each needs a port or a departure
 written into its P-step. The decisions at the end are differences that may be right for mobile
 but are recorded nowhere.
 
@@ -517,30 +517,41 @@ but are recorded nowhere.
   *Port.* `rename_multisig(multisig_id, name: Option<String>)` over `multisig_store` with
   `isMultisigName`'s rule, and the same rule for setup.
 
-- **A8 Multisig refresh: the next configuration (P1).**
-  *Extension.* Listing (`reconciledMultisigView`, `multisig-ops.ts:274-305`) and refresh
-  (`refreshMultisig`, `:443-454`) run `reconcileArgentCurrentConfig`
-  (`multisig-config-reconcile.ts:204-266`) when the stored config differs from the chain's: the
-  candidates are the record's single-call signer-change intents that are `submitted` or
-  `accepted`, carry a `broadcastTransactionHash`, and match an accepted Activity row for the
-  record's account and network; their nonces must rise strictly, and the next `currentConfig`
-  is the longest suffix whose result equals the chain's authority (`matchingCandidateSuffix`,
-  `:173-196`). Then `markChangedIntentsStale` (`:51-66`) marks open intents stale as soon as the
-  read config differs from their snapshot. `discoverArgentSigners` reads keys from
-  `SignerLinked` events, but for a record that already has a config it only reports
-  `unsupported-signers` and keeps the old config (`enrichArgentAddressOnlyWatch`, `:155-168`);
-  it adopts discovered keys only for an address-only watch or on add (`multisig-ops.ts:151`).
-  *Here.* Refresh is `add_multisig` again (`ffi_nostr_multisig.rs`), which resolves keys only
-  from the wallet and its contacts; `upsert_joined` (`multisig_store.rs:129-160`) keeps the old
-  `current_config` when a new signer is neither, as the extension's discovery would, but
-  nothing applies the reconcile, so a change this wallet's own co-signers submitted is never
-  taken up, and no `unsupported-signers` status is reported. `SignerLinked` and `unsupported-signers`
-  are "deferred" in comments only (`multisig_rpc.rs`, `accounts/multisig_read.rs`). Intents are
-  marked stale (`StaleReason::Config`) only when someone signs, submits or imports.
-  *Port.* The reconcile over stored change intents (`accounts::multisig_change` already parses
-  them and gives the next config), with the extension's Activity-row and nonce conditions; the
-  `unsupported-signers` report through a sans-IO `SignerLinked` read beside `multisig_read`;
-  and marking stale in the refresh path, so a card never offers Sign on a dead snapshot.
+- **A8 Multisig refresh: the next configuration (P1).** *Partly done: the reconcile and stale
+  marking (`WalletCore::refresh_multisig`); the `SignerLinked` read is left.*
+  *Extension.* Refresh (`refreshMultisig`, `multisig-ops.ts:405-470`) runs, in order,
+  `reconcileArgentCurrentConfig` (`multisig-config-reconcile.ts:204-264`),
+  `enrichArgentAddressOnlyWatch` (`:122-170`), `recoverStaleIntentsFor` (A20),
+  `markObservedArgentIntentOutcomes` and `markChangedIntentsStale` (`:51-66`); a read with no
+  configuration writes nothing (`:423-442`). Listing (`freshMultisigView`, `:307-323`) does the
+  same only for a record without `currentConfig` (`reconciledMultisigView`, `:274-305`); a
+  configured one is listed as stored (`:314-317`). The reconcile starts from
+  `currentConfig ?? deployment`; its candidates are the record's single-call signer-change
+  intents that are `submitted` or `accepted`, carry a `broadcastTransactionHash`, and match an
+  accepted Activity row for the record's account and network (`:211-243`); sorted by nonce,
+  two sharing one change nothing (`:244-251`); the next configuration is the *shortest* suffix,
+  the newest change first, whose result equals the chain's authority, a suffix that no longer
+  applies being skipped (`matchingCandidateSuffix`, `:178-198`). It is stored by compare-and-set
+  (`updateCurrentConfig`, `:255`) and each applied `submitted` intent moves to `accepted`
+  (`:258-262`). `markChangedIntentsStale` marks the account's collecting or ready intents stale
+  (`config`) when the threshold or ordered GUIDs differ from the read. `discoverArgentSigners`
+  reads keys from `SignerLinked` events, but for a record that already has a config it only
+  reports `unsupported-signers` and keeps the old config (`:156-158`); it adopts discovered keys
+  only for an address-only watch or on add (`multisig-ops.ts:151`).
+  *Here.* `WalletCore::refresh_multisig` (`ffi_nostr_multisig.rs`) runs the reconcile
+  (`send::multisig_reconcile::reconcile`, wired by `multisig_guard::reconcile` over the activity
+  log and `multisig_store::advance_config`), the enrich (a matching deployment becomes
+  `currentConfig`; an address-only record resolves as `add_multisig` does), `settle`, and
+  `markChangedIntentsStale` (`stale_on_config`, `multisig_guard::mark_config_stale`); a read
+  that is not `Available` writes nothing. The apps refresh through it, no longer through
+  `add_multisig`, which keeps the extension's add. Keys still resolve only from the wallet and
+  its contacts, and no `unsupported-signers` is reported: `SignerLinked` is not read.
+  *Left.* The `SignerLinked` read (`getArgentMultisigSignerPublicKeys`,
+  `packages/features/multisig/src/chain.ts:238-353`): a pinned block, the deployment block by
+  bisection of `getClassHashAt`, `starknet_getEvents` pages of 100 (at most 256), each event
+  decoded and checked against its GUID; its linked keys feed add and an address-only refresh,
+  its non-Stark signers are listed. Owed: a Bramble generator line pinning a `getEvents` page
+  sequence and its decoded keys and unsupported signers (`getArgentMultisigSignerPublicKeys`).
 
 - **A9 Connected sites (#972/#987; P16).**
   *Extension.* Settings lists each site and the accounts it can see, and disconnects one
@@ -715,6 +726,21 @@ but are recorded nowhere.
   `register` kept apart with its 114; a `Strk20Notice` card with the extension's reasons, or a
   departure recorded in `docs/dapp-host.md`.
 
+- **A20 A refresh looks up stale signed intents (P1).**
+  *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,
+  `multisig-stale-intents.ts:158-165`): each of the account's stale intents with every signature
+  (`staleSignedIntents`, `:135-141`) has its signed hash looked up
+  (`recoverStaleArgentIntent`, `multisig-operation-recovery.ts:271`), so a version a co-signer
+  or a refusing endpoint sent anyway moves to `submitted` (journaled) and a rejected or reverted
+  one records its outcome, before anyone acts on the account.
+  *Here.* The same recovery (`send::multisig_stale::{needs_lookup, recover_stale}`,
+  `multisig_guard::apply`) runs only inside propose, sign and submit (`multisig_guard.rs`,
+  `stale_resend` and `require_chain`), over the hashes those reads look up; `refresh_multisig`
+  takes an authority read only, so a stale version sent elsewhere shows as stale until the next
+  operation on the same calls.
+  *Port.* A refresh read that also looks up `needs_lookup`'s hashes (as `MultisigStateRead`
+  does for one intent), and `apply` for each in `refresh_multisig`.
+
 ##### Decisions to record
 
 Each may be right for mobile; none is written down. Settle each in its P-step.
@@ -786,7 +812,7 @@ Bramble's choices in `bramble-core`, then a mobile PR that takes the tag.
 
 Needed now:
 
-- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename), A8 (refresh's next configuration and stale marking).* Deploy, propose (calls, nonce, transaction hash), collect
+- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename), A8 (refresh's next configuration and stale marking; the `SignerLinked` read left), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
   co-signer signatures, check the threshold, build the execute transaction, and change signers.
   It builds on `accounts::multisig*`, 2.5b's coordination and `send/sign.rs`. Its fixtures are
   G5's (Bramble #998, `extension-multisig-transactions*.json`).
