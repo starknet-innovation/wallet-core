@@ -25,6 +25,7 @@ const POLICY: Policy = Policy {
     confirmation_delays_ms: &[0],
     max_invoke_calls: 16,
     max_call_calldata_felts: 4_096,
+    gateway_hosts: &[],
 };
 
 fn felt(value: &str) -> Felt {
@@ -207,9 +208,9 @@ fn the_row_names_the_recipient_and_no_amount_or_token() {
         PendingKind::Invoke {
             asset: None,
             counterparty: Some(felt(CONTACT)),
-            allowances: Vec::new(),
         }
     );
+    assert!(invoke.allowance_changes().is_empty());
 }
 
 #[test]

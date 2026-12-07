@@ -4,6 +4,19 @@ use super::fees::FeeQuote;
 use super::judge;
 use crate::Felt;
 
+impl super::types::StepReply {
+    /// `Rpc` with no HTTP status or URL: a reply no 429 or gateway rule applies to.
+    pub fn rpc(id: u64, body: String, now_ms: u64) -> Self {
+        Self::Rpc {
+            id,
+            body,
+            now_ms,
+            status: None,
+            url: None,
+        }
+    }
+}
+
 /// Values gathered while the plan runs.
 #[derive(Default)]
 pub(crate) struct Work {

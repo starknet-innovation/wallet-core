@@ -1,7 +1,7 @@
 //! Native staking through mobile's exports, end to end against a canned Mainnet node: the
 //! directory and positions requests and judges, the pinned chain read and its rows, and each
 //! action from the ids and amount the host names to the calldata the plan signs, with a stake's
-//! STRK approval filed in the allowance log before its activity row. The mechanism is
+//! STRK approval filed in the allowance log once the node accepts it. The mechanism is
 //! wallet-core's `staking` (its unit tests carry the extension's cases); the chain here is the
 //! layout of its `test_chain`, behind the real Mainnet staking contract.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
@@ -17,7 +17,7 @@ use serde_json::json;
 use staking_support::export::*;
 
 #[test]
-fn a_stake_is_read_reviewed_and_signed_with_its_approval_filed_before_the_row() {
+fn a_stake_is_read_reviewed_and_signed_with_its_approval_filed_on_acceptance() {
     let wallet = mainnet();
     let chain = Chain::new(&wallet.address);
     // The overview: the verified pool, not yet a member.
@@ -79,27 +79,32 @@ fn a_stake_is_read_reviewed_and_signed_with_its_approval_filed_before_the_row() 
     );
     assert!(plan.risk_flags().is_empty(), "{:?}", plan.risk_flags());
 
-    // The activity file cannot be written: the approval is still filed, before the write left.
+    // The activity file cannot be written: the approval is still filed, once the node accepts.
     std::fs::create_dir(wallet.dir.path().join("activity.v1.json.tmp")).unwrap();
     let mut step = plan.advance(StepReply::Confirm).unwrap();
     let mut node = Node::new(NetworkId::Mainnet, true);
     loop {
         let (id, method, params, is_write) = rpc_parts(&step);
+        let signed = is_write.then(|| plan.interrupted_failure().unwrap().hash.unwrap());
         if is_write {
-            let filed = wallet.allowance_log();
-            assert_eq!(filed.len(), 1, "filed before the write left: {filed:?}");
-            let grant = &filed[0];
-            assert_eq!(canon(grant["spender"].as_str().unwrap()), POOL);
-            assert_eq!(canon(grant["token"].as_str().unwrap()), canon(STRK));
-            assert_eq!(grant["amount"], json!(amount.to_string()));
-            assert_eq!(grant["accountId"], json!(wallet.id));
+            assert!(wallet.allowance_log().is_empty(), "not before the answer");
             let written = felts(&params["invoke_transaction"]["calldata"]);
             assert_eq!(written, expected, "the signed calldata");
+        }
+        let answer = node.reply(&method, &params, signed.as_deref());
+        step = plan.advance(rpc_reply(id, &answer)).unwrap();
+        if is_write {
             break;
         }
-        let answer = node.reply(&method, &params, None);
-        step = plan.advance(rpc_reply(id, &answer)).unwrap();
     }
+    assert!(matches!(step, SendStep::Broadcast { .. }), "{step:?}");
+    let filed = wallet.allowance_log();
+    assert_eq!(filed.len(), 1, "filed on acceptance: {filed:?}");
+    let grant = &filed[0];
+    assert_eq!(canon(grant["spender"].as_str().unwrap()), POOL);
+    assert_eq!(canon(grant["token"].as_str().unwrap()), canon(STRK));
+    assert_eq!(grant["amount"], json!(amount.to_string()));
+    assert_eq!(grant["accountId"], json!(wallet.id));
     assert!(wallet.core.activity(wallet.id.clone()).unwrap().is_empty());
 }
 

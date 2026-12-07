@@ -110,5 +110,12 @@ pub fn judge_deployment_status(body: String, id: u64) -> DeploymentState {
     }
 }
 
+/// The extension's sentence for a `GatewayRefused` failure's `detail` (`messageFor`); `None` for
+/// any other text.
+#[uniffi::export]
+pub fn gateway_refusal_message(code: String) -> Option<String> {
+    judge::gateway_refusal_message(&code).map(Into::into)
+}
+
 #[cfg(test)]
 mod fixture_tests;

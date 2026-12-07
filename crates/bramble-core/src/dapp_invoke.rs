@@ -8,12 +8,14 @@
 //! account (a site that holds a grant elsewhere is also shown a connect card, as
 //! `promptReconnectForStaleGrant` does), an account this wallet signs with, the batch's bounds
 //! and the self-call refusal (`invoke::check`), then the unrefused review
-//! (`verify_calls_for_card`: the calls' summaries and flags). A poisoned payee or spender is
-//! flagged on the card, not refused: an instant refusal would tell the site which addresses the
-//! person has paid (Sherlock 140).
+//! (`verify_calls_for_card`: the calls' summaries and flags). A poisoned payee, or a grant's
+//! poisoned spender or operator, is flagged on the card (`address-poisoning`, each with its own
+//! sentence), not refused: an instant refusal would tell the site which addresses the person has
+//! paid (Sherlock 140).
 //!
 //! Approving a card (`approve_invoke`) re-checks the site, the lock and the account, reviews the
-//! batch again with `Invoke::reviewed` (which now refuses a poisoned payee) and hands the host the
+//! batch again with `Invoke::reviewed` (which now refuses a poisoned payee or spender) and hands
+//! the host the
 //! plan: fee review, the person's confirm, signature (a Ledger account's on its device) and
 //! submission, as every other batch runs. The page is answered by `settle_invoke` once the plan
 //! has moved on: `{ transaction_hash }` when the node accepted the invoke, USER_REFUSED_OP when the

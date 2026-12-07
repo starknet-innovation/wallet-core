@@ -41,9 +41,17 @@ A third exception: `extension-nfts.jsonl` (P17's generator) is from Bramble
 `dd85d9ae8d179fed0d47e3c8bf2df520918b5c8f` (`fixtures/g-nft`, on `feature/mobile-wallet` at
 `232e21510`), which adds `scripts/mobile-parity-nfts/` and changes no other code (two test-support
 headers gain a note); byte-identical to its copy there.
-A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) comes from Bramble commit
-`232e21510158f1c046885acbca882bfe941b00c9` (`feature/mobile-wallet`, 2026-11-27, merging #1074);
-its generator, `scripts/mobile-parity-multisig-import/`, landed with #1042 (`edc94db3c`).
+A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) and
+`extension-call-review.jsonl` come from Bramble commit `00ffc0a5ebff96538729e97f22fe8b459f88c9a5`
+(`fixtures/a4-spender-flag`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which
+adds three `flags` cases to `scripts/mobile-parity-calls/flags.ts` (an approve to a lookalike
+spender, an operator grant to a lookalike, and an approve of 0 to one, a revoke that raises
+nothing) and drops the multisig review's stale `divergence` note on "an approve to a contact's
+lookalike", whose refusal is #1038's (`c5aef7424`) spender sentence; it changes no other code.
+Against the copy before (`232e21510`, merging #1074) the import file changes on two lines: that
+case, now refused, and "another account class", whose stub refuses another class as the real read
+does (`576c53822`). The call review's first 32 `flags` lines and every other line are unchanged.
+The import generator, `scripts/mobile-parity-multisig-import/`, landed with #1042 (`edc94db3c`).
 A fifth exception: `extension-strk20-primitives.json`, `extension-strk20-shadow.json` and
 `extension-strk20-jobs.jsonl` (the STRK20 SDK port, #182) come from Bramble's
 `mobile/strk20-port-fixtures`, cut from `feature/mobile-wallet` at `7a7713f14` and merged there as
@@ -84,6 +92,14 @@ merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prep
 `prepareWith` with the production maturity runtime against a scripted node, and replaces the
 SDK's builder and prover at the seams `prepareWith` takes, so every node reply and every build and
 prove outcome is the generator's (failures as the SDK's own error text).
+
+An eighth exception: `extension-gateway-refusal.jsonl` (audit A3, the wallet gateway's coded
+refusal of a broadcast) comes from Bramble `95c62b1523ed20c665205a2f9c1b4a56144e7991`
+(`fixtures/a3-gateway-refusal`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged),
+which adds `scripts/mobile-parity-gateway-refusal.ts` and its drift test and changes no other
+code. Its 32 lines run `rpcEndpointClass`, `gatewayBroadcastRefusal`, `timedRpcFetch` and
+`withRpcWrite` (over a real starknet.js provider) against one canned answer each; every body is
+the generator's.
 
 The STRK20 relay transcript, generated routing, and wire fixture that embeds it come from Bramble companion commit
 `1019e110be21b992a5b0790fe8f335e94c3d4371`, on `feature/mobile-wallet`. The transcript records the
@@ -152,12 +168,13 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-multisig-transactions.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `6af5ce7e64ed96da66c8cfc77b264e230395846ad9f3851b1f7fd7f9afe8c8a3` |
 | `extension-multisig-transactions-refusals.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `80b278d7f23092c70ae76306b813cb5fe13cea8e79b018d7223d9fa5a7185653` |
 | `extension-multisig-transactions-signers.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `78ad15af9b68692724cdb1e84118591870f545db892eeaf40ff1e92fe2d9a5b3` |
-| `extension-multisig-import.jsonl` | `mobile-parity-multisig-import/` | `bbe09ac4d8b73d9a4af13681bb0eb92850773863897b825bb25acea330208ae5` |
-| `extension-call-review.jsonl` | `mobile-parity-calls/` | `c9e106c0c6433eccaad6b5503b1b44d80e09cfd1bcac64904ac9c01224055ce6` |
+| `extension-multisig-import.jsonl` | `mobile-parity-multisig-import/` | `6f73bbffaa301c60efe18261a4f029e059bfbbf0beea703e8528940cb07d1937` |
+| `extension-call-review.jsonl` | `mobile-parity-calls/` | `71970a5d200d514c83a3876b31f624784205ef4a5db105598c6a0999fc37a4f2` |
 | `vault-v13.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `d4f0cf2a62d209cd05286a6d81b372bdaf1d356ba273b41e3e8ed2437912977f` |
 | `vault-v13-imported.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `099ced8a46789f9d3cf7d3c679d5c5287876ccab618b7e7674c9ef65c774da97` |
 | `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `dfa7f7248b284bac56f1cafa261b7d6941d777bcbe6ea171ae26484d23c395a3` |
 | `extension-stark-name.jsonl` | `mobile-parity-stark-name.ts` | `6b12f77b5f9393c078019d671d13b4965cedcf24e0e0bc387ae29814b328ee79` |
+| `extension-gateway-refusal.jsonl` | `mobile-parity-gateway-refusal.ts` | `18361e028c476d35e57a01b9e72c52dcfcdc5ee2683aa3ff8e19387dbe765c40` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -188,10 +205,12 @@ read) with `networks.json` and
 (`vault_v13.rs`), and `extension-activity-detail.jsonl` (`activity_parity.rs`; its `receiptFee`
 block's `throughProvider` records the extension's starknet.js path, which no test reads), and
 `vault-v13-imported.json` (`vault_v13_imported.rs`), `extension-settings-parity.jsonl`
-(`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`),
+(`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`), `extension-gateway-refusal.jsonl`
+(`gateway_refusal_parity.rs`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
-summaries, the review flags, a multicall on the wire and the batches refused up front),
+summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
+front),
 `extension-allowances.jsonl` (`allowances_parity.rs`; its `log` and `recording` blocks
 `allowances_log_parity.rs`, its `scan` and `tracked` transcripts `allowances_scan_parity.rs`),
 `extension-swap.jsonl` (`swap_parity.rs`; an accepted build's `executed` reply is the extension's

@@ -22,6 +22,10 @@ pub const LEGITIMATE_ALIASES: [(&str, &[&str]); 1] = [(
     &["0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8"],
 )];
 
+/// The wallet gateway's host (`rpcEndpointClass`, `rpc-diagnostics.ts`): only a write answered
+/// from it may be the gateway's coded refusal (`judge::write_refusal`). Not in `networks.json`.
+pub const WALLET_GATEWAY_HOSTS: &[&str] = &["wallet.nodes.starknet.org"];
+
 /// An ERC-20 the wallet home queries by default.
 #[cfg(feature = "mobile")]
 #[uniffi::remote(Record)]
@@ -230,6 +234,18 @@ mod tests {
                     && t.network_id == "SN_MAIN"
                     && t.symbol == format!("{symbol}.e")));
             }
+        }
+    }
+
+    /// The gateway is each network's first bundled endpoint, so its refusals are read there.
+    #[test]
+    fn each_networks_first_endpoint_is_the_wallet_gateway() {
+        for network in [NetworkId::Mainnet, NetworkId::Sepolia] {
+            let url = &info(network).rpc_urls[0];
+            let host = starknet_wallet_core::js::url::parse_https(url)
+                .unwrap()
+                .hostname;
+            assert!(WALLET_GATEWAY_HOSTS.contains(&host.as_str()), "{url}");
         }
     }
 }

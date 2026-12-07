@@ -71,9 +71,9 @@ impl CallReviewError {
             Self::PoisonedRecipient => {
                 "The recipient closely mimics an address you saved or paid but is a different account. Re-check every character before sending."
             }
-            // `review.flag.spenderPoisoning`, verbatim.
+            // `review.flag.spenderPoisoning`, verbatim (Bramble `c5aef7424`).
             Self::PoisonedSpender => {
-                "The address this allows closely mimics an address you saved or paid but is a different account. Re-check every character before approving."
+                "The approved address closely mimics an address you saved or paid but is a different account. Re-check every character before approving."
             }
             Self::AccountSelfCall => "Dapps cannot call the wallet account contract itself",
         }
