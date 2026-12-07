@@ -26,11 +26,9 @@ pub(crate) const GET_THRESHOLD: &str =
 pub(crate) const GET_SIGNER_GUIDS: &str =
     "0x3a9ed885a5e9d921d3c00451660d2f71142bd45d166d07b1414837e911096dd";
 const PINNED_READ_ATTEMPTS: u32 = 3;
-const CONTRACT_NOT_FOUND: i64 = 20;
-const BLOCK_NOT_FOUND: i64 = 24;
 
 /// Outcome of one authority read, as the extension's `ArgentMultisigAuthorityStatus` minus
-/// `unsupported-signers`, which needs `SignerLinked` event discovery (deferred).
+/// `unsupported-signers`, which the `SignerLinked` read reports (`multisig_signers`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MultisigAuthorityStatus {
     Available,
@@ -176,20 +174,15 @@ impl MultisigAuthorityRead {
 
     fn advance(&mut self, phase: &Phase, answer: Option<Answer>) -> Phase {
         use MultisigAuthorityStatus as S;
+        let missing_block = judge::block_not_found(&answer);
+        let missing_contract = judge::contract_not_found(&answer);
         let result = match answer {
-            None | Some(Answer::Error { code: None, .. }) => {
-                return Phase::Done(S::NetworkUnavailable)
-            }
-            Some(Answer::Error {
-                code: Some(CONTRACT_NOT_FOUND),
-                ..
-            }) if !matches!(phase, Phase::ChainId | Phase::Block { .. }) => {
+            Some(Answer::Error { .. })
+                if missing_contract && !matches!(phase, Phase::ChainId | Phase::Block { .. }) =>
+            {
                 return Phase::Done(S::Undeployed)
             }
-            Some(Answer::Error {
-                code: Some(BLOCK_NOT_FOUND),
-                ..
-            }) => {
+            Some(Answer::Error { .. }) if missing_block => {
                 return match phase {
                     Phase::ClassHash { attempt, .. }
                     | Phase::Threshold { attempt, .. }
@@ -197,7 +190,7 @@ impl MultisigAuthorityRead {
                     _ => Phase::Done(S::NetworkUnavailable),
                 }
             }
-            Some(Answer::Error { .. }) => return Phase::Done(S::NetworkUnavailable),
+            None | Some(Answer::Error { .. }) => return Phase::Done(S::NetworkUnavailable),
             Some(Answer::Result(result)) => result,
         };
         match phase.clone() {

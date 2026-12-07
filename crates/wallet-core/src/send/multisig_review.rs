@@ -71,9 +71,9 @@ impl CallReviewError {
             Self::PoisonedRecipient => {
                 "The recipient closely mimics an address you saved or paid but is a different account. Re-check every character before sending."
             }
-            // `review.flag.spenderPoisoning`, verbatim.
+            // `review.flag.spenderPoisoning`, verbatim (Bramble `c5aef7424`).
             Self::PoisonedSpender => {
-                "The address this allows closely mimics an address you saved or paid but is a different account. Re-check every character before approving."
+                "The approved address closely mimics an address you saved or paid but is a different account. Re-check every character before approving."
             }
             Self::AccountSelfCall => "Dapps cannot call the wallet account contract itself",
         }
@@ -215,8 +215,9 @@ pub(crate) fn summarise_calls(
 
 /// `refuseOnPoisonedRecipient`: a payee, or a grant's spender or operator (not a revoke's,
 /// `spender_for_flags`, with `confirmed` its read-proved tokens), that mimics `account` or an
-/// address in `trusted`.
-pub(crate) fn refuse_poisoned(
+/// address in `trusted`. Public for a STRK20 private invoke, whose calls never pass through
+/// `Invoke::reviewed` but must take the same refusal.
+pub fn refuse_poisoned(
     account: &Felt,
     calls: &[Call],
     known: &Known,
@@ -246,16 +247,6 @@ pub(crate) fn refuse_poisoned(
         }
     }
     Ok(())
-}
-
-/// `addressPoisoningFlag` for one call: whether its payee mimics `account` or an address in
-/// `trusted`.
-pub fn is_poisoned(account: &Felt, call: &Call, trusted: &[Felt]) -> bool {
-    recipient_for_flags(&call.entrypoint, &call.calldata).is_some_and(|recipient| {
-        std::iter::once(account)
-            .chain(trusted)
-            .any(|address| is_lookalike_address(&recipient, address))
-    })
 }
 
 /// The batch's one line: the first summary and a count of the rest, cut to `summary_length`

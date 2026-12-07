@@ -6,8 +6,8 @@
 //! of the sell token to the router `SWAP_POLICY` pins for the account's network plus one
 //! `multi_route_swap` on it that pays this account at least the reviewed floor. The judged batch
 //! is reviewed (`Invoke::reviewed`) and runs through the plan like a transfer; its approval is
-//! filed in the allowance log before its row (`TransferPlan::record_pending`). The host never
-//! hands over a call.
+//! filed in the allowance log once its write may be on chain (`TransferPlan::record_allowances`).
+//! The host never hands over a call.
 //!
 //! One `TokenSwap` is one quote, one build and one plan, in that order, each step once: a step out
 //! of turn, or a second plan of the same preparation, is `NotFound` (the extension's one-time

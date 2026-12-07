@@ -352,6 +352,8 @@ fn a_submitted_intent_settles_through_a_refresh_by_multisig_id() {
         id,
         body: accepted.to_string(),
         now_ms: 0,
+        status: None,
+        url: None,
     };
     // The settled row reads its receipt fee once; a failed read records none and settles the same.
     let SendStep::Rpc { id, .. } = refresh.advance(reply).unwrap() else {
@@ -362,6 +364,8 @@ fn a_submitted_intent_settles_through_a_refresh_by_multisig_id() {
         id,
         body: failed.to_string(),
         now_ms: 0,
+        status: None,
+        url: None,
     };
     let step = refresh.advance(reply).unwrap();
     assert!(

@@ -199,18 +199,21 @@ fn a_rejoin_replaces_current_config_with_the_fresh_resolved_authority() {
         .iter()
         .map(|k| argent_multisig::signer_guid_hex(k).unwrap())
         .collect();
-    core.add_multisig(available_read("0x123", 2, &guids))
+    core.add_multisig(available_read("0x123", 2, &guids), None)
         .unwrap();
     // Rotation: signer 1 removed, threshold lowered. The stored authority must follow.
     let rotated = core
-        .add_multisig(available_read("0x123", 1, &guids[..1]))
+        .add_multisig(available_read("0x123", 1, &guids[..1]), None)
         .unwrap();
     assert_eq!((rotated.threshold, rotated.signer_count), (Some(1), 1));
     assert_eq!(stored_record(&dir)["currentConfig"]["threshold"], json!(1));
     // An unresolved read keeps the stored config, as the extension's addRecord does.
     let unknown = argent_multisig::signer_guid_hex("0x777").unwrap();
-    core.add_multisig(available_read("0x123", 2, &[guids[0].clone(), unknown]))
-        .unwrap();
+    core.add_multisig(
+        available_read("0x123", 2, &[guids[0].clone(), unknown]),
+        None,
+    )
+    .unwrap();
     let kept = &stored_record(&dir)["currentConfig"];
     assert_eq!(kept["threshold"], json!(1));
     assert_eq!(kept["signerPublicKeys"], json!([key(&core, 0)]));

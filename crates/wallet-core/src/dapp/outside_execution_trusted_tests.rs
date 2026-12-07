@@ -37,6 +37,30 @@ fn flags_a_transfer_to_a_lookalike_of_a_watched_shared_account_and_refuses_it_at
     expect_flagged_then_refused(SHARED_TWIN, &[felt(SHARED)]);
 }
 
+// Bramble #1038: a grant's lookalike spender or operator is flagged on the queued card with the
+// spender sentence, as a payee is with its own, then refused at approval.
+#[test]
+fn flags_a_grant_to_a_lookalike_of_a_contact_and_refuses_it_at_approval() {
+    let trusted = [felt(PAID)];
+    for grant in [
+        call(ETH, "approve", &[PAID_TWIN, "0x1", "0x0"]),
+        call(ETH, "set_approval_for_all", &[PAID_TWIN, "0x1"]),
+    ] {
+        let typed = outside(&[grant], 2);
+        let queued = review(&typed, &trusted, &[], Stage::Queue)
+            .unwrap()
+            .unwrap();
+        let poisoning: Vec<_> = queued
+            .flags
+            .iter()
+            .filter(|flag| flag.code() == "address-poisoning")
+            .map(|flag| flag.text().key)
+            .collect();
+        assert_eq!(poisoning, ["review.flag.spenderPoisoning"]);
+        assert_eq!(review(&typed, &trusted, &[], Stage::Sign), refused());
+    }
+}
+
 #[test]
 fn still_queues_a_transfer_to_the_paid_recipient_itself() {
     let typed = transfer_to(PAID);

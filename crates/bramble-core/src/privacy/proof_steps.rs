@@ -189,8 +189,17 @@ pub enum Strk20ProofError {
     ShieldSenderUnregistered,
     #[error("The recipient has not activated private balances")]
     ShieldRecipientUnregistered,
-    #[error("Private balances are registered to a different viewing key")]
-    ForeignShieldRegistration,
+    /// The pool holds another wallet's viewing key for the account (the extension's
+    /// `other-wallet`, `PRIVACY_OTHER_WALLET_ACTION`): raised before any proof, signature or fee,
+    /// for every private action. Final.
+    #[error(
+        "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
+    )]
+    OtherWallet,
+    /// The pool's key for the account, or this wallet's own, could not be read
+    /// (`PRIVACY_REGISTRATION_UNCHECKED`). Retryable; nothing was signed.
+    #[error("Couldn't check this account's privacy setup. Try again.")]
+    RegistrationUnchecked,
     #[error("The public balance cannot cover the shield and its fees")]
     InsufficientShieldBalance,
     #[error("Private balances or pool fees changed. Review the shield again.")]

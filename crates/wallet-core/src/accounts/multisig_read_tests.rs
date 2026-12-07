@@ -100,6 +100,26 @@ fn authority_reads_settle_every_status() {
         "three attempts"
     );
 
+    // `rpc-not-found.ts` reads the message too: a code-less "Block not found" re-pins, and a
+    // code-less "Contract not found" is an undeployed account.
+    let mut by_message = fresh();
+    respond(&mut by_message, json!(SEPOLIA_CHAIN));
+    for message in ["Block Not Found", "CONTRACT NOT FOUND"] {
+        respond(
+            &mut by_message,
+            json!({"block_hash":"0xabc","block_number":7}),
+        );
+        let request = by_message.next_request().unwrap();
+        let body = json!({"jsonrpc":"2.0","id":request.id,"error":{"message":message}});
+        by_message
+            .accept_response(request.id, &body.to_string())
+            .unwrap();
+    }
+    assert_eq!(
+        by_message.status(),
+        Some(MultisigAuthorityStatus::Undeployed)
+    );
+
     let mut transport = fresh();
     let request = transport.next_request().unwrap();
     transport.transport_failed(request.id);

@@ -302,6 +302,7 @@ fn status_judgement_matches_the_extension() {
             Observation::Found {
                 status,
                 finalized_on_l1,
+                seen,
                 ..
             } => {
                 assert!(report["found"].as_bool().unwrap(), "{case}");
@@ -314,6 +315,7 @@ fn status_judgement_matches_the_extension() {
                 };
                 assert_eq!(text, report["status"].as_str().unwrap(), "{case}");
                 assert_eq!(finalized_on_l1, report["finalizedOnL1"].as_bool().unwrap());
+                assert_eq!(seen, report["seen"].as_bool().unwrap(), "{case}");
             }
             Observation::NotFound => assert!(!report["found"].as_bool().unwrap(), "{case}"),
             Observation::Unknown => panic!("unreadable {case}"),

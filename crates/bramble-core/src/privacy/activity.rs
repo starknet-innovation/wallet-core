@@ -6,7 +6,6 @@
 use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::catalog::TokenInfo;
 use wallet_core::history::activity::ActivityKind;
-use wallet_core::js::felt::address_text;
 use wallet_core::send::invoke::{activity_origin, ActivityAsset, Invoke};
 use wallet_core::Felt;
 
@@ -35,8 +34,9 @@ pub(super) fn private_invoke(origin: &str, actions: usize) -> String {
     )
 }
 
-/// The pending row of a write a relay accepted: the wallet's own, its fee paid by the relay.
-/// Its text and value come from the caller.
+/// The pending row of a write a relay accepted, the wallet's own. Its text and value come from the
+/// caller. It names no `feePayer`: the extension sets one only on a sponsored shield
+/// ([`sponsored`]), never on a relayed private send, unshield or dapp invoke.
 pub(super) fn relayed(account_id: &str, network: NetworkId, hash: &str, unix_ms: u64) -> Entry {
     Entry {
         account_id: account_id.to_owned(),
@@ -47,7 +47,7 @@ pub(super) fn relayed(account_id: &str, network: NetworkId, hash: &str, unix_ms:
         summary: String::new(),
         submitted_at: unix_ms,
         origin: Some("wallet".into()),
-        fee_payer: Some("sponsor".into()),
+        fee_payer: None,
         amount: None,
         counterparty: None,
         direction: None,
@@ -56,10 +56,19 @@ pub(super) fn relayed(account_id: &str, network: NetworkId, hash: &str, unix_ms:
         fee_paid: None,
         finalized_on_l1: None,
         not_found_count: None,
+        seen_on_chain: None,
         submitted_price: None,
         token: None,
         token_address: None,
         user_fee: None,
+    }
+}
+
+/// The pending row of a sponsored shield: [`relayed`], its fee paid by the sponsor.
+pub(super) fn sponsored(account_id: &str, network: NetworkId, hash: &str, unix_ms: u64) -> Entry {
+    Entry {
+        fee_payer: Some("sponsor".into()),
+        ..relayed(account_id, network, hash, unix_ms)
     }
 }
 
@@ -76,7 +85,8 @@ pub(super) struct Row {
 
 /// The row for `operation` of `amount` (the entered text) `token` from `own` to `recipient`.
 /// A shield or unshield to someone else names them: "Unshield 5 STRK" beside a payment to a
-/// friend reads as a move between the owner's own balances (Sherlock 201).
+/// friend reads as a move between the owner's own balances (Sherlock 201). The extension spells
+/// that payee as its preparation stored it: canonical, unpadded.
 pub(super) fn row(
     operation: Operation,
     amount: &str,
@@ -88,7 +98,7 @@ pub(super) fn row(
     let value = format!("{amount} {}", token.symbol);
     let counterparty = (recipient != own).then_some(recipient);
     let payee = counterparty
-        .map(|payee| format!(" to {}", address_text(&felt::canonical(&payee))))
+        .map(|payee| format!(" to {}", felt::canonical(&payee)))
         .unwrap_or_default();
     let summary = match operation {
         Operation::PrivateSend => format!("Send {value} privately"),
@@ -138,7 +148,7 @@ mod tests {
 
     const OWN: Felt = Felt::from_hex_unchecked("0x123");
     const FRIEND: Felt = Felt::from_hex_unchecked("0xabc");
-    const FRIEND_TEXT: &str = "0x0000000000000000000000000000000000000000000000000000000000000abc";
+    const FRIEND_TEXT: &str = "0xabc";
 
     fn strk() -> TokenInfo {
         crate::networks::info(crate::NetworkId::Mainnet)
@@ -210,6 +220,85 @@ mod tests {
             private_invoke(site, 3),
             "https://app.example submitted a private transaction (3 actions)"
         );
+    }
+
+    // `extension-strk20-activity.jsonl` (Bramble #1137): the entry the extension's
+    // `recordSubmittedActivity` wrote for each operation, rebuilt the way mobile writes it. A
+    // plan-recorded row (`public-account`) takes the same `Row` through `Row::apply`, whose
+    // spelling `strk20_shield.rs` pins end to end.
+    #[test]
+    fn rows_match_the_extension_fixture() {
+        let fixture = include_str!("../../tests/fixtures/extension-strk20-activity.jsonl");
+        let mut replayed = 0;
+        for line in fixture.lines() {
+            let case: serde_json::Value = serde_json::from_str(line).expect("fixture line");
+            if case["case"] != "row" {
+                continue;
+            }
+            let (name, inputs, route) = (&case["name"], &case["inputs"], &case["route"]);
+            let kind = inputs["kind"].as_str().expect("kind");
+            if case["result"]["error"] == "strk20 privacy leak" {
+                // Mobile's spend session has only the relay route, so it cannot quote this.
+                assert!(matches!(kind, "transfer" | "withdraw"), "{name}");
+                continue;
+            }
+            if kind == "shadow-sweep" {
+                // Mobile has no shadow sweep yet; this is its text when it gets one.
+                assert_eq!(case["rows"][0]["summary"], "Sweep shadow account");
+                continue;
+            }
+            let [expected_json] = case["rows"].as_array().expect("rows").as_slice() else {
+                panic!("{name}: one row expected")
+            };
+            let expected: Entry = serde_json::from_value(expected_json.clone()).expect("entry");
+            let hash = case["result"]["transactionHash"].as_str().expect("hash");
+            let account_id = &expected.account_id;
+            let build = if route == "sponsored-relay" {
+                sponsored
+            } else {
+                relayed
+            };
+            let mut entry = build(account_id, NetworkId::Sepolia, hash, expected.submitted_at);
+            if kind == "register" {
+                entry.summary = REGISTRATION.into();
+            } else {
+                let operation = match kind {
+                    "deposit" => Operation::Shield {
+                        activates: inputs["activates"] == true,
+                    },
+                    "transfer" => Operation::PrivateSend,
+                    "withdraw" => Operation::Unshield,
+                    other => panic!("{name}: unexpected kind {other}"),
+                };
+                let parse = |value: &serde_json::Value| {
+                    felt::parse(value.as_str().expect("felt")).expect("felt")
+                };
+                let token = TokenInfo {
+                    address: inputs["token"]["address"].as_str().expect("token").into(),
+                    decimals: 18,
+                    name: String::new(),
+                    symbol: inputs["token"]["symbol"].as_str().expect("symbol").into(),
+                };
+                row(
+                    operation,
+                    inputs["amount"].as_str().expect("amount"),
+                    &token,
+                    parse(&inputs["token"]["address"]),
+                    // As mobile's shield and spend read a typed recipient.
+                    wallet_core::send::calls::validate_recipient(
+                        inputs["recipient"].as_str().expect("recipient"),
+                    )
+                    .expect("recipient"),
+                    parse(&inputs["account"]),
+                )
+                .fill(&mut entry);
+            }
+            // Compared as JSON so a fixture key `Entry` lacks fails rather than being dropped.
+            let built = serde_json::to_value(&entry).expect("row json");
+            assert_eq!(&built, expected_json, "{name}");
+            replayed += 1;
+        }
+        assert_eq!(replayed, 15);
     }
 
     #[test]
