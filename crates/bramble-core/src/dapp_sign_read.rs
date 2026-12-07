@@ -180,7 +180,13 @@ impl DappSession {
         let reply = if body.is_empty() {
             StepReply::TransportFailure { id, now_ms }
         } else {
-            StepReply::Rpc { id, body, now_ms }
+            StepReply::Rpc {
+                id,
+                body,
+                now_ms,
+                status: None,
+                url: None,
+            }
         };
         self.step_sign(approval_id, approved, *plan, reply)
     }

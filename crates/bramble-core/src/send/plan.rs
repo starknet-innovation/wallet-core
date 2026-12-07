@@ -54,6 +54,7 @@ pub(crate) const SEND_POLICY: wallet_core::send::plan::Policy = wallet_core::sen
     confirmation_delays_ms: &CONFIRMATION_DELAYS_MS,
     max_invoke_calls: crate::MAX_INVOKE_CALLS,
     max_call_calldata_felts: crate::MAX_CALL_CALLDATA_FELTS,
+    gateway_hosts: crate::catalogs::networks::WALLET_GATEWAY_HOSTS,
 };
 
 /// One plan. Dropped on any edit, lock or dismissal; a new plan means a new review.

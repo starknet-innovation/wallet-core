@@ -1162,6 +1162,9 @@ Foundations, which the features need, and Ledger, which needs only the first:
   (`packages/platform/starknet/src/rpc/rpc-submit.ts`) and its call checks
   (`packages/features/transactions/src/routing/verify*.ts`); neither has been read for this
   plan, so the step starts by reading them.
+  A broadcast error with no numeric code is `WriteAnswer::Indeterminate` (`judge::write`, #285),
+  as `isTransportRpcError` reads it in `runRpcBroadcast`: only a node that answered gives a code,
+  so the write may have gone. A multisig write reads its fee-expiry text only on a coded error.
   As built (exported with X2+X3, #106): the extension has one submission path. Its ERC-20
   send is `submitInvokeTransaction` with one call (`submitErc20Transfer`, `rpc/rpc.ts`), and
   every family is a starknet.js `Account` with `cairoVersion: "1"` (`krustyAccount`), so a batch

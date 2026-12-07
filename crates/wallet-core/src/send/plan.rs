@@ -37,8 +37,12 @@ pub trait PlanHost {
     fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal>;
     /// Persists a pending record before its signed write leaves the core. Best effort: a failure
     /// never blocks or rewrites a send. The plan never removes one: whatever the node answers, a
-    /// signed write may land, so the record settles only through `observe`.
+    /// signed write may land, so the record settles only through `observe`, unless the wallet
+    /// gateway refused the write before forwarding it (`drop_pending`).
     fn record_pending(&self, record: PendingRecord);
+    /// Removes the pending record for `hash`: the wallet gateway refused its write before any
+    /// node saw it, so it cannot land. Best effort; a host that keeps it lets it retire.
+    fn drop_pending(&self, _hash: &Felt) {}
     /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
     /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
     fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]);
@@ -294,9 +298,14 @@ impl Plan {
                     id: got,
                     body,
                     now_ms,
+                    status,
+                    url,
                 },
             ) if id == got => {
                 self.work.now_ms = now_ms;
+                if let Some(step) = self.on_refused_write(host, expect, &body, status, url) {
+                    return Ok(step);
+                }
                 Ok(self.on_reply(host, expect, judge::answer(&body, id)))
             }
             (Stage::Awaiting { id, expect }, StepReply::TransportFailure { id: got, now_ms })
@@ -360,7 +369,7 @@ impl Plan {
         })
     }
 
-    fn on_reply(
+    pub(super) fn on_reply(
         &mut self,
         host: &dyn PlanHost,
         expect: Expect,

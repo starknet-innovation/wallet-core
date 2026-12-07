@@ -68,6 +68,13 @@ impl PlanHost for TransferPlan {
         self.record_row(&core, record, None, None);
     }
 
+    /// The gateway refused the write before any node saw it: no row, as the extension keeps none.
+    fn drop_pending(&self, hash: &Felt) {
+        if let Some(core) = self.core.upgrade() {
+            with_log(&core.data_dir, |log| log.forget(&self.account_id, hash));
+        }
+    }
+
     /// The extension's `recordApproveAllowances`, for a write that may be on chain: the log is
     /// what keeps a residual grant listed and revokable.
     fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {

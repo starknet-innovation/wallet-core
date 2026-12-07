@@ -164,6 +164,11 @@ impl PlanHost for Host {
     fn record_pending(&self, record: PendingRecord) {
         self.records.borrow_mut().push(record);
     }
+    fn drop_pending(&self, hash: &Felt) {
+        self.records
+            .borrow_mut()
+            .retain(|record| record.hash != *hash);
+    }
     fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {
         self.filed.borrow_mut().push((*hash, changes.to_vec()));
     }
@@ -292,6 +297,8 @@ pub fn reply(id: u64, recorded: &Value) -> StepReply {
         id,
         body: body.to_string(),
         now_ms: NOW,
+        status: None,
+        url: None,
     }
 }
 

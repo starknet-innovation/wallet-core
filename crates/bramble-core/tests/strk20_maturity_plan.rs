@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::maturity::{
-    Claim, MaturityHost, MaturityRecord, MaturityScope, Route, SignedSubmission,
-    PRIOR_WRITE_STRANDED, PRIOR_WRITE_UNRESOLVED, SERVICE_UNAVAILABLE,
+    Claim, MaturityRecord, MaturityScope, Route, SignedSubmission, PRIOR_WRITE_STRANDED,
+    PRIOR_WRITE_UNRESOLVED, SERVICE_UNAVAILABLE,
 };
 use starknet_wallet_core::send::maturity_store::{MaturityStore, MATURITY_FILE};
 use starknet_wallet_core::send::plan::{Invoke, Kind, PendingRecord, Plan, PlanHost, SignRefusal};
@@ -24,21 +24,21 @@ use starknet_wallet_core::{felt, Felt, StarkSignature};
 use crate::plan_support::{f, Host, NOW};
 use crate::strk20_invoke_parity::{account, calls, network, of_kind, proof, reply, rpc, MATURITY};
 
-fn line() -> Value {
+pub(crate) fn line() -> Value {
     of_kind("rpc")[1].clone()
 }
 
-fn scope(host: &Host, line: &Value) -> MaturityScope {
+pub(crate) fn scope(host: &Host, line: &Value) -> MaturityScope {
     let pool = calls(line).last().unwrap().contract_address;
     MaturityScope::of(network(line), &account(host, network(line)).address, pool).unwrap()
 }
 
-fn store(host: &Host) -> MaturityStore<'_> {
+pub(crate) fn store(host: &Host) -> MaturityStore<'_> {
     MaturityStore::new(&host.storage)
 }
 
 /// The fixture's proof-bearing batch, reviewed: the plan waits at `Review`.
-fn reviewed(host: &dyn PlanHost, wallet: &Host, line: &Value) -> Plan {
+pub(crate) fn reviewed(host: &dyn PlanHost, wallet: &Host, line: &Value) -> Plan {
     let account = account(wallet, network(line));
     let calls = calls(line);
     let pool = calls.last().unwrap().contract_address;
@@ -90,7 +90,12 @@ fn method(step: &SendStep) -> String {
 }
 
 /// Answers the submit's reads from the transcript until the write is asked for; its id.
-fn to_write(plan: &mut Plan, host: &dyn PlanHost, line: &Value, mut step: SendStep) -> u64 {
+pub(crate) fn to_write(
+    plan: &mut Plan,
+    host: &dyn PlanHost,
+    line: &Value,
+    mut step: SendStep,
+) -> u64 {
     loop {
         let (id, body) = rpc(&step);
         if method(&step) == "starknet_addInvokeTransaction" {
@@ -102,7 +107,7 @@ fn to_write(plan: &mut Plan, host: &dyn PlanHost, line: &Value, mut step: SendSt
     }
 }
 
-fn failure(step: &SendStep) -> &SendFailure {
+pub(crate) fn failure(step: &SendStep) -> &SendFailure {
     match step {
         SendStep::Failed { failure } => failure,
         other => panic!("{other:?}"),
@@ -120,7 +125,7 @@ fn ok(id: u64, result: Value) -> StepReply {
     reply(id, &json!({"jsonrpc": "2.0", "result": result}))
 }
 
-fn signed_hash(line: &Value) -> Felt {
+pub(crate) fn signed_hash(line: &Value) -> Felt {
     f(line["transactionHash"].as_str().unwrap())
 }
 
@@ -160,28 +165,43 @@ fn a_refused_write_restores_the_record_and_a_lost_answer_keeps_the_journal() {
     let floor = MaturityRecord::Released { accepted_block: 5 };
     let refusal =
         json!({"jsonrpc": "2.0", "error": {"code": 55, "message": "Account validation failed"}});
-    for determinate in [true, false] {
+    // HTTP 429 and the wallet gateway's coded refusal (which sent nothing) restore it too.
+    let http = |id, status: u16, url: &str| StepReply::Rpc {
+        id,
+        body: r#"{"error":"screening_pending"}"#.into(),
+        now_ms: NOW,
+        status: Some(status),
+        url: Some(url.into()),
+    };
+    for case in ["node", "lost", "429", "gateway"] {
         let (host, line) = (Host::new(), line());
         let scope = scope(&host, &line);
         store(&host).write(&scope, Some(&floor)).unwrap();
         let mut plan = reviewed(&host, &host, &line);
         let step = plan.advance(&host, StepReply::Confirm).unwrap();
         let id = to_write(&mut plan, &host, &line, step);
-        let answer = if determinate {
-            reply(id, &refusal)
-        } else {
-            StepReply::TransportFailure { id, now_ms: NOW }
+        let answer = match case {
+            "node" => reply(id, &refusal),
+            "lost" => StepReply::TransportFailure { id, now_ms: NOW },
+            "429" => http(id, 429, "https://rpc.example/key"),
+            _ => http(
+                id,
+                503,
+                "https://wallet.nodes.starknet.org/rpc/sepolia/v0_10",
+            ),
         };
-        let step = plan.advance(&host, answer).unwrap();
-        assert_eq!(
-            failure(&step).hash,
-            Some(felt::canonical(&signed_hash(&line)))
-        );
-        let after = store(&host).read(&scope).unwrap().unwrap();
-        if determinate {
-            assert_eq!(after, floor);
+        let failed = failure(&plan.advance(&host, answer).unwrap()).clone();
+        let hash = Some(felt::canonical(&signed_hash(&line)));
+        if case == "gateway" {
+            assert_eq!((failed.code, failed.hash), (Code::GatewayRefused, None));
         } else {
+            assert_eq!(failed.hash, hash, "{case}");
+        }
+        let after = store(&host).read(&scope).unwrap().unwrap();
+        if case == "lost" {
             assert!(after.names_hash(&signed_hash(&line)), "{after:?}");
+        } else {
+            assert_eq!(after, floor, "{case}");
         }
         assert!(!host.live.is_live(&scope));
     }
@@ -472,10 +492,7 @@ impl PlanHost for NoStore<'_> {
 fn a_wallet_without_a_maturity_store_cannot_send_a_proof() {
     let (host, line) = (Host::new(), line());
     let wallet = NoStore(&host);
-    assert!(wallet
-        .maturity()
-        .map(|m: MaturityHost<'_>| m.live.clone())
-        .is_none());
+    assert!(wallet.maturity().is_none());
     let mut plan = reviewed(&wallet, &host, &line);
     let step = plan.advance(&wallet, StepReply::Confirm).unwrap();
     refused_with(&step, SERVICE_UNAVAILABLE);

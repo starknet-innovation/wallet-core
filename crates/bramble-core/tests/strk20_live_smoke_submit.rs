@@ -153,6 +153,8 @@ fn drive(
                         id: *id,
                         body,
                         now_ms: now_ms(),
+                        status: None,
+                        url: None,
                     },
                     None => StepReply::TransportFailure {
                         id: *id,
