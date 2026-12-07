@@ -30,6 +30,7 @@ pub mod multisig_invoke_plan;
 pub mod multisig_reconcile;
 pub mod multisig_review;
 pub mod multisig_stale;
+pub mod node_rejection;
 pub mod plan;
 pub mod plan_authorize;
 mod plan_deploy;

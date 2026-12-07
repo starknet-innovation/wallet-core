@@ -20,6 +20,16 @@ use crate::js::felt::{address_label, address_text};
 /// The standalone Deploy account summary (`deployment-ops.ts`).
 pub const DEPLOY_SUMMARY: &str = "Deploy account contract";
 
+/// A `NodeError` failure keeps the node's reason, if it gave one, as its `detail`.
+pub(super) fn with_reason(mut step: SendStep, reason: Option<String>) -> SendStep {
+    if let SendStep::Failed { failure } = &mut step {
+        if failure.code == SendFailureCode::NodeError {
+            failure.detail = reason;
+        }
+    }
+    step
+}
+
 /// A quote from the estimate entry at `index`, or `None` when absent or unusable.
 fn entry_quote(entries: &[Value], index: usize, margin_percent: u32) -> Option<FeeQuote> {
     fees::quote(entries.get(index)?, margin_percent)
@@ -213,6 +223,7 @@ impl Plan {
             }
             Expect::ReviewEstimate => {
                 let deployed = self.work.deployed == Some(true);
+                self.work.fee_rejection = judge::node_reason(&answer);
                 if let EstimateAnswer::Entries(entries) = judge::estimate(answer) {
                     let margin = self.policy.fee_margin_percent;
                     self.work.fee = entry_quote(&entries, usize::from(!deployed), margin);
@@ -315,6 +326,7 @@ impl Plan {
             token_symbol: String::new(),
             fee: work.fee.as_ref().map(fees::fee_amount),
             fee_estimate_failed: work.fee.is_none(),
+            fee_rejection: work.fee_rejection.clone(),
             deployment_fee: work.deploy_fee.as_ref().map(fees::fee_amount),
             deployment_fee_estimate_failed: requires_deployment && work.deploy_fee.is_none(),
             requires_deployment,
@@ -351,6 +363,7 @@ impl Plan {
                     token_symbol: String::new(),
                     fee: None,
                     fee_estimate_failed: false,
+                    fee_rejection: None,
                     deployment_fee: work.deploy_fee.as_ref().map(fees::fee_amount),
                     deployment_fee_estimate_failed: !work.already_deployed
                         && work.deploy_fee.is_none(),

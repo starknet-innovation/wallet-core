@@ -58,7 +58,7 @@ pub fn judge_class_hash(body: &str, id: u64) -> Result<Option<Felt>, Error> {
         Some(Answer::Result(Value::String(text))) => {
             felt::parse(&text).map(Some).ok_or_else(paused)
         }
-        Some(Answer::Error { code, text })
+        Some(Answer::Error { code, text, .. })
             if code == Some(20) || text.contains("contract not found") =>
         {
             Ok(None)

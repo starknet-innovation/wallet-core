@@ -100,7 +100,8 @@ Grep first; extend in place rather than adding a sibling.
   `vault_provenance.rs`; every account mobile adds goes through `account_store::push_active`,
   which records its origin; the schema a new vault is written at is
   `vault_v13::NEW_VAULT_SCHEMA`.
-- JSON-RPC bodies and reply judging live in `rpc.rs` and `send/{rpc_bodies,judge}.rs`; v3
+- JSON-RPC bodies and reply judging live in `rpc.rs` and `send/{rpc_bodies,judge}.rs` (the node's
+  own reason for a refusal, the only node text the plan keeps, is `send::node_rejection`); v3
   transaction hashes in `send/sign.rs`; fee bounds in `send/fees.rs`; u256 in `send/u256.rs`.
 - Starknet ID names (name → address: grammar, `useEncoded`, the `domain_to_address` body and its
   judge) are `stark_name`; Bramble's naming contracts and exports are `bramble-core`'s

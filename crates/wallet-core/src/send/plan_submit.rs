@@ -15,6 +15,7 @@ use super::plan::{
 };
 use super::plan_device::{InvokeWrite, SignFor};
 use super::plan_probe::{Outcome, Probe};
+use super::plan_review::with_reason;
 use super::plan_review::DEPLOY_SUMMARY;
 use super::rpc_bodies::{self, InvokeTx};
 use super::sign;
@@ -267,9 +268,12 @@ impl Plan {
         let Some(reviewed) = self.work.reviewed_fee else {
             return self.fail(Code::ReviewedFeeRequired, None);
         };
+        let reason = judge::node_reason(&answer);
         let entries = match judge::estimate(answer) {
             EstimateAnswer::Entries(entries) => entries,
-            EstimateAnswer::NodeError => return self.fail(Code::NodeError, None),
+            EstimateAnswer::NodeError => {
+                return with_reason(self.fail(Code::NodeError, None), reason)
+            }
             EstimateAnswer::Unreadable => return self.fail(Code::PreparationUnavailable, None),
         };
         let entry = entries.get(usize::from(!deployed));
@@ -389,6 +393,7 @@ impl Plan {
         // Once signed, the invoke may land whatever the node answers, even an error (the
         // extension, which records only after an accepted write, differs here on purpose): its
         // record stays and every failure carries its hash.
+        let reason = judge::node_reason(&answer);
         let written = judge::write(answer, &hash);
         self.record_write(host, &hash, &written);
         let code = match written {
@@ -400,7 +405,7 @@ impl Plan {
             WriteAnswer::Indeterminate => Code::SubmissionIndeterminate,
             WriteAnswer::NodeError => Code::NodeError,
         };
-        self.after_deployment(deployment, code, Some(hash))
+        with_reason(self.after_deployment(deployment, code, Some(hash)), reason)
     }
 
     fn on_confirm_status(

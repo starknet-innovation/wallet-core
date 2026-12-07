@@ -118,5 +118,13 @@ pub fn gateway_refusal_message(code: String) -> Option<String> {
     judge::gateway_refusal_message(&code).map(Into::into)
 }
 
+/// The extension's sentence for the node's own reason (`networkRejectionMessage`, audit A12): a
+/// `NodeError` failure's `detail` or a review's `fee_rejection`, as "The network rejected this
+/// transaction: …".
+#[uniffi::export]
+pub fn network_rejection_message(reason: String) -> String {
+    wallet_core::send::node_rejection::network_rejection_message(&reason)
+}
+
 #[cfg(test)]
 mod fixture_tests;

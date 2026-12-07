@@ -43,7 +43,8 @@ A third exception: `extension-nfts.jsonl` (P17's generator) is from Bramble
 headers gain a note); byte-identical to its copy there.
 A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) and
 `extension-call-review.jsonl` come from Bramble commit `00ffc0a5ebff96538729e97f22fe8b459f88c9a5`
-(`fixtures/a4-spender-flag`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which
+(`fixtures/a4-spender-flag`, cut from `feature/mobile-wallet` at `88c0cf7c2`; #1149, merged into
+`main` as `ed7ed17b4c7c4605d2cdc7d38dd5e8b9286d53b7`, byte-identical there), which
 adds three `flags` cases to `scripts/mobile-parity-calls/flags.ts` (an approve to a lookalike
 spender, an operator grant to a lookalike, and an approve of 0 to one, a revoke that raises
 nothing) and drops the multisig review's stale `divergence` note on "an approve to a contact's
@@ -95,7 +96,8 @@ prove outcome is the generator's (failures as the SDK's own error text).
 
 An eighth exception: `extension-gateway-refusal.jsonl` (audit A3, the wallet gateway's coded
 refusal of a broadcast) comes from Bramble `95c62b1523ed20c665205a2f9c1b4a56144e7991`
-(`fixtures/a3-gateway-refusal`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged),
+(`fixtures/a3-gateway-refusal`, cut from `feature/mobile-wallet` at `88c0cf7c2`; #1148, merged into
+`main` as `1481e137b5c2ec7dc793a50bed84311133496c96`, byte-identical there),
 which adds `scripts/mobile-parity-gateway-refusal.ts` and its drift test and changes no other
 code. Its 32 lines run `rpcEndpointClass`, `gatewayBroadcastRefusal`, `timedRpcFetch` and
 `withRpcWrite` (over a real starknet.js provider) against one canned answer each; every body is
@@ -103,7 +105,8 @@ the generator's.
 
 A ninth exception: `extension-transactions-observation.json` comes from Bramble
 `87023a26c39c4e912727cdd35393356149393397` (`fixtures/a2-tx-not-found-outcome`, cut from
-`feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which adds `observation.notFound` through
+`feature/mobile-wallet` at `88c0cf7c2`; #1147, merged into `main` as
+`18704d941793d565a0e92083d752f9cf9b7442fc`, byte-identical there), which adds `observation.notFound` through
 `scripts/mobile-transactions-not-found.ts` and changes no other code; every other key is
 unchanged from its copy at `88c0cf7c2`. Its eight sequences run the extension's
 `reconciledOutcome` over not-found and found reports, each step's entry folding in the outcome
@@ -125,12 +128,23 @@ slots over scripted node, paymaster and prover replies, and each refusal and imp
 
 A tenth exception: `extension-privacy-rules.json` (A5, another wallet's registration) comes from
 Bramble `2f95092553eb48e0e5864419ca13d88f01ed02f0` (`fixtures/a5-privacy-other-wallet`, cut from
-`feature/mobile-wallet` at `88c0cf7c2`, not yet merged). Every earlier line is unchanged; it adds
+`feature/mobile-wallet` at `88c0cf7c2`; #1150, merged into `main` as
+`2d6eed691f0505736fc6939d5f291effd1dce338`, byte-identical there, after a test-only commit,
+`d4a29c3fa`, that runs its drift check without the vendored SDK). Every earlier line is unchanged; it adds
 an `other-wallet` reading to the static and journey rows, an `other-wallet` discovery result to
 every journey, and a `registration` table: `isForeignStrk20Registration` over parity accounts 0
 and 1's viewing public keys, and `strk20RegistrationBlock` over scripted `get_public_key`
 replies read through the runtime's `readStrk20PublicKey` (`scripts/mobile-privacy-registration.ts`),
 with the `starknet_call` each sent. The replies are the generator's.
+
+An eleventh exception: `extension-node-rejection.jsonl` (audit A12, the node's own reason for a
+refusal) comes from Bramble `0f13fdd743d5df8a5dea41ed50ca8cbc7b72adfd`
+(`fixtures/a12-node-rejection`, #1151, cut from `main` at `3732dcc9d`, not yet merged), which adds
+`scripts/mobile-parity-node-rejection.ts` and its drift test and changes no other code. Its 45
+lines run `nodeRejectionReason` and `networkRejectionMessage` over the error a real starknet.js
+provider throws for each canned JSON-RPC `error` on a write (through `withRpcWrite`, so an error
+without a numeric code is the broadcast guard's unknown outcome), and the reply a dapp gets
+(`invokeFailureResponse`, then `toProviderPayload`); every error is the generator's.
 
 A twelfth exception: `extension-activity-backfill.jsonl` (audit A13, the slow pass's receipt-fee
 backfill) comes from Bramble `373433d6cda4d330b064f6daa4f7863502e7d3c7`
@@ -210,6 +224,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `dfa7f7248b284bac56f1cafa261b7d6941d777bcbe6ea171ae26484d23c395a3` |
 | `extension-stark-name.jsonl` | `mobile-parity-stark-name.ts` | `6b12f77b5f9393c078019d671d13b4965cedcf24e0e0bc387ae29814b328ee79` |
 | `extension-gateway-refusal.jsonl` | `mobile-parity-gateway-refusal.ts` | `18361e028c476d35e57a01b9e72c52dcfcdc5ee2683aa3ff8e19387dbe765c40` |
+| `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `caf1f0a53a7eda7a3a63afbc53b559c2b693e2e9deb447936695bdb87e9318c1` |
 | `extension-activity-backfill.jsonl` | `mobile-parity-activity-backfill.ts` | `2b78ee9a654e01c76f8039ed187d6a47b47f8f6469b4d89b39b42a187e29207b` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
@@ -242,7 +257,8 @@ read) with `networks.json` and
 block's `throughProvider` records the extension's starknet.js path, which no test reads), and
 `vault-v13-imported.json` (`vault_v13_imported.rs`), `extension-settings-parity.jsonl`
 (`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`), `extension-gateway-refusal.jsonl`
-(`gateway_refusal_parity.rs`), `extension-activity-backfill.jsonl` (`activity_backfill_parity.rs`),
+(`gateway_refusal_parity.rs`), `extension-node-rejection.jsonl` (`node_rejection_parity.rs`),
+`extension-activity-backfill.jsonl` (`activity_backfill_parity.rs`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
