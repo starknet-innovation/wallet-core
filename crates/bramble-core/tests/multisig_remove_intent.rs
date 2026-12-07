@@ -61,9 +61,11 @@ fn removal_refuses_a_bad_id_a_locked_wallet_and_a_submission_under_way() {
             "invalid Argent multisig intent removal request"
         );
     }
-    let unknown = format!("{}:0x1", wallet.multisig_id());
-    let error = wallet.core.remove_multisig_intent(unknown).unwrap_err();
-    assert_eq!(refusal(error), "Argent multisig intent not found");
+    // 256 UTF-16 units (512 UTF-8 bytes) is inside the extension's cap.
+    for unknown in [format!("{}:0x1", wallet.multisig_id()), "é".repeat(256)] {
+        let error = wallet.core.remove_multisig_intent(unknown).unwrap_err();
+        assert_eq!(refusal(error), "Argent multisig intent not found");
+    }
 
     let ready = wallet.ready();
     let submission = wallet

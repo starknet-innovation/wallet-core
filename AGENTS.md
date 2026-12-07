@@ -318,7 +318,10 @@ Grep first; extend in place rather than adding a sibling.
   publishing (`relay.rs`: `valid_relay_urls`, `parsed_gift_wraps`, `PublishJudge`,
   `publish_many_nostr_gift_wraps`), the paged sync (`sync::SyncJudge`) and the sync window
   (`sync_window.rs`). Bramble's numbers for them (`RELAY_LIMITS`, `SYNC_LOOKBACKS`) and its
-  recipient and sender rules are `bramble-core`'s `coordination.rs`.
+  recipient and sender rules are `bramble-core`'s `coordination.rs`. Who a share goes to and its
+  wraps are `coordination::share` (`cosigner_recipients`, `cosigner_wraps`, for the intent and
+  STRK20 shares alike); sharing an intent is `WalletCore::share_multisig_intent`, published
+  through `ffi_coordination::NostrPublishPlan`, so the host never counts relay OKs.
 - A dapp's requests (P16) live in `crates/wallet-core/src/dapp/`:
   - the hostile-JSON budget over the text a bridge passes (`budget::parse_within`);
   - the wallet API's error codes (`WalletRpcError`);

@@ -325,7 +325,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | Intent signer change | M18 (#1049) | done (#172) | `MultisigIntent.change` and `next_config` port `configReviewFor` (`multisig-intent-review.ts`): when the intent is exactly one call and the record's stored config (`held_config`: `currentConfig`, else `deployment`) is its snapshot (threshold and signer GUIDs in order), `review_config_change` over that config gives the change and the next config; otherwise none. `multisig_intent_review`'s pin reads the same helper. The apps drop any local decode of a stored intent's call |
 | Update network fee | M18 (#1049) | done (#177) | `MultisigProposalRequest::Repropose { intent_id }` proposes a stale intent's own stored calls again (`openUpdatedIntent`) through `propose_multisig_transaction`: the host names the intent, never calls; the calls are normalised and reviewed afresh, and the resend guard (`AlreadySent`, `ResendUnconfirmed`) applies as to any proposal. `multisig_fee_replacement` ports `feeReplacementIntentFor` (same multisig, snapshot, nonce and calls; collecting or ready; most signatures) for the card's "Continue" label and to open the existing version instead of proposing twice (`multisig_tx_refresh.rs`) |
 | Import a co-signer's signature | M18 (#1049) | done (#193) | `import_multisig_signature` ports `importSignature`: a pasted signature (`public_key`, `r`, `s`, canonical felts) joins a collecting intent once the chain still holds its snapshot and nonce. `SigningIntent::with_signature` (`persistSignature`: a snapshot member's signature over the recomputed hash, a signer once, below the threshold) is now the one rule a local, Ledger or pasted signature passes before the store validates again. It touches the signing path, so it had an independent review: no high or medium findings; its low notes are fixed (tests, the `ffi_surface` signature allowlist) or are behaviour that already existed (the lock check is not tied to the session, and stale-marking comes before the lock check, as in `sign_multisig_intent`) |
-| Sync imports packages | M18 (#1049) | done (#167, #171) | Not intended: `CoordinationSyncOutcome.imported` is still 0 at `v0.8.0` ("until intent import lands"), but import landed with X1. The extension's sync imports every trusted package it opens (`importSharedIntent` in `multisig-coordination-ops.ts`: STRK20 key and authorization first, removed intents kept out, `FINAL_IMPORT_REFUSALS`, one wrap never stopping the sync), so co-signers need not paste to receive; sending still takes a paste (A6 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). Each import needs a fresh `MultisigStateRead`, so the sync becomes a multi-step plan |
+| Sync imports packages | M18 (#1049) | done (#167, #171) | Not intended: `CoordinationSyncOutcome.imported` is still 0 at `v0.8.0` ("until intent import lands"), but import landed with X1. The extension's sync imports every trusted package it opens (`importSharedIntent` in `multisig-coordination-ops.ts`: STRK20 key and authorization first, removed intents kept out, `FINAL_IMPORT_REFUSALS`, one wrap never stopping the sync), so co-signers need not paste to receive; sending is `share_multisig_intent` (A6 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)), with the paste kept for an intent over 32 KiB, as the extension offers. Each import needs a fresh `MultisigStateRead`, so the sync becomes a multi-step plan |
 | Remove an intent | M18 (#1049) | done (#190) | `remove_multisig_intent(intent_id)` ports `removeIntent` (the intent card's "Delete", `wallet.removeArgentMultisigIntent`): it records the removal in `coordination.json` first (`removedIntents`, `recordRemovedIntent`: 100 ids per multisig, 20 multisigs, newest first), then drops the intent, so a coordination sync keeps a removed intent out whatever event id a relay serves it under (`isRemovedIntent`). Unlike the extension, an intent whose submission is under way is refused, since the submission would store it again |
 
 **Wave 2: when its decision is made.** Each can run beside Wave 1.
@@ -486,24 +486,34 @@ but are recorded nowhere.
 
 ##### Missing features
 
-- **A6 Sharing an intent over Nostr (P1).**
+- **A6 Sharing an intent over Nostr (P1).** *Done (parity/a6-share-intent).*
   *Extension.* `wallet.shareArgentMultisigIntent` (`multisig-coordination-ops.ts:322-374`,
   `multisig-nostr-publish.ts:59-147`): recipients are saved contacts on the record's network
   with a `publicKeyX` whose signer GUID is in the intent's own `configSnapshot` (not the
   record's current config), one per Nostr key, the wallet's own key excluded; the package must fit 32 KiB ("…too large for secure relay
-  sharing. Copy the intent package instead"); one gift wrap per recipient; publish to the
-  coordination relays and count acknowledgements; "Save a co-signer wallet card…" when none
-  qualifies.
-  *Here.* Mobile receives intents through the sync (#167, #171) but sends only by paste
-  (`MultisigIntent.package`). `nostr_relay::publish_many` is `#[cfg(feature = "testing")]`
-  ("nothing calls it until intent sharing lands"); STRK20 key shares build wraps with
-  `privacy::multisig_key::cosigner_wraps`.
-  *Port.* `share_multisig_intent(intent_id, now)` returning the relay URLs and wraps, built
-  through `cosigner_wraps` (today `pub(super)` inside `privacy`, with its refusal lower-cased:
-  move or widen it and restore the extension's casing), with the extension's recipients, size cap and texts; export the
-  publish judge so the host never counts OKs itself (the STRK20 shares need it as well).
-  The "Mobile follow-ups" row "Sync imports packages" says co-signers need not paste: true
-  only for receiving.
+  sharing. Copy the intent package instead"), checked after the recipients; one gift wrap per
+  recipient; publish to the coordination relays, returning once every wrap has one relay copy
+  (`returnWhenDurable`, `nostr-relay.ts:125-127`), and count acknowledgements
+  (`{ recipients, relays, totalRecipients }`); "Save a co-signer wallet card…" when none
+  qualifies, "Secure co-signer sharing is unavailable. Try again shortly" when wrapping or
+  publishing fails.
+  *Landed.* `WalletCore::share_multisig_intent(intent_id, now)` (`ffi_coordination.rs`) returns
+  a `NostrPublishPlan`: the host sends its frames and passes replies back, `durable()` is
+  `PublishMany::durable`, and `outcome()` is the extension's counts (`NostrShareOutcome`), so the
+  host never counts OKs. The recipient rule and wraps moved from `privacy::multisig_key` to
+  `coordination::share` (`cosigner_recipients`, `cosigner_wraps`), with the refusal in the
+  extension's casing; `nostr_relay::publish_many` is no longer test-only.
+  *Deliberate differences.* Wraps are all or nothing: one failed wrap fails the share as
+  unavailable, where the extension skips that recipient (`multisig-nostr-publish.ts:119-121`);
+  recipients are checked keys, so only a KMS fault fails a wrap. A session that ends while the
+  host publishes still gets its outcome, where the extension answers "wallet locked"
+  (`:139`): the plan holds only public ciphertext. A wallet with no phrase is refused with
+  `VaultPayload::phrase`'s text, not "Secure co-signer coordination is unavailable for this
+  wallet", as the STRK20 shares are.
+  *Next.* The STRK20 key, CallSet and relay shares still return events for the host to publish
+  and count; they move onto `NostrPublishPlan` next. With them goes
+  `confirm_multisig_strk20_key_shared`: the host confirms a key share today, where the extension
+  marks it shared itself once a relay accepted a wrap (`multisig-strk20-key-ops.ts:260-262`).
 
 - **A7 Renaming a multisig (#1093; P1).**
   *Extension.* `wallet.renameMultisig` (`background/multisig/multisig-name.ts`,
@@ -839,7 +849,7 @@ Bramble's choices in `bramble-core`, then a mobile PR that takes the tag.
 
 Needed now:
 
-- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename, done), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
+- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr, done), A7 (rename, done), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
   co-signer signatures, check the threshold, build the execute transaction, and change signers.
   It builds on `accounts::multisig*`, 2.5b's coordination and `send/sign.rs`. Its fixtures are
   G5's (Bramble #998, `extension-multisig-transactions*.json`).

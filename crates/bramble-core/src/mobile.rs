@@ -139,7 +139,8 @@ pub use dapp_sign_read::DappSignStep;
 pub use dapp_strk20::{DappStrk20Reply, DappStrk20Step};
 pub use dapp_watch_nft::DappWatchNftStep;
 pub use ffi_coordination::{
-    CoordinationSyncOutcome, CoordinationSyncStep, NostrSyncPlan, RelayPolicy,
+    CoordinationSyncOutcome, CoordinationSyncStep, NostrPublishPlan, NostrShareOutcome,
+    NostrSyncPlan, RelayPolicy,
 };
 pub use ffi_nft::{
     nft_metadata_judge, NftAttribute, NftCandidateView, NftCoverage, NftDiscoveryRequest,

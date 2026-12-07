@@ -215,8 +215,8 @@ pub fn wrap_gift(
     crate::nostr::wrap(mnemonic, index, recipient, identifier, content, now)
 }
 
-/// The sync judge and the publish, which no FFI call exposes on their own (the sync judge sits
-/// inside `NostrSyncPlan`; publishing is deferred), for the coordination parity suite against the
+/// The sync judge and the publish, which no FFI call exposes on their own (they sit inside
+/// `NostrSyncPlan` and `NostrPublishPlan`), for the coordination parity suite against the
 /// extension.
 pub use crate::nostr_relay::{publish_many, SyncJudge};
 

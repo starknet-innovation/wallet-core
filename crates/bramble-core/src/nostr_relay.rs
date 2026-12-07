@@ -181,9 +181,8 @@ impl SyncJudge {
 }
 
 /// Starts a publish of gift wraps (`publishManyNostrGiftWraps`): the core's batch validation,
-/// relay selection and acknowledgement counting, then mobile's `wss:` rule. Built for the parity
-/// suite; nothing calls it until intent sharing lands (docs/nostr-multisig.md §1).
-#[cfg(feature = "testing")]
+/// relay selection and acknowledgement counting, then mobile's `wss:` rule. `NostrPublishPlan`
+/// drives it.
 pub fn publish_many(
     gift_wraps: &[relay::NostrGiftWrapDelivery],
     relay_urls: &[String],
