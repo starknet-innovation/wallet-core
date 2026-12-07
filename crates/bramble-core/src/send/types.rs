@@ -91,6 +91,10 @@ pub struct TransferReview {
     pub token_symbol: String,
     pub fee: Option<FeeAmount>,
     pub fee_estimate_failed: bool,
+    /// The node's own reason for refusing the fee estimate (audit A12), for
+    /// `network_rejection_message`; node text, so never logged.
+    #[uniffi(default = None)]
+    pub fee_rejection: Option<String>,
     pub deployment_fee: Option<FeeAmount>,
     pub deployment_fee_estimate_failed: bool,
     pub requires_deployment: bool,
@@ -341,7 +345,8 @@ pub struct SendFailure {
     pub code: SendFailureCode,
     pub hash: Option<String>,
     /// The class label an `AccountClassUnsupported` refusal names (the extension's `{label}`,
-    /// e.g. "argent 0.3.1"); public catalog text, never node text.
+    /// e.g. "argent 0.3.1"), the gateway's code for `GatewayRefused`, or, for `NodeError`, the
+    /// node's own reason (audit A12): show `network_rejection_message(detail)`, never log it.
     #[uniffi(default = None)]
     pub detail: Option<String>,
 }

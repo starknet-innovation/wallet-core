@@ -117,9 +117,10 @@ impl ClassDeclaredRead {
                     ClassPhase::Done(None)
                 }
             },
-            (ClassPhase::GetClass | ClassPhase::GetCasm, Some(Answer::Error { code, text }))
-                if code == Some(CLASS_HASH_NOT_FOUND) || text.contains("class hash not found") =>
-            {
+            (
+                ClassPhase::GetClass | ClassPhase::GetCasm,
+                Some(Answer::Error { code, text, .. }),
+            ) if code == Some(CLASS_HASH_NOT_FOUND) || text.contains("class hash not found") => {
                 ClassPhase::Done(Some(false))
             }
             _ => ClassPhase::Done(None),
