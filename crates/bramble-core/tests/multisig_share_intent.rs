@@ -185,13 +185,15 @@ fn refusals_in_the_extensions_order_and_words() {
         let error = wallet.core.share_multisig_intent(bad, NOW).err().unwrap();
         assert_eq!(refusal(error), "invalid Nostr multisig share request");
     }
-    let unknown = format!("{}:0x1", wallet.multisig_id());
-    let error = wallet
-        .core
-        .share_multisig_intent(unknown, NOW)
-        .err()
-        .unwrap();
-    assert_eq!(refusal(error), "Argent multisig intent not found");
+    // 256 UTF-16 units (512 UTF-8 bytes) is inside the extension's cap.
+    for unknown in [format!("{}:0x1", wallet.multisig_id()), "é".repeat(256)] {
+        let error = wallet
+            .core
+            .share_multisig_intent(unknown, NOW)
+            .err()
+            .unwrap();
+        assert_eq!(refusal(error), "Argent multisig intent not found");
+    }
 
     // Two cards with the co-signer's Nostr key: one wrap.
     let cosigner = wallet.core.contacts(wallet.network).unwrap().remove(0);
