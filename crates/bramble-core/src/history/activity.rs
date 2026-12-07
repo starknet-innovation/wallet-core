@@ -77,6 +77,10 @@ pub struct ActivityEntry {
     /// whose outcome is unknown; past `execute_before` it can no longer run.
     #[uniffi(default = None)]
     pub relay: Option<RelayExecution>,
+    /// A status read returned a real finality for this hash; absent on older and unobserved
+    /// rows.
+    #[uniffi(default = None)]
+    pub seen_on_chain: Option<bool>,
     pub status: TxStatus,
     pub submitted_at: u64,
     /// The unit price captured when this wallet submitted a public send; never back-filled.
@@ -183,6 +187,7 @@ mod tests {
             kind: ActivityKind::Invoke,
             network,
             not_found_count: None,
+            seen_on_chain: None,
             origin: None,
             status: TxStatus::Accepted,
             submitted_at: 1_700_000_000_000,

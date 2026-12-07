@@ -6,12 +6,15 @@
 //! host only stores it, through `Storage`, under `ACTIVITY_FILE`.
 //!
 //! Rules mirror `packages/features/transactions/src/activity/activity.ts` and
-//! `tx-observation.ts` (whose policy is `observation.rs`): entries are validated on read (invalid ones are dropped), at most 200
-//! per scope (oldest dropped), de-duplicated by numeric hash, status moves forward only
-//! (`monotonicTxStatus`), and three consecutive not-found answers make a watched entry
-//! `rejected`. A file that cannot be read as version 1 is never overwritten blind: it is renamed
-//! `activity.v1.corrupt-<n>.json` (`Storage::rename`) and the store starts empty; if it cannot be
-//! renamed, every write is refused until it can. Writes are `Storage::write`, which is atomic.
+//! `tx-observation.ts` (whose policy is `observation.rs`): entries are validated on read (invalid
+//! ones are dropped), at most 200 per scope (oldest dropped), de-duplicated by numeric hash,
+//! status moves forward only (`monotonicTxStatus`), and three consecutive not-found answers make
+//! a watched entry `rejected` only if the wallet saw it on chain and it is not `accepted`
+//! (`disappearedOutcome`). An `accepted` or `preconfirmed` entry that turns `rejected` or
+//! `reverted` owes one failure notice (`owesNotice`). A file that cannot be read as version 1 is
+//! never overwritten blind: it is renamed `activity.v1.corrupt-<n>.json` (`Storage::rename`) and
+//! the store starts empty; if it cannot be renamed, every write is refused until it can. Writes
+//! are `Storage::write`, which is atomic.
 //!
 //! The log is an `ActivityLog` over the host's storage. Every operation is one read-modify-write
 //! of the file, so a wallet keeps one log per file and serialises every call on it (mobile holds
@@ -79,6 +82,10 @@ pub struct Entry {
     pub origin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<serde_json::Value>,
+    /// `seenOnChain`: a status read returned a real finality for this hash. Absent on rows
+    /// written before it, which read their status instead (`wasSeenOnChain`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_on_chain: Option<bool>,
     pub status: String,
     pub submitted_at: u64,
     /// `submittedPrice`, as stored (`submitted_price` judges it).
@@ -425,7 +432,11 @@ fn observe_entry(entry: &mut Entry, observation: Observation) -> Option<TxStatus
         (ObservationState::Watching { status, misses }, Observation::NotFound) => {
             let misses = misses.saturating_add(1);
             entry.not_found_count = Some(misses);
-            if misses >= NOT_FOUND_FAILURE_THRESHOLD {
+            // A never-seen hash is as likely a lagging node as a drop, and an accepted one's
+            // not-found is a node behind: neither is declared gone (audit #247, Sherlock 212).
+            let seen = entry.seen_on_chain == Some(true)
+                || matches!(status, TxStatus::Preconfirmed | TxStatus::Accepted);
+            if misses >= NOT_FOUND_FAILURE_THRESHOLD && seen && status != TxStatus::Accepted {
                 TxStatus::Rejected
             } else {
                 status
@@ -438,14 +449,26 @@ fn observe_entry(entry: &mut Entry, observation: Observation) -> Option<TxStatus
             Observation::Found {
                 status,
                 finalized_on_l1,
+                seen,
                 ..
             },
         ) => {
             entry.not_found_count = Some(0);
+            if seen {
+                entry.seen_on_chain = Some(true);
+            }
             entry.finalized_on_l1 = Some(finalized || finalized_on_l1);
             monotonic(current, status)
         }
     };
+    // `owesNotice`: the journey moved on from an accepted or preconfirmed answer, so a later
+    // failure interrupts the person, once.
+    if entry.failure_notice.is_none()
+        && matches!(status, TxStatus::Accepted | TxStatus::Preconfirmed)
+        && matches!(next, TxStatus::Rejected | TxStatus::Reverted)
+    {
+        entry.failure_notice = Some("pending".into());
+    }
     entry.status = status_text(next).into();
     Some(next)
 }

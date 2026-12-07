@@ -56,6 +56,7 @@ pub(super) fn relayed(account_id: &str, network: NetworkId, hash: &str, unix_ms:
         fee_paid: None,
         finalized_on_l1: None,
         not_found_count: None,
+        seen_on_chain: None,
         submitted_price: None,
         token: None,
         token_address: None,

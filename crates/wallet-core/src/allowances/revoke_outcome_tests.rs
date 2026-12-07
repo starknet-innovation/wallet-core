@@ -36,6 +36,7 @@ fn entry(account_id: &str, network: NetworkId, hash: &str, status: TxStatus) -> 
         kind: ActivityKind::Invoke,
         network,
         not_found_count: None,
+        seen_on_chain: None,
         origin: Some(ActivityOrigin::Wallet),
         status,
         submitted_at: 1,

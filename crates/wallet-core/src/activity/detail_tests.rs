@@ -132,6 +132,7 @@ fn neither_a_sponsored_nor_a_gasless_row_takes_the_receipts_fee() {
                 status: TxStatus::Accepted,
                 accepted_finality: false,
                 finalized_on_l1: false,
+                seen: true,
             },
         );
         assert_eq!(log.wants_fee(SCOPE, &hash), wants, "{extra}");

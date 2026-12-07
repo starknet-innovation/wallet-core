@@ -309,6 +309,7 @@ impl TransferPlan {
             kind: kind_text(kind).into(),
             network_id: self.network.catalog_id().into(),
             not_found_count: None,
+            seen_on_chain: None,
             // The one writer of this marker (`recordSubmittedActivity`, audit #163).
             origin: Some("wallet".into()),
             status: "pending".into(),
