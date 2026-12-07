@@ -72,6 +72,7 @@ mod gasless_journal;
 mod gasless_ledger;
 mod gasless_parity;
 mod gasless_reads_parity;
+mod gateway_refusal_parity;
 mod hidden_accounts;
 mod history_parity;
 mod key_import;
