@@ -370,7 +370,8 @@ pub enum CallKind {
 }
 
 /// A batch review's annotation (`RiskFlagCode`); the transfer's are `ReviewFlag`. None blocks
-/// Confirm: a payee that mimics a trusted address refuses the batch before a plan exists.
+/// Confirm: a payee, spender or operator that mimics a trusted address refuses the batch before
+/// a plan exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum RiskFlagCode {
     UnknownContract,
@@ -380,7 +381,9 @@ pub enum RiskFlagCode {
     TokenContractRecipient,
     ForeignBeneficiary,
     UndecodedSwap,
-    /// Only on a queued dapp card (an outside execution); refused before anything is signed.
+    /// Only on a queued dapp card (an invoke or outside execution), for a lookalike payee or a
+    /// grant's lookalike spender or operator, each with its own sentence (`ReviewText::key`);
+    /// refused before anything is signed.
     AddressPoisoning,
 }
 
@@ -419,7 +422,7 @@ impl From<&wallet_core::send::review_flags::RiskFlag> for RiskFlag {
             Core::TokenContractRecipient => RiskFlagCode::TokenContractRecipient,
             Core::ForeignBeneficiary { .. } => RiskFlagCode::ForeignBeneficiary,
             Core::UndecodedSwap => RiskFlagCode::UndecodedSwap,
-            Core::AddressPoisoning => RiskFlagCode::AddressPoisoning,
+            Core::AddressPoisoning | Core::SpenderPoisoning => RiskFlagCode::AddressPoisoning,
         };
         let text = flag.text();
         Self {

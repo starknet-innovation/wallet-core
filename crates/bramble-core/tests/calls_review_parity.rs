@@ -5,7 +5,9 @@
 //!   and `recipientForFlags` on every call shape, spelling and near-miss;
 //! - `flags`: `Invoke::reviewed` over the same batch, context and allowance log reports each
 //!   call's decode and the card's flags as `verifyCalls` does, and refuses exactly where
-//!   `refuseOnPoisonedRecipient` does, with its sentence;
+//!   `refuseOnPoisonedRecipient` does, with its sentence; a queued card's review
+//!   (`invoke::verify_calls_for_card`) raises the same flags, a lookalike payee's or grantee's
+//!   included;
 //! - `submit`: the same four-call batch, as a `Kind::Invoke` plan, puts the extension's requests
 //!   on the wire in order (execute calldata, v3 hash, fee bounds), signs the same hashes, and is
 //!   accepted under the same hash, or refused where the extension's fee ceiling refuses;
@@ -23,9 +25,10 @@ use starknet_wallet_core::allowances::record::AllowanceRecord;
 use starknet_wallet_core::catalog::TokenInfo;
 use starknet_wallet_core::send::call_decode::{decode_call, recipient_for_flags, CallKind, Known};
 use starknet_wallet_core::send::calls::Call;
+use starknet_wallet_core::send::invoke::{batch_flags, verify_calls_for_card};
 use starknet_wallet_core::send::multisig_review::CallReviewError;
 use starknet_wallet_core::send::plan::{Account, Invoke, InvokeRefusal, Kind, Plan};
-use starknet_wallet_core::send::review_flags::ReviewContext;
+use starknet_wallet_core::send::review_flags::{ReviewContext, RiskFlag};
 use starknet_wallet_core::send::types::{SendFailureCode, SendStep, StepReply};
 use starknet_wallet_core::{Felt, NetworkId};
 
@@ -159,10 +162,20 @@ fn every_call_decodes_as_the_extension_decodes_it() {
     }
 }
 
+/// A flag's English and its translatable key and facts (`ReviewText`).
+type Flag<'a> = (&'a str, String, &'a str, Vec<(String, String)>);
+
+fn as_flag(flag: &RiskFlag) -> Flag<'static> {
+    let review = flag.text();
+    let facts = review.facts.into_iter();
+    let facts = facts.map(|(k, v)| (k.to_string(), v)).collect();
+    (flag.code(), flag.message(), review.key, facts)
+}
+
 #[test]
 fn every_batch_is_flagged_and_refused_as_the_extension_does() {
     let cases = cases("flags");
-    assert_eq!(cases.len(), 32);
+    assert_eq!(cases.len(), 35);
     for case in cases {
         let name = text(&case["name"]);
         let context = &case["context"];
@@ -211,16 +224,42 @@ fn every_batch_is_flagged_and_refused_as_the_extension_does() {
             .iter()
             .map(|call| (kind(text(&call["kind"])), text(&call["summary"])))
             .collect();
+        let expected_flags: Vec<Flag> = case["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|flag| {
+                let facts = flag["text"]["facts"].as_object().unwrap().iter();
+                let facts = facts
+                    .map(|(k, v)| (k.clone(), text(v).to_string()))
+                    .collect();
+                let message = text(&flag["message"]).to_string();
+                (
+                    text(&flag["code"]),
+                    message,
+                    text(&flag["text"]["key"]),
+                    facts,
+                )
+            })
+            .collect();
+        // The queued card's review: `verifyCalls`' flags, refused batches included.
+        let card = verify_calls_for_card(network, &account.address, &batch_calls, &review);
+        let card_flags: Vec<Flag> = batch_flags(&card).into_iter().map(as_flag).collect();
+        assert_eq!(card_flags, expected_flags, "{name}: card");
         if let Some(refusal) = case["refusal"].as_str() {
-            assert_eq!(
-                result,
-                Err(InvokeRefusal::Review(CallReviewError::PoisonedRecipient)),
-                "{name}"
+            let error = result.unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    InvokeRefusal::Review(
+                        CallReviewError::PoisonedRecipient | CallReviewError::PoisonedSpender
+                    )
+                ),
+                "{name}: {error:?}"
             );
-            assert_eq!(result.unwrap_err().to_string(), refusal, "{name}");
+            assert_eq!(error.to_string(), refusal, "{name}");
             // A refused batch has no `Invoke`, so its decode is read call by call with the same
-            // `known`. Its co-flags (`flags`) are left unasserted: the core computes them only
-            // inside `Invoke::reviewed` (`review_flags::call_flags` is crate-private).
+            // `known`; its flags are the card's, above.
             let decoded: Vec<_> = batch_calls
                 .iter()
                 .map(|call| {
@@ -246,37 +285,8 @@ fn every_batch_is_flagged_and_refused_as_the_extension_does() {
             .map(|call| (call.kind, call.summary.as_str()))
             .collect();
         assert_eq!(decoded, expected, "{name}");
-        // Each flag's English and its translatable key and facts (`ReviewText`).
-        type Flag<'a> = (&'a str, String, &'a str, Vec<(String, String)>);
-        let flags: Vec<Flag> = batch
-            .flags()
-            .into_iter()
-            .map(|flag| {
-                let review = flag.text();
-                let facts = review.facts.into_iter();
-                let facts = facts.map(|(k, v)| (k.to_string(), v)).collect();
-                (flag.code(), flag.message(), review.key, facts)
-            })
-            .collect();
-        let expected: Vec<Flag> = case["flags"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|flag| {
-                let facts = flag["text"]["facts"].as_object().unwrap().iter();
-                let facts = facts
-                    .map(|(k, v)| (k.clone(), text(v).to_string()))
-                    .collect();
-                let message = text(&flag["message"]).to_string();
-                (
-                    text(&flag["code"]),
-                    message,
-                    text(&flag["text"]["key"]),
-                    facts,
-                )
-            })
-            .collect();
-        assert_eq!(flags, expected, "{name}");
+        let flags: Vec<Flag> = batch.flags().into_iter().map(as_flag).collect();
+        assert_eq!(flags, expected_flags, "{name}");
     }
 }
 

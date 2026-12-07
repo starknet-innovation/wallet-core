@@ -335,8 +335,9 @@ Grep first; extend in place rather than adding a sibling.
   - a SNIP-9 outside execution in typed data (`outside_execution::review_outside_execution`,
     at `Stage::Queue` and again at `Stage::Sign`): its calls read with the hash's encoder,
     then the invoke route's review (`send::invoke::verify_calls`,
-    `multisig_review::is_poisoned`), never a second one; a queued card's lookalike payee is
-    `RiskFlag::AddressPoisoning`.
+    `multisig_review::refuse_poisoned`), never a second one; a queued card's lookalike payee is
+    `RiskFlag::AddressPoisoning`, a grant's lookalike spender or operator
+    `RiskFlag::SpenderPoisoning`.
   - the chain methods' gates and results (`chain`: `add_chain`, `switch_chain` with
     `switch_dedupe` and `held_account_on`, `deployment_data_gate` and `deployment_data`; a
     chain id's network is `network_for_chain_id`).
