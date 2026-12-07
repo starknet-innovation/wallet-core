@@ -39,6 +39,8 @@ fn answer(node: &mut Node, chain: &Chain, core: &WalletCore, step: &SendStep) ->
             id,
             body: chain.reply(id, body),
             now_ms: NOW as u64,
+            status: None,
+            url: None,
         };
     }
     // The pending row is filed under the multisig before the write leaves.

@@ -1,6 +1,6 @@
 //! The allowance manager through mobile's exports, end to end against a canned node: the revoke
-//! (the one export that builds a call batch) from its id to its plan, the change its pending
-//! record files in the allowance log before the activity row, the confirmation read an untrusted
+//! (the one export that builds a call batch) from its id to its plan, the change it files in the
+//! allowance log once the node accepts its write, the confirmation read an untrusted
 //! contract needs, and the listing that settles a revoke on a reading or its own outcome. The
 //! mechanism is wallet-core's `allowances` (its unit tests carry the extension's cases).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
@@ -220,11 +220,10 @@ fn a_reverted_revoke_clears_its_mark_on_its_own_outcome() {
     assert_eq!(log(dir.path())[0].get("revoking"), None);
 }
 
-// The log is what keeps a residual grant visible and revokable, so it is filed before the row
-// and never depends on the row's write: here the activity file cannot be written at all, and
-// the revoke is in the log under the hash before the write is handed out.
-/// Signs the revoke of the seeded grant and runs it to its broadcast, checking it is in the log
-/// before the write leaves.
+// The log is what keeps a residual grant visible and revokable, so it never depends on the
+// row's write; it is filed only once the node accepts the write, never before it leaves.
+/// Signs the revoke of the seeded grant and runs it to its broadcast, checking it reaches the log
+/// only with the node's acceptance.
 fn broadcast_revoke(core: &Arc<WalletCore>, dir: &Path) {
     let mut node = sepolia(true);
     let plan = reviewed_revoke(core, &mut node, &id(&account(), STRK_ID));
@@ -232,22 +231,28 @@ fn broadcast_revoke(core: &Arc<WalletCore>, dir: &Path) {
     while let SendStep::Rpc { .. } = &step {
         let (id, method, params, is_write) = rpc_parts(&step);
         let signed = is_write.then(|| {
-            let filed = log(dir);
             assert_eq!(
-                filed[0]["revoking"],
-                json!(true),
-                "filed before the write left"
+                log(dir)[0].get("revoking"),
+                None,
+                "not filed before the answer"
             );
-            filed[0]["revokeHash"].as_str().unwrap().to_string()
+            plan.interrupted_failure().unwrap().hash.unwrap()
         });
         let answer = node.reply(&method, &params, signed.as_deref());
         step = plan.advance(rpc_reply(id, &answer)).unwrap();
     }
-    assert!(matches!(step, SendStep::Broadcast { .. }), "{step:?}");
+    let SendStep::Broadcast { hash } = step else {
+        panic!("{step:?}");
+    };
+    let filed = log(dir);
+    assert_eq!(
+        (&filed[0]["revoking"], &filed[0]["revokeHash"]),
+        (&json!(true), &json!(hash))
+    );
 }
 
 #[test]
-fn a_revoke_is_filed_before_its_row_and_without_it() {
+fn a_revoke_is_filed_on_acceptance_without_its_row() {
     let (dir, core) = wallet();
     seed(dir.path(), &account(), "1000");
     std::fs::create_dir(dir.path().join("activity.v1.json.tmp")).unwrap();
@@ -258,9 +263,9 @@ fn a_revoke_is_filed_before_its_row_and_without_it() {
     );
 }
 
-// Mobile files a revoke when it signs it, before the node accepts it. With no row there is no
-// outcome to clear the mark, so a reading that still shows the grant settles it as failed and
-// the grant is offered again.
+// Mobile files a revoke once the node accepts it, whether or not its row was written. With no
+// row there is no outcome to clear the mark, so a reading that still shows the grant settles it
+// as failed and the grant is offered again.
 #[test]
 fn a_rowless_revoke_the_chain_still_reports_is_offered_again() {
     let (dir, core) = wallet();

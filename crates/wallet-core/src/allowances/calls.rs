@@ -165,8 +165,8 @@ pub fn record_submitted(
     );
 }
 
-/// `record_submitted` for changes already read: what a plan's pending record carries for a batch
-/// (`send::plan::PendingKind::Invoke`), filed under the hash the plan signed.
+/// `record_submitted` for changes already read: a plan's batch (`Invoke::allowance_changes`), filed
+/// under the hash the plan signed once its write may be on chain (`PlanHost::record_allowances`).
 pub fn record_changes(
     log: &mut AllowanceLog,
     changes: &[AllowanceChange],

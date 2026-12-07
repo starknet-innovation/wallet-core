@@ -278,6 +278,7 @@ fn history_cadence_and_lane_authority() {
         kind: ActivityKind::Invoke,
         network: NetworkId::Mainnet,
         not_found_count: None,
+        seen_on_chain: None,
         status: TxStatus::Pending,
         submitted_at: 5_000,
         summary: "Send 1 STRK to 0x1234…abcd".into(),

@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use bramble_core::catalogs::accounts::send_authorization;
 use bramble_core::catalogs::networks;
+use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::history::explorer::explorer_transaction_url;
 use starknet_wallet_core::host::Clock;
 use starknet_wallet_core::privacy::proof::{CallAndProof, ReviewedAction};
@@ -82,6 +83,7 @@ impl PlanHost for DevWallet<'_> {
     fn record_pending(&self, record: PendingRecord) {
         self.pending.borrow_mut().push(record);
     }
+    fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {
         None
     }
@@ -151,6 +153,8 @@ fn drive(
                         id: *id,
                         body,
                         now_ms: now_ms(),
+                        status: None,
+                        url: None,
                     },
                     None => StepReply::TransportFailure {
                         id: *id,

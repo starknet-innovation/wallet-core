@@ -26,6 +26,7 @@ const POLICY: Policy = Policy {
     confirmation_delays_ms: &[0],
     max_invoke_calls: 16,
     max_call_calldata_felts: 4_096,
+    gateway_hosts: &[],
 };
 
 // A full-length spender, so ids run to their real length (the extension once capped ids below

@@ -2,8 +2,9 @@
 //! `packages/features/transactions/src/routing/verify.ts`): what a review card warns about in a
 //! batch. They warn; none refuses. The one flag the extension enforces, `address-poisoning`, is
 //! `multisig_review::refuse_poisoned`, which refuses the batch before any flag is read, so
-//! `call_flags` never raises it. Only a card queued before that refusal carries it (a dapp's
-//! outside execution, `dapp::outside_execution`).
+//! `call_flags` never raises it. Only a card queued before that refusal carries it
+//! (`invoke::verify_calls_for_card`: a dapp's invoke, outside execution or presented multisig's
+//! invoke), on a payee or, with the spender sentence, on a grant's spender or operator.
 //!
 //! Each flag is attached to the call it is about. The approval rules are judged across the whole
 //! batch: an allowance split into several increases is flagged on the call whose running total
@@ -47,8 +48,12 @@ pub enum RiskFlag {
     /// A swap whose route the pinned decoder could not read.
     UndecodedSwap,
     /// The call's payee mimics an address the person trusts. Never raised by `call_flags`: a batch
-    /// carrying it is refused, and only a queued outside execution's card shows it.
+    /// carrying it is refused, and only a queued card shows it (`verify_calls_for_card`).
     AddressPoisoning,
+    /// A grant's spender or operator mimics an address the person trusts (Bramble #1038): the
+    /// same `address-poisoning` code with its own sentence. Raised and refused as
+    /// `AddressPoisoning` is.
+    SpenderPoisoning,
 }
 
 impl RiskFlag {
@@ -62,7 +67,7 @@ impl RiskFlag {
             Self::TokenContractRecipient => "token-contract-recipient",
             Self::ForeignBeneficiary { .. } => "foreign-beneficiary",
             Self::UndecodedSwap => "undecoded-swap",
-            Self::AddressPoisoning => "address-poisoning",
+            Self::AddressPoisoning | Self::SpenderPoisoning => "address-poisoning",
         }
     }
 
@@ -85,6 +90,7 @@ impl RiskFlag {
             ),
             Self::UndecodedSwap => "The wallet could not read this swap's payee or minimum output. Reject it unless you trust this site.".into(),
             Self::AddressPoisoning => CallReviewError::PoisonedRecipient.message().into(),
+            Self::SpenderPoisoning => CallReviewError::PoisonedSpender.message().into(),
         }
     }
 }
@@ -120,6 +126,7 @@ impl RiskFlag {
             ),
             Self::UndecodedSwap => ("review.flag.undecodedSwap", vec![]),
             Self::AddressPoisoning => ("review.flag.addressPoisoning", vec![]),
+            Self::SpenderPoisoning => ("review.flag.spenderPoisoning", vec![]),
         };
         ReviewText { key, facts }
     }

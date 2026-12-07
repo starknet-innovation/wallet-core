@@ -95,6 +95,9 @@ pub struct ActivityEntry {
     /// A gasless execution signed for the relay with no transaction hash yet (`hash` is then the
     /// signed message's); `None` on every other row.
     pub relay: Option<RelayExecution>,
+    /// A status read returned a real finality for this hash (`seenOnChain`); absent on rows
+    /// written before it and on rows never observed.
+    pub seen_on_chain: Option<bool>,
     pub status: TxStatus,
     pub submitted_at: u64,
     /// The unit price known when this wallet submitted a public send; never back-filled.
@@ -167,6 +170,9 @@ pub fn entry_to_json(entry: &ActivityEntry) -> Value {
     if let Some(relay) = &entry.relay {
         map.insert("relay".into(), relay_json(relay));
     }
+    if let Some(v) = entry.seen_on_chain {
+        map.insert("seenOnChain".into(), json!(v));
+    }
     map.insert("status".into(), json!(status_text(entry.status)));
     map.insert("submittedAt".into(), json!(entry.submitted_at));
     if let Some(price) = &entry.submitted_price {
@@ -192,7 +198,7 @@ fn safe_count(value: &JsValue) -> Option<u64> {
 
 /// Reads a stored or fixture entry; `None` unless it passes `isActivityEntry`.
 pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
-    const KEYS: [&str; 21] = [
+    const KEYS: [&str; 22] = [
         "accountId",
         "amount",
         "counterparty",
@@ -207,6 +213,7 @@ pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
         "notFoundCount",
         "origin",
         "relay",
+        "seenOnChain",
         "status",
         "submittedAt",
         "submittedPrice",
@@ -287,6 +294,11 @@ pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
             None => None,
             Some(_) => Some(relay_execution(&nested("relay")?)?),
         },
+        seen_on_chain: match value.get("seenOnChain") {
+            None => None,
+            Some(JsValue::Bool(b)) => Some(*b),
+            Some(_) => return None,
+        },
         status: parse_status(&text("status")?)?,
         submitted_at: safe_count(value.get("submittedAt")?)?,
         submitted_price: submitted,
@@ -346,6 +358,7 @@ pub fn on_chain_activity_entry(
         kind: ActivityKind::Transfer,
         network,
         not_found_count: None,
+        seen_on_chain: None,
         origin: None,
         status: TxStatus::Accepted,
         submitted_at: timestamp_ms,

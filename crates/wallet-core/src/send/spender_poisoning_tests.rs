@@ -1,10 +1,14 @@
-//! `verify-spender-poisoning.test.ts` (Bramble #1038, head `52013b8f`), through the one refusal
-//! every batch takes (`refuse_poisoned`). Calldata is felts here, so the extension's decimal
-//! spellings of a spender are the same case as their hex.
+//! `verify-spender-poisoning.test.ts` (Bramble #1038, merged as `c5aef7424`), through the one
+//! refusal every batch takes (`refuse_poisoned`) and the flags a queued card shows
+//! (`verify_calls_for_card`, the extension's `verifyCalls(..).flags`). Calldata is felts here, so
+//! the extension's decimal spellings of a spender are the same case as their hex.
 
 use super::*;
 use crate::catalog::TokenInfo;
 use crate::send::call_decode::spender_felt_index;
+use crate::send::invoke::verify_calls_for_card;
+use crate::send::review_flags::ReviewContext;
+use crate::NetworkId;
 
 const ACCOUNT: &str = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcde";
 const ETH: &str = "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
@@ -28,7 +32,8 @@ fn call(contract: &str, entrypoint: &str, calldata: &[&str]) -> Call {
     }
 }
 
-fn refused(calls: &[Call]) -> Result<(), CallReviewError> {
+/// The extension's `context`: ETH tracked, `NFT` watched, the contact saved.
+fn with_context<T>(read: impl FnOnce(&ReviewContext) -> T) -> T {
     let tokens = [TokenInfo {
         address: ETH.into(),
         decimals: 18,
@@ -36,14 +41,46 @@ fn refused(calls: &[Call]) -> Result<(), CallReviewError> {
         symbol: "ETH".into(),
     }];
     let nft_contracts = [NFT.to_string()];
-    let known = Known {
-        tokens: &tokens,
-        nft_contracts: &nft_contracts,
-    };
-    refuse_poisoned(&felt(ACCOUNT), calls, &known, &[], &[felt(CONTACT)])
+    let trusted = [felt(CONTACT)];
+    read(&ReviewContext {
+        known: Known {
+            tokens: &tokens,
+            nft_contracts: &nft_contracts,
+        },
+        trusted: &trusted,
+        ..ReviewContext::default()
+    })
+}
+
+fn refused(calls: &[Call]) -> Result<(), CallReviewError> {
+    with_context(|context| {
+        refuse_poisoned(&felt(ACCOUNT), calls, &context.known, &[], context.trusted)
+    })
+}
+
+/// `verifyCalls(calls, context).flags` on a queued card: each flag's code, key and sentence.
+fn card(calls: &[Call]) -> Vec<(&'static str, &'static str, String)> {
+    with_context(|context| {
+        let reviewed = verify_calls_for_card(NetworkId::Mainnet, &felt(ACCOUNT), calls, context);
+        reviewed
+            .iter()
+            .flat_map(|call| &call.flags)
+            .map(|flag| (flag.code(), flag.text().key, flag.message()))
+            .collect()
+    })
 }
 
 const SPENDER: Result<(), CallReviewError> = Err(CallReviewError::PoisonedSpender);
+const SPENDER_SENTENCE: &str = "The approved address closely mimics an address you saved or paid \
+     but is a different account. Re-check every character before approving.";
+
+fn spender_flag() -> (&'static str, &'static str, String) {
+    (
+        "address-poisoning",
+        "review.flag.spenderPoisoning",
+        SPENDER_SENTENCE.into(),
+    )
+}
 
 #[test]
 fn spender_felt_index_reads_felt_zero_for_every_grant_spelling_and_nothing_else() {
@@ -67,11 +104,7 @@ fn a_lookalike_spender_is_refused_with_the_spender_sentence() {
         refused(&[call(ETH, "approve", &[CONTACT_TWIN, "0x64", "0x0"])]),
         SPENDER
     );
-    assert_eq!(
-        SPENDER.unwrap_err().to_string(),
-        "The address this allows closely mimics an address you saved or paid but is a different \
-         account. Re-check every character before approving."
-    );
+    assert_eq!(SPENDER.unwrap_err().to_string(), SPENDER_SENTENCE);
     // Both increase spellings, an increase by zero included.
     for entrypoint in ["increase_allowance", "increaseAllowance"] {
         assert_eq!(
@@ -131,6 +164,52 @@ fn grants_that_are_not_poisoned_are_unchanged() {
         assert_eq!(
             refused(&[call(ETH, "approve", &[spender, "0x1", "0x0"])]),
             Ok(())
+        );
+    }
+}
+
+// `verifyCalls` raises `address-poisoning` with the spender sentence, last among the call's
+// flags, so a dapp's card (an invoke, an outside execution, a presented multisig's invoke) is
+// Deny-only from the start rather than refused only at approval.
+#[test]
+fn a_queued_card_flags_a_lookalike_spender_or_operator_with_the_spender_sentence() {
+    let approve = card(&[call(ETH, "approve", &[CONTACT_TWIN, "0x64", "0x0"])]);
+    assert_eq!(approve.last(), Some(&spender_flag()));
+    // A twin of the account itself.
+    let own = card(&[call(ETH, "approve", &[ACCOUNT_TWIN, "0x1", "0x0"])]);
+    assert_eq!(own.last(), Some(&spender_flag()));
+    for entrypoint in ["set_approval_for_all", "setApprovalForAll"] {
+        let operator = card(&[call(NFT, entrypoint, &[CONTACT_TWIN, "0x1"])]);
+        assert!(
+            operator.contains(&spender_flag()),
+            "{entrypoint}: {operator:?}"
+        );
+    }
+    // A payee keeps the payee sentence; only the spender's is new.
+    let paid = card(&[call(ETH, "transfer", &[CONTACT_TWIN, "0x1", "0x0"])]);
+    assert_eq!(
+        paid.last().map(|flag| flag.1),
+        Some("review.flag.addressPoisoning")
+    );
+}
+
+#[test]
+fn a_queued_card_raises_no_spender_flag_for_a_trusted_spender_or_a_revoke() {
+    for calls in [
+        [call(ETH, "approve", &[CONTACT, "0x1", "0x0"])],
+        [call(ETH, "approve", &[ACCOUNT, "0x1", "0x0"])],
+        [call(ETH, "approve", &[CONTACT_TWIN, "0x0", "0x0"])],
+        [call(NFT, "set_approval_for_all", &[CONTACT_TWIN, "0x0"])],
+        [call(
+            ETH,
+            "decrease_allowance",
+            &[CONTACT_TWIN, "0x5", "0x0"],
+        )],
+    ] {
+        let flags = card(&calls);
+        assert!(
+            flags.iter().all(|flag| flag.0 != "address-poisoning"),
+            "{flags:?}"
         );
     }
 }

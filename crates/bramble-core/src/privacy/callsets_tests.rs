@@ -472,11 +472,11 @@ fn estimates() -> Value {
 }
 
 fn tx_reply(id: u64, value: Value) -> crate::StepReply {
-    crate::StepReply::Rpc {
+    crate::StepReply::rpc(
         id,
-        body: json!({"jsonrpc":"2.0","id":id,"result":value}).to_string(),
-        now_ms: NOW,
-    }
+        json!({"jsonrpc":"2.0","id":id,"result":value}).to_string(),
+        NOW,
+    )
 }
 
 fn finish_state(read: &crate::MultisigStateRead, guids: &[String], nonce: &str) {
