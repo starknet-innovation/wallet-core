@@ -7,7 +7,7 @@ use bramble_core::{
 };
 use serde_json::{json, Value};
 
-use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, NOW, PASSWORD};
+use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, NOW, PASSWORD, PHRASE};
 
 fn start() -> PrivacyReply {
     PrivacyReply::Start { now_ms: NOW }
@@ -210,12 +210,60 @@ fn rejects_duplicate_registration_and_releases_the_scope_on_refusal() {
         .clone()
         .prepare_strk20_registration(account.clone())
         .unwrap();
+    let (own_key, _) = bramble_core::testing::strk20_viewing_public_key(
+        PHRASE,
+        starknet_wallet_core::accounts::Ladder::Account,
+        0,
+        NetworkId::Mainnet,
+    )
+    .unwrap();
     let (registration, _) = registration_read(&session);
     assert!(matches!(
-        session.advance(rpc(registration, json!(["0x1"]))),
+        session.advance(rpc(registration, json!([own_key]))),
         Err(Strk20ProofError::AlreadyRegistered)
     ));
-    assert!(!core.unlock_strk20_pending_write(account).unwrap());
+    assert!(!core.unlock_strk20_pending_write(account.clone()).unwrap());
+
+    // Another wallet's key is not "already active": it is the final other-wallet refusal.
+    let session = core
+        .clone()
+        .prepare_strk20_registration(account.clone())
+        .unwrap();
+    let (registration, _) = registration_read(&session);
+    let refusal = session
+        .advance(rpc(registration, json!(["0x1"])))
+        .err()
+        .expect("refused");
+    assert_eq!(
+        refusal.to_string(),
+        "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
+    );
+    assert!(matches!(refusal, Strk20ProofError::OtherWallet));
+    assert!(!core.unlock_strk20_pending_write(account.clone()).unwrap());
+
+    // An unreadable key, or none in time, is the extension's retryable `unchecked`.
+    for reply in [Some(json!([])), None] {
+        let session = core
+            .clone()
+            .prepare_strk20_registration(account.clone())
+            .unwrap();
+        let (registration, _) = registration_read(&session);
+        let refusal = match reply {
+            Some(result) => session.advance(rpc(registration, result)),
+            None => session.advance(PrivacyReply::TransportFailure {
+                id: registration,
+                now_ms: NOW,
+            }),
+        }
+        .err()
+        .expect("refused");
+        assert_eq!(
+            refusal.to_string(),
+            "Couldn't check this account's privacy setup. Try again."
+        );
+        assert!(matches!(refusal, Strk20ProofError::RegistrationUnchecked));
+        assert!(!core.unlock_strk20_pending_write(account.clone()).unwrap());
+    }
 }
 
 #[test]

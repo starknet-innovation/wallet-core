@@ -235,11 +235,19 @@ pub fn restriction(
 /// one this wallet would register. `own` is derived only then; a failed derivation answers false.
 pub fn registered_elsewhere(gathered: &Gathered, own: impl FnOnce() -> Option<Felt>) -> bool {
     match gathered.get(Read::PoolKey) {
+        // Zero is checked first so `own` is derived only when it can matter.
         Some([registered]) if *registered != Felt::ZERO => {
-            own().is_some_and(|own| own != *registered)
+            own().is_some_and(|own| foreign_registration(registered, &own))
         }
         _ => false,
     }
+}
+
+/// `isForeignStrk20Registration`: `registered`, the key a privacy pool holds for an account, is
+/// one this wallet would not register (`own`). Zero (never registered) and a match are not. The
+/// one rule for the recovery advisory and every private action's refusal.
+pub fn foreign_registration(registered: &Felt, own: &Felt) -> bool {
+    *registered != Felt::ZERO && registered != own
 }
 
 /// The public viewing key this wallet would register for the account at `index` on `ladder` in
