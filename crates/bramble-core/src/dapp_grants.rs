@@ -95,9 +95,6 @@ impl DappSession {
         }
         let dir = self.wallet.data_dir();
         self.wallet.with_session(true, |session| {
-            // Read before the vault write, so a side file that cannot be opened refuses with
-            // nothing changed (the extension writes the vault first).
-            let multisig = dapp_multisig::revoked(dir, session, &origin, id)?;
             if let Some(next) =
                 without_origin_access(&session.payload.kept.origin_grants, &origin, id)
             {
@@ -106,12 +103,9 @@ impl DappSession {
                     Ok(())
                 })?;
             }
-            // Ceiling: a side-file write that fails after the vault commit leaves the vault half
-            // revoked, as the extension's two stores do; a retry finishes it.
-            let multisig = match multisig {
-                Some(revoked) => dapp_multisig::write_revoked(dir, session, revoked)?,
-                None => dapp_multisig::site_grants(dir, session),
-            };
+            // The vault first, as the extension: a side file that cannot be opened refuses only
+            // its own half and never keeps a vault grant live. A retry finishes it.
+            let multisig = dapp_multisig::revoke(dir, session, &origin, id)?;
             Ok(sites(&session.payload.kept.origin_grants, &multisig))
         })
     }

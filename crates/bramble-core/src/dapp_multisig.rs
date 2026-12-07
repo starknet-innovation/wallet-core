@@ -220,31 +220,26 @@ pub(crate) fn site_grants(dir: &Path, session: &Session) -> Vec<OriginGrant> {
         .unwrap_or_default()
 }
 
-/// `multisigGrants.revoke`'s next state: `origin`'s grant without `multisig_id`, or without the
-/// site, the selection kept; `None` when nothing changes. A document that does not validate
-/// grants nothing and is left as it is, since rewriting it would drop the unknown selection that
-/// keeps the vault account hidden. A file that cannot be opened is refused (`GRANTS_UNREADABLE`).
-/// Write the state with `write_revoked`, under the same session hold.
-pub(crate) fn revoked(
+/// `multisigGrants.revoke`: `origin`'s grant without `multisig_id`, or without the site, the
+/// selection kept; returns every site's multisig grant after it. Nothing is written when nothing
+/// changes, or when the document does not validate (it grants nothing, and rewriting it would
+/// drop the unknown selection that keeps the vault account hidden). A file that cannot be opened
+/// is refused (`GRANTS_UNREADABLE`).
+pub(crate) fn revoke(
     dir: &Path,
     session: &Session,
     origin: &str,
     multisig_id: Option<&str>,
-) -> Result<Option<MultisigDapp>, CoreError> {
-    Ok(load(dir, session)?.and_then(|state| {
-        let grants = without_origin_access(&state.grants, origin, multisig_id)?;
-        Some(MultisigDapp { grants, ..state })
-    }))
-}
-
-/// Seals a state `revoked` returned; returns its grants.
-pub(crate) fn write_revoked(
-    dir: &Path,
-    session: &Session,
-    state: MultisigDapp,
 ) -> Result<Vec<OriginGrant>, CoreError> {
-    seal(dir, session, &state)?;
-    Ok(state.grants)
+    let Some(state) = load(dir, session)? else {
+        return Ok(Vec::new());
+    };
+    let Some(grants) = without_origin_access(&state.grants, origin, multisig_id) else {
+        return Ok(state.grants);
+    };
+    let next = MultisigDapp { grants, ..state };
+    seal(dir, session, &next)?;
+    Ok(next.grants)
 }
 
 /// A multisig presented on the active network: its record (`None` when the registry no longer

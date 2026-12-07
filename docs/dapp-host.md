@@ -88,7 +88,7 @@ account with its name (`account_display_name`, or the multisig's name) and
 show Disconnect all. `revoke_origin(origin, Some(id))` disconnects one account, and
 `revoke_origin(origin, None)` disconnects the site. Each returns the new list. Both need the
 wallet unlocked. A multisig side file that cannot be opened lists vault accounts only, and a
-revoke then refuses without changing anything.
+revoke then removes the vault grant and refuses (`Storage`); re-read the list.
 
 ## accountsChanged
 

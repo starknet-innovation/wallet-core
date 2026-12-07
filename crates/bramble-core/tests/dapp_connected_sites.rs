@@ -312,10 +312,11 @@ fn locked_lists_and_revokes_nothing() {
     assert_eq!(w.dapp.connected_sites().unwrap(), before);
 }
 
-// `multisig-grants.ts`: a ledger that can't be read lists nothing and refuses a revoke. Mobile
-// checks it before the vault write, so the refusal changes nothing.
+// `multisig-grants.ts`: a ledger that can't be read lists nothing and refuses its half of a
+// revoke. The vault half is written first, as `origins-ops.ts` does, so a broken side file never
+// keeps a vault grant live.
 #[test]
-fn a_side_file_that_cannot_be_opened_lists_vault_grants_and_refuses_a_revoke() {
+fn a_side_file_that_cannot_be_opened_still_revokes_the_vault_grant() {
     for bytes in CORRUPT {
         let w = wallet();
         std::fs::write(w.dir.path().join("multisig-dapp.json"), bytes).unwrap();
@@ -324,13 +325,22 @@ fn a_side_file_that_cannot_be_opened_lists_vault_grants_and_refuses_a_revoke() {
             site(BETA, vec![vault(&w.first)]),
         ];
         assert_eq!(w.dapp.connected_sites().unwrap(), vault_only, "{bytes}");
-        let before = files(w.dir.path());
         let refused = w.dapp.revoke_origin(ALPHA.into(), None);
         assert_eq!(
             reason(refused.unwrap_err()),
             "Couldn't read your connected sites. Try again."
         );
-        assert_eq!(files(w.dir.path()), before, "{bytes}");
+        let side = std::fs::read(w.dir.path().join("multisig-dapp.json")).unwrap();
+        assert_eq!(side, bytes.as_bytes(), "{bytes}");
+        assert_eq!(
+            w.dapp.connected_sites().unwrap(),
+            [site(BETA, vec![vault(&w.first)])],
+            "{bytes}"
+        );
+        assert_eq!(
+            silent_accounts(&w, ALPHA),
+            DappReply::Result { json: "[]".into() }
+        );
     }
 }
 

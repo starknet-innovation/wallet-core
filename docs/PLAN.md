@@ -545,10 +545,10 @@ but are recorded nowhere.
   (`provider/multisig-grants.ts:261-298`). Then `accountsChanged` is broadcast
   (`background/runtime/events.ts:93`), and each tab's bridge re-reads its origin's accounts.
   *Done* (this PR): `DappSession::connected_sites()` and `revoke_origin(origin, account_id)`
-  (`dapp_grants.rs`), over `grants::connected_sites` and `without_origin_access`, with the side
-  file through `dapp_multisig::revoked`. Each site lists entries (id, address, multisig) rather
-  than the extension's id lists. One divergence: a side file that cannot be opened refuses the
-  revoke before the vault write, where the extension writes the vault first. `docs/dapp-host.md`
+  (`dapp_grants.rs`), over `without_origin_access`, with the side file through
+  `dapp_multisig::revoke`. Each site lists entries (id, address, multisig) rather
+  than the extension's id lists. As in the extension, the vault is written first, so a side file that
+  cannot be opened refuses only its own half. `docs/dapp-host.md`
   gives the host every `accountsChanged` trigger. Hiding an account keeps its grants and removing
   a multisig drops them, in both (`account-visibility-ops.ts:118-140`,
   `multisig-account-ops.ts:186-190`; `account_visibility.rs`, `dapp_multisig::forget`). Neither
