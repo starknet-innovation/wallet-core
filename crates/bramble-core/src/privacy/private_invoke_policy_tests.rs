@@ -1,5 +1,6 @@
 use super::*;
 use wallet_core::privacy::proof::CollectPolicy;
+use wallet_core::send::calls::Call;
 
 const ACCOUNT: &str = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcde";
 const ETH: &str = "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
