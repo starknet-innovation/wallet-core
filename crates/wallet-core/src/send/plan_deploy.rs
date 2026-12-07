@@ -355,8 +355,10 @@ impl Plan {
         let gateway_hosts = self.policy.gateway_hosts;
         let code = match judge::write_refusal(body, status?, url.as_deref(), gateway_hosts)? {
             judge::WriteRefusal::RateLimited => {
+                // Read as the node's own rate-limit code (`RPC_RATE_LIMIT_CODE`), which the
+                // extension also refuses (`endpointRefusal`): a code-less error is not a refusal.
                 let refused = Answer::Error {
-                    code: None,
+                    code: Some(-32_005),
                     text: String::new(),
                 };
                 return Some(self.on_reply(host, expect, Some(refused)));
