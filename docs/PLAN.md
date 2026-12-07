@@ -517,8 +517,9 @@ but are recorded nowhere.
   *Port.* `rename_multisig(multisig_id, name: Option<String>)` over `multisig_store` with
   `isMultisigName`'s rule, and the same rule for setup.
 
-- **A8 Multisig refresh: the next configuration (P1).** *Partly done: the reconcile and stale
-  marking (`WalletCore::refresh_multisig`); the `SignerLinked` read is left.*
+- **A8 Multisig refresh: the next configuration (P1).** *Done in the core (the reconcile and
+  stale marking, `WalletCore::refresh_multisig`; the `SignerLinked` read,
+  `MultisigSignerRead`); the Bramble generator line below is owed.*
   *Extension.* Refresh (`refreshMultisig`, `multisig-ops.ts:405-470`) runs, in order,
   `reconcileArgentCurrentConfig` (`multisig-config-reconcile.ts:204-264`),
   `enrichArgentAddressOnlyWatch` (`:122-170`), `recoverStaleIntentsFor` (A20),
@@ -543,15 +544,24 @@ but are recorded nowhere.
   log and `multisig_store::advance_config`), the enrich (a matching deployment becomes
   `currentConfig`; an address-only record resolves as `add_multisig` does), `settle`, and
   `markChangedIntentsStale` (`stale_on_config`, `multisig_guard::mark_config_stale`); a read
-  that is not `Available` writes nothing. The apps refresh through it, no longer through
-  `add_multisig`, which keeps the extension's add. Keys still resolve only from the wallet and
-  its contacts, and no `unsupported-signers` is reported: `SignerLinked` is not read.
-  *Left.* The `SignerLinked` read (`getArgentMultisigSignerPublicKeys`,
-  `packages/features/multisig/src/chain.ts:238-353`): a pinned block, the deployment block by
-  bisection of `getClassHashAt`, `starknet_getEvents` pages of 100 (at most 256), each event
-  decoded and checked against its GUID; its linked keys feed add and an address-only refresh,
-  its non-Stark signers are listed. Owed: a Bramble generator line pinning a `getEvents` page
-  sequence and its decoded keys and unsupported signers (`getArgentMultisigSignerPublicKeys`).
+  that is not `Available` writes nothing. The `SignerLinked` read is
+  `accounts::multisig_signers::SignerLinkedRead` (exported as `MultisigSignerRead`, started
+  from a finished `Available` authority read): chain id, the latest block pinned (re-pinned at
+  most three times on "Block not found"), the class at the pin, the deployment block by
+  bisecting `starknet_getClassHashAt` (at most 64 probes), then `starknet_getEvents` pages of
+  100 from it to the pin (at most 256 pages, each reply at most 256 KiB), each event checked
+  (a Stark key derives to its GUID, a scheme is one of `0x1`–`0x4`, two events for a GUID
+  agree). Any failure finds nothing, as `discoverArgentSigners`. `add_multisig` and
+  `refresh_multisig` take it as `signers`: its linked keys come first when resolving an
+  account with no keys, and its `unsupported_signers()` (only the list; the status enum is
+  unchanged) is the extension's `unsupported-signers`. No key crosses the FFI.
+  *Owed.* A Bramble generator line pinning the read against the extension's
+  `getArgentMultisigSignerPublicKeys` (`packages/features/multisig/src/chain.ts:322-353`): the
+  request sequence (pin, class, bisection probes, `getEvents` filters with continuation
+  tokens) and the decoded keys and unsupported signers for a page set with a Stark key, a
+  `webauthn` signer, an outsider GUID and a second page; plus its refusals (a key not deriving
+  to its GUID, conflicting events, an unknown scheme). Today's tests reuse
+  `chain-reads.test.ts:298-420`'s values by hand.
 
 - **A9 Connected sites (#972/#987; P16).**
   *Extension.* Settings lists each site and the accounts it can see, and disconnects one
@@ -812,7 +822,7 @@ Bramble's choices in `bramble-core`, then a mobile PR that takes the tag.
 
 Needed now:
 
-- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename), A8 (refresh's next configuration and stale marking; the `SignerLinked` read left), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
+- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
   co-signer signatures, check the threshold, build the execute transaction, and change signers.
   It builds on `accounts::multisig*`, 2.5b's coordination and `send/sign.rs`. Its fixtures are
   G5's (Bramble #998, `extension-multisig-transactions*.json`).

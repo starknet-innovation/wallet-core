@@ -16,6 +16,7 @@ pub mod multisig_change;
 pub mod multisig_declared;
 pub mod multisig_read;
 pub mod multisig_records;
+pub mod multisig_signers;
 pub mod scan;
 mod scan_rules;
 pub mod signer_account;

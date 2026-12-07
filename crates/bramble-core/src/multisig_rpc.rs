@@ -20,7 +20,7 @@ use crate::{felt, multisig_constants, CoreError};
 pub use wallet_core::accounts::multisig_read::MultisigAuthorityStatus;
 
 /// Outcome of one authority read, as the extension's `ArgentMultisigAuthorityStatus` minus
-/// `unsupported-signers`, which needs `SignerLinked` event discovery (deferred).
+/// `unsupported-signers`, which is a non-empty `MultisigSignerRead::unsupported_signers`.
 #[uniffi::remote(Enum)]
 pub enum MultisigAuthorityStatus {
     Available,

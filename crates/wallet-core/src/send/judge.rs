@@ -105,13 +105,8 @@ pub enum ClassHashAnswer {
 pub fn class_hash(answer: Option<Answer>) -> ClassHashAnswer {
     match answer {
         Some(Answer::Result(_)) => ClassHashAnswer::Deployed,
-        Some(Answer::Error { code, text }) => {
-            if code == Some(20) || text.contains("contract not found") {
-                ClassHashAnswer::Undeployed
-            } else {
-                ClassHashAnswer::NodeError
-            }
-        }
+        Some(Answer::Error { .. }) if contract_not_found(&answer) => ClassHashAnswer::Undeployed,
+        Some(Answer::Error { .. }) => ClassHashAnswer::NodeError,
         None => ClassHashAnswer::Unreadable,
     }
 }
@@ -146,6 +141,16 @@ pub fn class_value(answer: Option<Answer>) -> ClassValue {
 pub fn block_not_found(answer: &Option<Answer>) -> bool {
     match answer {
         Some(Answer::Error { code, text }) => *code == Some(24) || text.contains("block not found"),
+        _ => false,
+    }
+}
+
+/// `isContractNotFoundError`: JSON-RPC 20, or a message naming it in any case.
+pub fn contract_not_found(answer: &Option<Answer>) -> bool {
+    match answer {
+        Some(Answer::Error { code, text }) => {
+            *code == Some(20) || text.contains("contract not found")
+        }
         _ => false,
     }
 }
