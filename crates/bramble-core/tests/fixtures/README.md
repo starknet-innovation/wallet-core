@@ -93,6 +93,15 @@ phrase's accounts 0–2 (the shared viewing key from account 9): the key and `Ca
 rows with and without a relay `plan`, co-signing, the relay's quote and execute bodies and claim
 slots over scripted node, paymaster and prover replies, and each refusal and import verdict.
 
+An eighth exception: `extension-privacy-rules.json` (A5, another wallet's registration) comes from
+Bramble `2f95092553eb48e0e5864419ca13d88f01ed02f0` (`fixtures/a5-privacy-other-wallet`, cut from
+`feature/mobile-wallet` at `88c0cf7c2`, not yet merged). Every earlier line is unchanged; it adds
+an `other-wallet` reading to the static and journey rows, an `other-wallet` discovery result to
+every journey, and a `registration` table: `isForeignStrk20Registration` over parity accounts 0
+and 1's viewing public keys, and `strk20RegistrationBlock` over scripted `get_public_key`
+replies read through the runtime's `readStrk20PublicKey` (`scripts/mobile-privacy-registration.ts`),
+with the `starknet_call` each sent. The replies are the generator's.
+
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
@@ -116,7 +125,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `nostr-coordination-parity-paging.json` | `mobile-assets/write-nostr-coordination-parity.ts` | `c57293ac4507bc310ffdb1510e508f829d589615e3757597d8e52a8d20a147a5` |
 | `portfolio-parity.jsonl` | `mobile-parity-portfolio/` | `dbfb6119814faba09197ef127c1f8e4e01413579d6624a4e2c2dcfcd15cb71ce` |
 | `extension-privacy-copy.json` | `generate-mobile-privacy-vectors.ts` | `62ef74e7e64fb79e01c00a5c95350d3ddd719340c5a50ee31e181ef7dff82838` |
-| `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `771a2b7c98f8bc699b530305f6996aec2b150f96aec4bd4c5fe20358c45c20cd` |
+| `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `5c47b5332279c07ded31ea901ac459d47114792acc184a39aa79fedd59eb7b5f` |
 | `extension-privacy-wire.json` | `generate-mobile-privacy-vectors.ts` | `9ff8f46ea3f2f48e365bdc9164798843b255607662d3211b98b809cb7a553305` |
 | `extension-strk20-primitives.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-primitives.ts`) | `d375aaebaf5f9d065b75ef29092b21902a56ceb4a66be7daec3206655c9495b4` |
 | `extension-strk20-shadow.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow.ts`) | `fb4d030acc502f4270b0096ca760b7836737b8c178e5a148dd6e10957dab7b56` |

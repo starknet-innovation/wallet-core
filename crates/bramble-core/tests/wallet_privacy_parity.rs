@@ -8,8 +8,8 @@
 use crate::wallet_privacy_support as privacy_support;
 
 use bramble_core::testing::{privacy as hooks, strk20_viewing_key, strk20_viewing_public_key};
-use bramble_core::{Ladder, NetworkId};
-use privacy_support::{wire, PHRASE};
+use bramble_core::{Ladder, NetworkId, PrivacyFailure, PrivacyPurpose, Strk20ProofError};
+use privacy_support::{drive, mainnet_plan, steady, wallet, wire, Script, PHRASE};
 use serde_json::Value;
 use starknet_wallet_core::{derive_strk20_viewing_key, Felt, SecretFelt};
 
@@ -79,4 +79,75 @@ fn routing_matches_and_ohttp_is_never_routed() {
         );
     }
     assert!(!bramble_core::privacy_configured(NetworkId::Sepolia));
+}
+
+/// `strk20RegistrationBlock` over the extension's scripted `get_public_key` replies, through
+/// mobile's read plan for the same account (parity account 0, whose viewing public key the core
+/// derives itself): zero and this wallet's key read on, another wallet's ends the read before any
+/// key-bearing body, and an unreadable key is retried, then refused.
+#[test]
+fn the_pool_key_check_matches_strk20_registration_block() {
+    let rules = crate::privacy_support::rules();
+    let registration = &rules["registration"];
+    let (_dir, core) = wallet();
+    let texts = &registration["texts"];
+    assert_eq!(
+        Strk20ProofError::OtherWallet.to_string(),
+        text(&texts["otherWallet"])
+    );
+    for row in registration["blocks"].as_array().unwrap() {
+        // Mobile derives its own key inside the core; the only failure is a locked vault
+        // (`PrivacyFailure::Locked`, `wallet_privacy_plan.rs`).
+        if text(&row["derivation"]) == "fails" {
+            continue;
+        }
+        let script = Script {
+            pool_key: Some(text(&row["reply"]).into()),
+            ..Script::default()
+        };
+        let run = drive(&mainnet_plan(&core), script, &mut steady);
+        // The same `starknet_call`: pool, `get_public_key`, the account, at the same block.
+        let (body, _) = run
+            .rpcs
+            .iter()
+            .find(|(_, purpose)| *purpose == PrivacyPurpose::PoolKey)
+            .expect("a pool-key read");
+        let sent: Value = serde_json::from_str(body).unwrap();
+        let theirs = &row["calls"][0]["params"];
+        let felt_of = |v: &Value| Felt::from_hex(text(v)).unwrap();
+        for field in ["contract_address", "entry_point_selector"] {
+            assert_eq!(
+                felt_of(&sent["params"]["request"][field]),
+                felt_of(&theirs["request"][field]),
+                "{field}"
+            );
+        }
+        let calldata = &sent["params"]["request"]["calldata"];
+        assert_eq!(calldata.as_array().unwrap().len(), 1);
+        assert_eq!(felt_of(&calldata[0]), felt_of(&registration["address"]));
+        assert_eq!(sent["params"]["block_id"], theirs["block_id"], "{row}");
+        let posts = run.posts.len();
+        match row["block"]["privacyBlocker"].as_str() {
+            None => {
+                assert_eq!(run.count(PrivacyPurpose::PoolKey), 1, "{row}");
+                assert!(run.count(PrivacyPurpose::PreflightCheck) >= 1, "{row}");
+            }
+            Some("other-wallet") => {
+                assert_eq!(run.outcome, Some(Err(PrivacyFailure::OtherWallet)), "{row}");
+                assert_eq!(posts, 0, "{row}");
+            }
+            // The extension answers PRIVACY_REGISTRATION_UNCHECKED (`service`); the plan
+            // retries the read, then fails with the generic `ServiceUnavailable`.
+            Some("service") => {
+                assert_eq!(
+                    run.outcome,
+                    Some(Err(PrivacyFailure::ServiceUnavailable)),
+                    "{row}"
+                );
+                assert!(run.count(PrivacyPurpose::PoolKey) > 1, "{row}");
+                assert_eq!(posts, 0, "{row}");
+            }
+            other => panic!("blocker {other:?}"),
+        }
+    }
 }

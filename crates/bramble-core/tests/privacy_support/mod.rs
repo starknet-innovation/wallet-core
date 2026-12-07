@@ -56,6 +56,7 @@ pub fn rules() -> Value {
         &mut value,
         &["compactAmounts", "journeys", "static", "unified"],
     );
+    decode_rows(&mut value["registration"], &["blocks", "foreign"]);
     value
 }
 

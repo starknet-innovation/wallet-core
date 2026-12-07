@@ -132,6 +132,8 @@ pub struct Script {
     pub preflight: VecDeque<(u16, Vec<u8>)>,
     pub pages: VecDeque<(u16, Vec<u8>)>,
     pub fee: VecDeque<String>,
+    /// The pool's `get_public_key` reply, for every read of it; `None` answers zero.
+    pub pool_key: Option<String>,
 }
 
 fn replies(value: &Value) -> VecDeque<(u16, Vec<u8>)> {
@@ -155,6 +157,7 @@ impl Script {
             None => script["pages"].clone(),
         };
         Self {
+            pool_key: None,
             preflight: replies(&script["preflight"]),
             pages: replies(&pages),
             fee: script["fee"]
@@ -230,10 +233,11 @@ pub fn drive(plan: &PrivacyReadPlan, mut script: Script, clock: &mut dyn FnMut(u
                     PrivacyPurpose::ChainId => {
                         format!(r#"{{"jsonrpc":"2.0","id":{id},"result":"{MAINNET_CHAIN}"}}"#)
                     }
-                    // Zero clears the pool-key check; these scripts pin the service read after it.
-                    PrivacyPurpose::PoolKey => {
-                        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#)
-                    }
+                    // Zero clears the pool-key check unless the script pins the pool's answer.
+                    PrivacyPurpose::PoolKey => match &script.pool_key {
+                        Some(reply) => reply.replace("\"id\":0", &format!("\"id\":{id}")),
+                        None => format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#),
+                    },
                     _ => script
                         .fee
                         .pop_front()
