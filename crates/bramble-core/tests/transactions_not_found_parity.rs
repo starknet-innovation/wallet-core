@@ -88,8 +88,7 @@ fn not_found_sequences_match_reconciled_outcome() {
             // The extension's outcome carries the flag only when it changes; the stored row keeps it.
             let seen = step[1] == true || step[8] == true;
             assert_eq!(after.seen_on_chain, seen.then_some(true), "{label}");
-            // Not checked: `outcomeFailureNotice`. The extension owes a notice when a
-            // preconfirmed row is rejected (`withNotice`); `observe` sets none (see the README).
+            assert_eq!(after.failure_notice.as_deref(), step[9].as_str(), "{label}");
         }
     }
 }

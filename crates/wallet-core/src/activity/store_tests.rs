@@ -115,6 +115,16 @@ fn status_moves_forward_and_only_a_seen_transaction_disappears() {
             Some(TxStatus::Rejected)
         ]
     );
+    // `owesNotice`: a pre-confirmed row that turns rejected owes one notice; the seen pending
+    // row above owes none, as the Send flow reported its own failure.
+    let notice = |log: &mut ActivityLog, hash: &str| {
+        log.list(SCOPE)
+            .into_iter()
+            .find(|e| e.hash == hash)
+            .and_then(|e| e.failure_notice)
+    };
+    assert_eq!(notice(&mut log, "0x12").as_deref(), Some("pending"));
+    assert_eq!(notice(&mut log, "0xcd"), None);
 
     // Never seen (a synthesized pending is found, not seen): stays pending and retires.
     let unseen = Felt::from(0xefu8);

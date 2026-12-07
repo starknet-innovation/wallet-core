@@ -85,9 +85,7 @@ An eighth exception: `extension-transactions-observation.json` comes from Brambl
 `scripts/mobile-transactions-not-found.ts` and changes no other code; every other key is
 unchanged from its copy at `88c0cf7c2`. Its eight sequences run the extension's
 `reconciledOutcome` over not-found and found reports, each step's entry folding in the outcome
-before (audit A2); `transactions_not_found_parity.rs` reads them. It does not check
-`outcomeFailureNotice`: the extension owes a notice when a preconfirmed row is rejected, and
-`ActivityLog::observe` sets none.
+before (audit A2); `transactions_not_found_parity.rs` reads them, failure notice included.
 
 The STRK20 relay transcript, generated routing, and wire fixture that embeds it come from Bramble companion commit
 `1019e110be21b992a5b0790fe8f335e94c3d4371`, on `feature/mobile-wallet`. The transcript records the
