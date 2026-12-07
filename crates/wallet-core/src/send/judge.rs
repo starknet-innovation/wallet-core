@@ -13,6 +13,10 @@ use crate::kms::NetworkId;
 /// Longest reply the core parses: the one bound `rpc.rs` owns.
 use crate::rpc::MAX_RESPONSE_BYTES;
 
+#[cfg(test)]
+#[path = "judge_write_tests.rs"]
+mod write_tests;
+
 /// A transaction's chain status as the wallet reports it: the extension's `TxStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TxStatus {
@@ -257,7 +261,9 @@ pub enum WriteAnswer {
     Accepted,
     /// A well-formed hash that is not the signed one.
     Mismatch,
-    /// No usable answer: the node may or may not have accepted the write.
+    /// No usable answer: the node may or may not have accepted the write. A JSON-RPC error
+    /// without an integer `code` is one: only a node that answered gives a code, so the extension
+    /// reads any other error as transport (`isTransportRpcError`, `runRpcBroadcast`).
     Indeterminate,
     /// A determinate JSON-RPC refusal.
     NodeError,
@@ -276,9 +282,87 @@ pub fn write(answer: Option<Answer>, signed: &Felt) -> WriteAnswer {
                 None => WriteAnswer::Indeterminate,
             }
         }
+        Some(Answer::Error { code: None, .. }) => WriteAnswer::Indeterminate,
         Some(Answer::Error { .. }) => WriteAnswer::NodeError,
         None => WriteAnswer::Indeterminate,
     }
+}
+
+/// A broadcast the HTTP exchange settled before its body was read as JSON-RPC
+/// (`boundedRpcResponse`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// HTTP 429 (`RpcRefusedError`): the endpoint turned the request away.
+    RateLimited,
+    /// The wallet gateway refused it before forwarding (`RpcGatewayRefusalError`): no node holds
+    /// it. The code is one of the documented pre-forward codes.
+    Gateway(String),
+}
+
+// A gateway code body is well under this; anything longer is not one.
+const GATEWAY_BODY_LIMIT_BYTES: usize = 256;
+
+/// `PRE_FORWARD_REFUSALS` and `messageFor`: the one status the gateway writes each pre-forward
+/// code with, and the sentence shown for it. Every code but `transaction_rejected` is one of the
+/// gasless lane's (`GaslessCode::from_gateway`, checked in the tests; `send` cannot import it).
+fn pre_forward(code: &str) -> Option<(u16, &'static str)> {
+    Some(match code {
+        "transaction_rejected" => (
+            400,
+            "The network rejected this transaction. Nothing was submitted — review it again.",
+        ),
+        "invalid_screening_transaction" => (
+            400,
+            "The RPC endpoint refused this transaction. Nothing was submitted.",
+        ),
+        "address_not_allowed" => (
+            403,
+            "This account can't send through this RPC endpoint. Nothing was submitted.",
+        ),
+        "screening_denied" => (
+            403,
+            "This account can't send through this RPC endpoint for 24 hours. Nothing was submitted.",
+        ),
+        // Screening holds: the only 503s that stop before a node is asked.
+        "screening_pending" => (
+            503,
+            "This account's check is still pending. Nothing was submitted — try again shortly.",
+        ),
+        "screening_unavailable" => (
+            503,
+            "This account could not be checked. Nothing was submitted — try again.",
+        ),
+        _ => return None,
+    })
+}
+
+/// The sentence shown for a [`WriteRefusal::Gateway`] code (`messageFor`); never the body.
+pub fn gateway_refusal_message(code: &str) -> Option<&'static str> {
+    pre_forward(code).map(|(_, message)| message)
+}
+
+/// `gatewayBroadcastRefusal`, after the transport's 429 rule: a write's reply that is a refusal
+/// whatever its body says. Only an endpoint on `gateway_hosts` (by `url.hostname` alone, `http`
+/// or `https`, as `rpcEndpointClass` reads it) speaks for the gateway, and only with a body of
+/// exactly `{"error":"<code>"}` (at most 256 bytes) whose code and status are a documented
+/// pre-forward pair. Anything else, including a known code on another
+/// status or from another endpoint, is `None` and is judged as JSON-RPC.
+pub fn write_refusal(
+    body: &str,
+    status: u16,
+    url: Option<&str>,
+    gateway_hosts: &[&str],
+) -> Option<WriteRefusal> {
+    if status == 429 {
+        return Some(WriteRefusal::RateLimited);
+    }
+    let host = crate::js::url::http_hostname(url?)?;
+    if !gateway_hosts.contains(&host.as_str()) || body.len() > GATEWAY_BODY_LIMIT_BYTES {
+        return None;
+    }
+    let body = crate::js::json::parse(body)?;
+    let code = crate::rpc::gateway_error_code(&body)?;
+    (pre_forward(code)?.0 == status).then(|| WriteRefusal::Gateway(code.into()))
 }
 
 /// One status observation, as `getTransactionStatuses` reports it.
@@ -356,3 +440,7 @@ pub fn receipt_fee(answer: Option<&Answer>) -> Option<TransactionFee> {
 pub fn receipt(answer: Option<Answer>) -> bool {
     matches!(answer, Some(Answer::Result(Value::Object(_))))
 }
+
+#[cfg(test)]
+#[path = "judge_tests.rs"]
+mod tests;

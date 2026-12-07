@@ -20,6 +20,7 @@ use plan_support::{f, network, reply, NOW};
 use serde_json::{json, Value};
 use starknet_wallet_core::accounts::multisig::{predict, signer_guid_hex, ArgentMultisigConfig};
 use starknet_wallet_core::accounts::Ladder;
+use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::kms::account_key;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::multisig_deploy::{
@@ -104,6 +105,7 @@ impl PlanHost for Member {
     fn record_pending(&self, record: PendingRecord) {
         self.records.borrow_mut().push(record);
     }
+    fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {
         None
     }

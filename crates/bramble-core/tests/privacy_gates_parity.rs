@@ -9,6 +9,7 @@ use crate::privacy_support;
 use portfolio_support::networks;
 use privacy_support::{routes, rules};
 use serde_json::Value;
+use starknet_wallet_core::accounts::advisory::foreign_registration;
 use starknet_wallet_core::catalog::network_info;
 use starknet_wallet_core::portfolio::fiat::{compact_amount, portfolio_amount};
 use starknet_wallet_core::portfolio::model::{TokenBalance, TokenConfig};
@@ -24,7 +25,7 @@ use starknet_wallet_core::privacy::types::{
 };
 use starknet_wallet_core::privacy::{privacy_entry, shielded_balances_included};
 use starknet_wallet_core::send::types::DeploymentState;
-use starknet_wallet_core::{rpc, NetworkId};
+use starknet_wallet_core::{felt, rpc, NetworkId};
 
 fn text(value: &Value) -> &str {
     value.as_str().unwrap()
@@ -42,6 +43,7 @@ fn reading(name: &str) -> (NetworkId, PrivacyReading) {
             settled(PrivacyRegistration::Unregistered),
         ),
         "registered" => (NetworkId::Mainnet, settled(PrivacyRegistration::Registered)),
+        "other-wallet" => (NetworkId::Mainnet, PrivacyReading::OtherWallet),
         other => panic!("reading {other}"),
     }
 }
@@ -84,11 +86,18 @@ fn spelled_outcome(
         Outcome::Activate => "activate".into(),
         Outcome::CheckDeployment => "check".into(),
         Outcome::Discovering => "discovering".into(),
+        Outcome::Blocked(PrivacyBlocker::OtherWallet) => "blocked:other-wallet".into(),
         Outcome::Blocked(blocker) => {
             format!("blocked:{}", format!("{blocker:?}").to_lowercase())
         }
     }
 }
+
+/// `PRIVACY_OTHER_WALLET`, and token detail's final answer (`PRIVACY_OTHER_WALLET_NEXT` after it).
+const OTHER_WALLET: &str =
+    "Private balances are off for this account. Another wallet set up its privacy.";
+const OTHER_WALLET_SUMMARY: &str = "Private balances are off for this account. Another wallet set \
+     up its privacy. Use that wallet to unshield. The funds will then show here.";
 
 const ETH: &str = "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
 const STRK: &str = "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
@@ -167,6 +176,7 @@ fn static_gates_match_the_rendered_extension() {
             ("privacy-open", "Shield — add STRK to this account first") => ShieldTile::FundFirst,
             ("privacy-open", "Shield — deploy this account first") => ShieldTile::DeployFirst,
             ("privacy-open", "Activate private balances") => ShieldTile::Activate,
+            ("privacy-open", OTHER_WALLET) => ShieldTile::OtherWallet,
             other => panic!("unexpected tile {other:?}"),
         };
         assert_eq!(
@@ -179,6 +189,7 @@ fn static_gates_match_the_rendered_extension() {
             "Unavailable" => PrivateLine::Unavailable,
             "Register to start shielding" => PrivateLine::RegisterToStart,
             "Shield" => PrivateLine::Shield,
+            OTHER_WALLET => PrivateLine::OtherWallet,
             amount => PrivateLine::Amount {
                 text: amount.into(),
             },
@@ -204,6 +215,7 @@ fn static_gates_match_the_rendered_extension() {
         );
         let expected_status = match row["status"].as_str() {
             None => PrivacyStatus::Current,
+            Some(OTHER_WALLET) => PrivacyStatus::OtherWallet,
             Some(s) if s.contains("refreshing") => PrivacyStatus::Refreshing,
             Some(_) => PrivacyStatus::Unavailable,
         };
@@ -225,6 +237,7 @@ fn static_gates_match_the_rendered_extension() {
             Some("Try again") => DetailSummary::Retry,
             Some("Not available on this network") => DetailSummary::NotOnThisNetwork,
             Some("Register to start shielding") => DetailSummary::RegisterToStart,
+            Some(OTHER_WALLET_SUMMARY) => DetailSummary::OtherWallet,
             Some(amount) => DetailSummary::Amount {
                 text: amount.into(),
             },
@@ -336,6 +349,22 @@ fn unified_home_balances_match_the_extension() {
             compact_amount(text(&entry["input"]).into(), places),
             text(&entry["text"]),
             "{entry}"
+        );
+    }
+}
+
+/// `isForeignStrk20Registration` over the extension's rows: zero and this wallet's key (however
+/// padded) are clear; another wallet's is foreign. The one rule every private action reads.
+#[test]
+fn foreign_registration_matches_the_extension() {
+    let rules = rules();
+    for row in rules["registration"]["foreign"].as_array().unwrap() {
+        let registered = felt::parse(text(&row["registered"])).unwrap();
+        let own = felt::parse(text(&row["own"])).unwrap();
+        assert_eq!(
+            foreign_registration(&registered, &own),
+            row["foreign"].as_bool().unwrap(),
+            "{row}"
         );
     }
 }

@@ -56,6 +56,7 @@ pub fn rules() -> Value {
         &mut value,
         &["compactAmounts", "journeys", "static", "unified"],
     );
+    decode_rows(&mut value["registration"], &["blocks", "foreign"]);
     value
 }
 
@@ -310,6 +311,10 @@ pub fn drive(
                 let text = match purpose {
                     PrivacyPurpose::ChainId => {
                         format!(r#"{{"jsonrpc":"2.0","id":{id},"result":"{MAINNET_CHAIN}"}}"#)
+                    }
+                    // Zero clears the pool-key check; these scripts pin the service read after it.
+                    PrivacyPurpose::PoolKey => {
+                        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#)
                     }
                     _ => script
                         .fee

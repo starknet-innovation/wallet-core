@@ -1,8 +1,9 @@
 //! `PrivacyReadPlan`: mobile's FFI object around `wallet_core::privacy::plan::PrivacyReadPlan`,
 //! the core-owned state machine for one private-balance read, in the extension's `stateResponse`
-//! order (docs/privacy.md §3): chain id, preflight, note discovery when registered, pool fee. The
-//! host relays opaque bodies and replies; it cannot pick a URL, reorder a step, or see the viewing
-//! key, which is re-derived for every `Post` and never stored here.
+//! order (docs/privacy.md §3): chain id, the pool's key for the account (another wallet's ends
+//! the read `OtherWallet`), preflight, note discovery when registered, pool fee. The host relays
+//! opaque bodies and replies; it cannot pick a URL, reorder a step, or see the viewing key, which
+//! is re-derived for every `Post` and the pool-key comparison, and never stored here.
 //!
 //! The wrapper holds what ties a read to this wallet: the vault record it reads for, the session
 //! generation it was prepared in, and the plan's `PrivacyHost` (`impl PrivacyHost for

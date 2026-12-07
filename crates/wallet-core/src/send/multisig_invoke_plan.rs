@@ -450,7 +450,13 @@ impl SubmitPlan {
     }
 
     fn judge_write(&self, answer: Option<Answer>) -> MultisigStep {
-        if let Some(Answer::Error { text, .. }) = &answer {
+        // Only a coded refusal can be a fee expiry: a code-less error is transport to the
+        // extension (`runRpcBroadcast`), so its text never reaches the fee check.
+        if let Some(Answer::Error {
+            code: Some(_),
+            text,
+        }) = &answer
+        {
             if fee_expired(text) {
                 return MultisigStep::Failed(MultisigFailure::FeeExpired);
             }

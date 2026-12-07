@@ -185,10 +185,17 @@ pub enum SendCancelOutcome {
 #[uniffi::remote(Enum)]
 pub enum StepReply {
     Start,
+    /// A reply read in full. On a write, report any HTTP status this way, with `status` and the
+    /// `url` it was POSTed to: the wallet gateway's coded refusal (a 4xx or 503 from its own
+    /// host) proves nothing was sent, and HTTP 429 is a refusal.
     Rpc {
         id: u64,
         body: String,
         now_ms: u64,
+        #[uniffi(default = None)]
+        status: Option<u16>,
+        #[uniffi(default = None)]
+        url: Option<String>,
     },
     TransportFailure {
         id: u64,
@@ -323,6 +330,9 @@ pub enum SendFailureCode {
     /// no longer one of its signers (the extension's "This multisig changed since this request
     /// was reviewed."). Nothing was signed.
     MultisigAuthorityChanged,
+    /// The wallet gateway refused the write before forwarding it: nothing was submitted and no
+    /// activity row is kept. `detail` is its code; show `gateway_refusal_message(detail)`.
+    GatewayRefused,
 }
 
 /// A failure, with the hash of anything already accepted (a deployment, or an ambiguous write).
@@ -360,7 +370,8 @@ pub enum CallKind {
 }
 
 /// A batch review's annotation (`RiskFlagCode`); the transfer's are `ReviewFlag`. None blocks
-/// Confirm: a payee that mimics a trusted address refuses the batch before a plan exists.
+/// Confirm: a payee, spender or operator that mimics a trusted address refuses the batch before
+/// a plan exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum RiskFlagCode {
     UnknownContract,
@@ -370,7 +381,9 @@ pub enum RiskFlagCode {
     TokenContractRecipient,
     ForeignBeneficiary,
     UndecodedSwap,
-    /// Only on a queued dapp card (an outside execution); refused before anything is signed.
+    /// Only on a queued dapp card (an invoke or outside execution), for a lookalike payee or a
+    /// grant's lookalike spender or operator, each with its own sentence (`ReviewText::key`);
+    /// refused before anything is signed.
     AddressPoisoning,
 }
 
@@ -409,7 +422,7 @@ impl From<&wallet_core::send::review_flags::RiskFlag> for RiskFlag {
             Core::TokenContractRecipient => RiskFlagCode::TokenContractRecipient,
             Core::ForeignBeneficiary { .. } => RiskFlagCode::ForeignBeneficiary,
             Core::UndecodedSwap => RiskFlagCode::UndecodedSwap,
-            Core::AddressPoisoning => RiskFlagCode::AddressPoisoning,
+            Core::AddressPoisoning | Core::SpenderPoisoning => RiskFlagCode::AddressPoisoning,
         };
         let text = flag.text();
         Self {

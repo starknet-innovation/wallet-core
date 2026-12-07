@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::catalog::TokenInfo;
 use wallet_core::privacy::{self, config::Route, FeeAnswer};
 use wallet_core::send::calls::{
@@ -81,7 +82,7 @@ impl Shield {
         let own_key = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
-            .ok_or(Refusal::Refused)?;
+            .ok_or(Refusal::RegistrationUnchecked)?;
         let shield = Self {
             token,
             token_address,
@@ -258,7 +259,8 @@ impl ShieldChecks {
                 _ => return Err(Refusal::ServiceUnavailable),
             },
             Read::Registration => {
-                let registered = registration(body, id)?;
+                let registered =
+                    registration(body, id).map_err(|_| Refusal::RegistrationUnchecked)?;
                 let activate = registered == Felt::ZERO;
                 if self
                     .expected
@@ -269,8 +271,8 @@ impl ShieldChecks {
                 if activate && !shield.to_self {
                     return Err(Refusal::ShieldSenderUnregistered);
                 }
-                if !activate && registered != shield.own_key {
-                    return Err(Refusal::ForeignShieldRegistration);
+                if foreign_registration(&registered, &shield.own_key) {
+                    return Err(Refusal::OtherWallet);
                 }
                 self.checked.activate = activate;
             }

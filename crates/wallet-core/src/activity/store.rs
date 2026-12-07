@@ -303,6 +303,18 @@ impl<'a> ActivityLog<'a> {
         self.save_log(&log)
     }
 
+    /// Removes the scope's entries for `hash`: a write the wallet gateway refused before any node
+    /// saw it (`PlanHost::drop_pending`). Returns whether any was removed and saved.
+    pub fn forget(&mut self, account_id: &str, hash: &Felt) -> bool {
+        let mut log = self.load_log();
+        let Some(entries) = log.scopes.get_mut(account_id) else {
+            return false;
+        };
+        let before = entries.len();
+        entries.retain(|e| felt::parse(&e.hash).as_ref() != Some(hash));
+        entries.len() < before && self.save_log(&log)
+    }
+
     /// Folds one status observation into every entry for `hash` (`reconciledOutcome`; a multi-leg
     /// transaction is stored as one row per leg) and returns the first entry's resulting status, or
     /// `None` when no such entry exists.

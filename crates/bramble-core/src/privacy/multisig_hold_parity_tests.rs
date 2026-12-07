@@ -93,6 +93,7 @@ fn review(
             } => match purpose {
                 PrivacyPurpose::PoolFee => fee_read(id, &body),
                 PrivacyPurpose::ChainId => rpc(id, json!("0x534e5f4d41494e")),
+                PrivacyPurpose::PoolKey => rpc(id, json!([script.own_key])),
                 _ => panic!("unexpected balance RPC"),
             },
             Step::BalanceRead {
