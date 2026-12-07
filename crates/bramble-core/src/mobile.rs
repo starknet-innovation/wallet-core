@@ -51,6 +51,7 @@ mod dapp_watch;
 mod dapp_watch_nft;
 mod ffi_coordination;
 mod ffi_coordination_sync;
+mod ffi_multisig_rename;
 mod ffi_nft;
 mod ffi_nft_gallery;
 mod ffi_nft_read;

@@ -12,6 +12,7 @@ use crate::coordination;
 use crate::multisig_rpc::{MultisigAuthorityRead, MultisigAuthorityStatus};
 use crate::multisig_signer_read::MultisigSignerRead;
 use crate::multisig_store::{self, Deployment, Observed, PublicConfig, Record};
+use crate::multisig_tx_ops::refused;
 use crate::networks::NetworkId;
 use crate::nostr_relay;
 use crate::{felt, multisig_constants, multisig_guard, nostr, CoreError, WalletCore};
@@ -239,7 +240,7 @@ impl WalletCore {
         Ok((None, Some(observed)))
     }
 
-    fn view_by_id(&self, id: &str) -> Result<MultisigRecord, CoreError> {
+    pub(crate) fn view_by_id(&self, id: &str) -> Result<MultisigRecord, CoreError> {
         let file = multisig_store::load(self.data_dir())?;
         let record = file
             .records
@@ -346,8 +347,10 @@ impl WalletCore {
                 })
             }
         };
-        self.require_unlocked()?;
-        multisig_store::upsert_joined(self.data_dir(), record, observed)?;
+        // Under the session, as `rename_multisig`: the hold orders every write to the file.
+        self.with_session(false, |_| {
+            multisig_store::upsert_joined(self.data_dir(), record, observed)
+        })?;
         self.view_by_id(&id)
     }
 
@@ -381,25 +384,34 @@ impl WalletCore {
         };
         let class = multisig_constants::argent_multisig_class();
         let chain = ConfigSnapshot::new(class, threshold, &guids);
-        let record = multisig_guard::reconcile(dir, &record, &chain)?;
-        match multisig_store::stored_config(&record) {
-            Some(stored) if record.current_config.is_none() && matches_chain(&stored, &chain) => {
-                // A lost compare-and-set race is fine: the extension ignores it too.
-                let _ = multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
+        // Resolved before the hold, which it takes itself; only a record with no configuration
+        // needs it, and the reconcile cannot give one a configuration.
+        let joined = match multisig_store::stored_config(&record) {
+            None => Some(self.resolve_joined(&read, &id, signers.as_deref())?),
+            Some(_) => None,
+        };
+        // Under the session, as every write to the file: the hold orders them.
+        self.with_session(false, |_| {
+            let record = multisig_guard::reconcile(dir, &record, &chain)?;
+            match (multisig_store::stored_config(&record), joined) {
+                (Some(stored), _) if record.current_config.is_none() => {
+                    if matches_chain(&stored, &chain) {
+                        // A lost compare-and-set race is fine: the extension ignores it too.
+                        let _ = multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
+                    }
+                }
+                (None, Some((current_config, observed))) => {
+                    let joined = Record {
+                        current_config,
+                        ..record
+                    };
+                    multisig_store::upsert_joined(dir, joined, observed)?;
+                }
+                _ => {}
             }
-            Some(_) => {}
-            None => {
-                let (current_config, observed) =
-                    self.resolve_joined(&read, &id, signers.as_deref())?;
-                let joined = Record {
-                    current_config,
-                    ..record
-                };
-                multisig_store::upsert_joined(dir, joined, observed)?;
-            }
-        }
-        multisig_guard::settle(dir, &id)?;
-        multisig_guard::mark_config_stale(dir, &id, &chain)?;
+            multisig_guard::settle(dir, &id)?;
+            multisig_guard::mark_config_stale(dir, &id, &chain)
+        })?;
         self.view_by_id(&id)
     }
 
@@ -413,16 +425,10 @@ impl WalletCore {
         salt: String,
         deployer_account_id: String,
     ) -> Result<MultisigRecord, CoreError> {
-        let name = name
-            .map(|n| contact_card::js_trim(&n).to_string())
-            .filter(|n| !n.is_empty());
-        if name
-            .as_deref()
-            .is_some_and(|n| nostr::utf16_length(n) > multisig_constants::get().limits.name_length)
-        {
-            return Err(CoreError::InvalidInput {
-                reason: "shared account name is too long".into(),
-            });
+        // `isMultisigName`, as the extension's review request (`multisig-inputs.ts:455`): an
+        // empty or untrimmed name is refused, not trimmed. The apps trim, as its form does.
+        if !name.as_deref().is_none_or(multisig_store::is_name) {
+            return Err(refused("invalid Argent multisig deployment review request"));
         }
         let prediction = argent_multisig::predict(&config, &salt)?;
         let local = self.local_public_keys(network)?;
@@ -452,7 +458,9 @@ impl WalletCore {
             name,
             network_id: network_catalog_id(network).into(),
         };
-        multisig_store::upsert_setup(self.data_dir(), record)?;
+        self.with_session(false, |_| {
+            multisig_store::upsert_setup(self.data_dir(), record)
+        })?;
         self.view_by_id(&id)
     }
 

@@ -48,6 +48,11 @@ pub fn is_record(record: &Record) -> bool {
     )
 }
 
+/// `isMultisigName` on Bramble's name limit.
+pub fn is_name(name: &str) -> bool {
+    multisig_records::is_name(name, multisig_constants::get().limits.name_length)
+}
+
 /// Ascending, canonical, unique, non-zero GUIDs with a threshold in `1..=n`.
 pub fn is_authority(signer_guids: &[String], threshold: u32) -> bool {
     multisig_records::is_authority(
@@ -211,6 +216,17 @@ pub fn advance_config(
     file.observed.retain(|observed| observed.id != id);
     store(dir, &file)?;
     Ok(true)
+}
+
+/// Sets or clears a record's name and changes nothing else (`renameMultisigIn`). False when no
+/// record has `id`; the caller checks the name first.
+pub fn rename(dir: &Path, id: &str, name: Option<String>) -> Result<bool, CoreError> {
+    let mut file = load(dir)?;
+    let Some(record) = file.records.iter_mut().find(|record| record.id == id) else {
+        return Ok(false);
+    };
+    record.name = name;
+    store(dir, &file).map(|()| true)
 }
 
 /// Removes a record and its observed authority.

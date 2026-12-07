@@ -516,6 +516,18 @@ but are recorded nowhere.
   empty one into none, where the extension refuses both.
   *Port.* `rename_multisig(multisig_id, name: Option<String>)` over `multisig_store` with
   `isMultisigName`'s rule, and the same rule for setup.
+  *Done.* `WalletCore::rename_multisig` over `multisig_store::rename`, with the rule as
+  `accounts::multisig_records::is_name` (UTF-16 length, JavaScript `trim`) and the extension's
+  texts ("invalid Argent multisig rename request", "Argent multisig not found"); the write runs
+  under the session, so a lock cannot land mid-write. `save_multisig_setup` now refuses an
+  empty or untrimmed name ("invalid Argent multisig deployment review request") instead of
+  trimming it: the extension's background refuses both and its form trims first
+  (`multisig-deploy-ui.ts:81`, rename `multisig-runtime.ts:249`), so the apps trim and send
+  none for an empty field. A re-add (`upsert_joined`) and a nameless re-save keep a rename; a
+  named re-save replaces it, as `upsertMultisig` does; deployment never rewrites the record.
+  Not ported: the extension refuses a rename of a multisig on another network than the active
+  one ("switch to the multisig network first", `multisig-context.ts:31-33`); the core has no
+  active network, and the id names its network.
 
 - **A8 Multisig refresh: the next configuration (P1).** *Done in the core (the reconcile and
   stale marking, `WalletCore::refresh_multisig`; the `SignerLinked` read,
@@ -822,7 +834,7 @@ Bramble's choices in `bramble-core`, then a mobile PR that takes the tag.
 
 Needed now:
 
-- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
+- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr), A7 (rename, done), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
   co-signer signatures, check the threshold, build the execute transaction, and change signers.
   It builds on `accounts::multisig*`, 2.5b's coordination and `send/sign.rs`. Its fixtures are
   G5's (Bramble #998, `extension-multisig-transactions*.json`).
