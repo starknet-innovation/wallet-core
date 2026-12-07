@@ -834,8 +834,9 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
   visible one, where the extension counts every account; P8's sizes quote `ledger-protocol` at
   1,096 lines (now 1,323).
 
-**Order.** A1–A5 done (#273–#280); then A6–A8 and A9–A10
-(features the apps' current screens already need), A12–A13, and the rest as product decides;
+**Order.** A1–A5 done (#273, #274, #275, #277, #280); A6–A10, the features the apps' current
+screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
+recorded in their entries separately; next A12–A13, and the rest as product decides;
 A16 waits until a flag gates something mobile ships.
 Each gets its generator line before the export, as Process asks.
 
