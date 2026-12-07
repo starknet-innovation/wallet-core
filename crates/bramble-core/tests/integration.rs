@@ -30,6 +30,7 @@ mod accounts;
 mod accounts_parity;
 mod accounts_scan_mechanism;
 mod accounts_scan_parity;
+mod activity_backfill_parity;
 mod activity_fee;
 mod activity_feed_parity;
 mod activity_parity;

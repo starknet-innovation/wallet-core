@@ -391,6 +391,23 @@ impl WalletCore {
             .collect())
     }
 
+    /// The slow pass's fee backfill (`feeBackfill`, audit A13): the hashes of the account's rows
+    /// that are reverted or final on L1, younger than seven days, and still want their receipt
+    /// fee, at most eight, newest first. No status read covers them any more, so the host runs
+    /// `refresh_activity` for each on every slow pass, beside the rows
+    /// `activity_needs_observation` names; a read that fails leaves the row for the next pass.
+    /// `now_ms` is the host's wall clock. Requires an unlocked wallet.
+    pub fn activity_fee_backfill(
+        &self,
+        account_id: String,
+        now_ms: u64,
+    ) -> Result<Vec<String>, SendError> {
+        let acting = self.activity_account_for(&account_id)?;
+        Ok(with_log(&self.data_dir, |log| {
+            log.fee_backfill(&acting.account_id, now_ms)
+        }))
+    }
+
     /// A plan that reads one recorded transaction's status and settles its record; never signs.
     /// `account_id` is a vault record or a saved multisig: a multisig's submitted intent settles
     /// from the row this updates, the next time its intents are read.

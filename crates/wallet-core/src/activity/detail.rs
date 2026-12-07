@@ -5,7 +5,8 @@
 //! (`activity-valuation.ts`), never at a later price. Each fact comes from the stored row alone;
 //! one the row lacks is left out, never estimated.
 
-use super::store::{status_text, ActivityLog, Entry};
+use super::observation::{is_observed, L1_FINALITY_WINDOW_MS};
+use super::store::{parse_status, status_text, ActivityLog, Entry};
 use crate::felt;
 use crate::history::activity::{ActivityEntry, FeeUnit, SubmittedPrice, TransactionFee};
 use crate::history::activity_rules::fee_json;
@@ -35,7 +36,37 @@ fn wants_fee(entry: &Entry) -> bool {
             .any(|status| entry.status == status_text(*status))
 }
 
+/// `FEE_BACKFILL_LIMIT` (`TRANSACTION_STATUS_CONCURRENCY`): rows read for a missing fee per slow
+/// pass.
+pub const FEE_BACKFILL_LIMIT: usize = 8;
+
 impl ActivityLog<'_> {
+    /// `feeBackfill`: the hashes of the scope's rows, newest first and at most
+    /// [`FEE_BACKFILL_LIMIT`], that want their receipt fee, are younger than
+    /// `L1_FINALITY_WINDOW_MS`, and are not due a status read. Such a row (reverted, or final on
+    /// L1) is never observed again, so one failed fee read would otherwise lose its fee. The host
+    /// reads each on the slow pass (`refresh_activity`).
+    pub fn fee_backfill(&mut self, account_id: &str, now_ms: u64) -> Vec<String> {
+        self.list(account_id)
+            .into_iter()
+            .filter(|e| {
+                let due = parse_status(&e.status).is_some_and(|status| {
+                    is_observed(
+                        status,
+                        e.finalized_on_l1 == Some(true),
+                        e.submitted_at,
+                        now_ms,
+                    )
+                });
+                wants_fee(e)
+                    && !due
+                    && now_ms.saturating_sub(e.submitted_at) < L1_FINALITY_WINDOW_MS
+            })
+            .take(FEE_BACKFILL_LIMIT)
+            .map(|e| e.hash)
+            .collect()
+    }
+
     /// Whether a row for `hash` in the scope still wants the fee its receipt reports.
     pub fn wants_fee(&mut self, account_id: &str, hash: &Felt) -> bool {
         self.load_log()
