@@ -13,6 +13,10 @@ use crate::kms::NetworkId;
 /// Longest reply the core parses: the one bound `rpc.rs` owns.
 use crate::rpc::MAX_RESPONSE_BYTES;
 
+#[cfg(test)]
+#[path = "judge_write_tests.rs"]
+mod write_tests;
+
 /// A transaction's chain status as the wallet reports it: the extension's `TxStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TxStatus {
@@ -257,7 +261,9 @@ pub enum WriteAnswer {
     Accepted,
     /// A well-formed hash that is not the signed one.
     Mismatch,
-    /// No usable answer: the node may or may not have accepted the write.
+    /// No usable answer: the node may or may not have accepted the write. A JSON-RPC error
+    /// without an integer `code` is one: only a node that answered gives a code, so the extension
+    /// reads any other error as transport (`isTransportRpcError`, `runRpcBroadcast`).
     Indeterminate,
     /// A determinate JSON-RPC refusal.
     NodeError,
@@ -276,6 +282,7 @@ pub fn write(answer: Option<Answer>, signed: &Felt) -> WriteAnswer {
                 None => WriteAnswer::Indeterminate,
             }
         }
+        Some(Answer::Error { code: None, .. }) => WriteAnswer::Indeterminate,
         Some(Answer::Error { .. }) => WriteAnswer::NodeError,
         None => WriteAnswer::Indeterminate,
     }

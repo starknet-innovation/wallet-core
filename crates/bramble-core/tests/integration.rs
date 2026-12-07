@@ -141,6 +141,7 @@ mod strk20_live_smoke;
 mod strk20_live_smoke_config;
 mod strk20_live_smoke_offline;
 mod strk20_live_smoke_submit;
+mod strk20_maturity_codeless;
 mod strk20_maturity_plan;
 mod strk20_multisig_parity;
 mod strk20_prepare_parity;

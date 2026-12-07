@@ -23,21 +23,21 @@ use starknet_wallet_core::{felt, Felt, StarkSignature};
 use crate::plan_support::{f, Host, NOW};
 use crate::strk20_invoke_parity::{account, calls, network, of_kind, proof, reply, rpc, MATURITY};
 
-fn line() -> Value {
+pub(crate) fn line() -> Value {
     of_kind("rpc")[1].clone()
 }
 
-fn scope(host: &Host, line: &Value) -> MaturityScope {
+pub(crate) fn scope(host: &Host, line: &Value) -> MaturityScope {
     let pool = calls(line).last().unwrap().contract_address;
     MaturityScope::of(network(line), &account(host, network(line)).address, pool).unwrap()
 }
 
-fn store(host: &Host) -> MaturityStore<'_> {
+pub(crate) fn store(host: &Host) -> MaturityStore<'_> {
     MaturityStore::new(&host.storage)
 }
 
 /// The fixture's proof-bearing batch, reviewed: the plan waits at `Review`.
-fn reviewed(host: &dyn PlanHost, wallet: &Host, line: &Value) -> Plan {
+pub(crate) fn reviewed(host: &dyn PlanHost, wallet: &Host, line: &Value) -> Plan {
     let account = account(wallet, network(line));
     let calls = calls(line);
     let pool = calls.last().unwrap().contract_address;
@@ -89,7 +89,12 @@ fn method(step: &SendStep) -> String {
 }
 
 /// Answers the submit's reads from the transcript until the write is asked for; its id.
-fn to_write(plan: &mut Plan, host: &dyn PlanHost, line: &Value, mut step: SendStep) -> u64 {
+pub(crate) fn to_write(
+    plan: &mut Plan,
+    host: &dyn PlanHost,
+    line: &Value,
+    mut step: SendStep,
+) -> u64 {
     loop {
         let (id, body) = rpc(&step);
         if method(&step) == "starknet_addInvokeTransaction" {
@@ -101,7 +106,7 @@ fn to_write(plan: &mut Plan, host: &dyn PlanHost, line: &Value, mut step: SendSt
     }
 }
 
-fn failure(step: &SendStep) -> &SendFailure {
+pub(crate) fn failure(step: &SendStep) -> &SendFailure {
     match step {
         SendStep::Failed { failure } => failure,
         other => panic!("{other:?}"),
@@ -119,7 +124,7 @@ fn ok(id: u64, result: Value) -> StepReply {
     reply(id, &json!({"jsonrpc": "2.0", "result": result}))
 }
 
-fn signed_hash(line: &Value) -> Felt {
+pub(crate) fn signed_hash(line: &Value) -> Felt {
     f(line["transactionHash"].as_str().unwrap())
 }
 
