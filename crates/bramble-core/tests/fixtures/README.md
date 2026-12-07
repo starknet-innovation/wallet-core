@@ -79,6 +79,16 @@ merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prep
 SDK's builder and prover at the seams `prepareWith` takes, so every node reply and every build and
 prove outcome is the generator's (failures as the SDK's own error text).
 
+An eighth exception: `extension-transactions-observation.json` comes from Bramble
+`87023a26c39c4e912727cdd35393356149393397` (`fixtures/a2-tx-not-found-outcome`, cut from
+`feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which adds `observation.notFound` through
+`scripts/mobile-transactions-not-found.ts` and changes no other code; every other key is
+unchanged from its copy at `88c0cf7c2`. Its eight sequences run the extension's
+`reconciledOutcome` over not-found and found reports, each step's entry folding in the outcome
+before (audit A2); `transactions_not_found_parity.rs` reads them. It does not check
+`outcomeFailureNotice`: the extension owes a notice when a preconfirmed row is rejected, and
+`ActivityLog::observe` sets none.
+
 The STRK20 relay transcript, generated routing, and wire fixture that embeds it come from Bramble companion commit
 `1019e110be21b992a5b0790fe8f335e94c3d4371`, on `feature/mobile-wallet`. The transcript records the
 extension's quote and execute codecs and ABI slot extraction for private send and unshield.
@@ -132,7 +142,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-transactions-braavos-refusals.json` | `generate-mobile-transaction-vectors.ts` | `5c15ab334651870307d8259a6c75865f8a5e555fa53b2bf50d468879eeefa102` |
 | `extension-transactions-braavos.json` | `generate-mobile-transaction-vectors.ts` | `fe2a1bdaf2420700b70396b7214fcb706f2f6aab88fa46ee6fa17f1ed3fc9f4f` |
 | `extension-transactions-copy.json` | `generate-mobile-transaction-vectors.ts` | `0b3904f1f16c3d180b1478d8e9a60a80854d81e2a3c17f00331226dff6c5cdbc` |
-| `extension-transactions-observation.json` | `generate-mobile-transaction-vectors.ts` | `bc02c237f67d1ac646a86df25305f4be0181a8f3e44d19cf5c748bc898c01541` |
+| `extension-transactions-observation.json` | `generate-mobile-transaction-vectors.ts` | `6221b1ade3aadf9b1c5957b6da9cecb6e683fdd3c2b98050fec8571b95e6318a` |
 | `extension-transactions-presentation.json` | `generate-mobile-transaction-vectors.ts` | `b374f88f25e31cb4e4d2360e5639c6b6e5fc7516c2592563004765087d6f968a` |
 | `extension-transactions-rules.json` | `generate-mobile-transaction-vectors.ts` | `65673321490171d26684a2e133c23e821d8ac185227f220e21ca383e719af825` |
 | `extension-transactions-status.json` | `generate-mobile-transaction-vectors.ts` | `8e36ccc8e9a9752b5d2d704a43fbcb4325cf5a1b6d1bbfc01042a6f6277db671` |
@@ -168,7 +178,7 @@ pinned class and limits also in `multisig_parity.rs`), `extension-privacy-wire.j
 `accounts-parity-scan*.json` and `accounts.json` (`accounts_scan_parity.rs`; `accounts.json` and
 the scan's shapes also feed `accounts_scan_mechanism.rs`), and every
 `extension-transactions-*.json` (`transactions_*_parity.rs`; `-observation` in
-`transactions_rules_parity.rs`; `-status`'s `notices` sentences are Bramble's copy, which mobile
+`transactions_rules_parity.rs`, its `notFound` in `transactions_not_found_parity.rs`; `-status`'s `notices` sentences are Bramble's copy, which mobile
 asserts), and `portfolio-parity.jsonl` (all but `status.empty`, Bramble's
 empty-state copy, which mobile asserts, and the top-level `activity.onChain`, which no test has
 read) with `networks.json` and

@@ -157,6 +157,7 @@ mod transactions_device;
 mod transactions_invoke;
 mod transactions_invoke_fee;
 mod transactions_lifecycle;
+mod transactions_not_found_parity;
 mod transactions_plan;
 mod transactions_plan_mechanism;
 mod transactions_plan_parity;
