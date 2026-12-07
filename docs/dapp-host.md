@@ -79,6 +79,35 @@ nothing. `approve_invoke` then returns:
   `sign_multisig_intent`, or `sign_multisig_intent_on_device` for a Ledger member). The
   intent's card shows its fee ceiling before anyone signs.
 
+## Connected sites
+
+`connected_sites()` lists every site with a stored grant, whichever account is active, in origin
+order. Each site lists its vault accounts, then its multisigs (`multisig: true`). Show each
+account with its name (`account_display_name`, or the multisig's name) and
+`account_label(address)`, with a Disconnect button. When a site has two or more accounts, also
+show Disconnect all. `revoke_origin(origin, Some(id))` disconnects one account, and
+`revoke_origin(origin, None)` disconnects the site. Each returns the new list. Both need the
+wallet unlocked. A multisig side file that cannot be opened lists vault accounts only, and a
+revoke then removes the vault grant and refuses (`Storage`); re-read the list.
+
+## accountsChanged
+
+The core does not track pages. After any of these calls succeeds, re-read each open page's
+accounts:
+
+- `revoke_origin`;
+- a call that changes the active account (`select_account`, adding, importing or restoring
+  accounts, the network switch);
+- `set_account_hidden`, `set_selected_multisig` and `remove_multisig`;
+- lock and unlock.
+
+To re-read a page, call `request(origin, "wallet_requestAccounts", Some("{\"silent_mode\":true}"), shown, id)`.
+It never queues a card, and it answers `[]` while the wallet is locked. Compare the result with
+the last account list that page was given by `wallet_requestAccounts`, `mc_requestAccounts` or
+`mc_accounts`. When they differ, emit `accountsChanged` with the new list, which may be empty. A
+page that was never given accounts is told only once it has some, as the extension's bridge does
+(`pageEventsFor`).
+
 ## The request loop
 
 `request(origin, method, params, shown, request_id)` returns a `DappReply`:
@@ -180,8 +209,9 @@ kind, answers nothing (an empty list, `Settled { settled: [] }`, or `Ignored` fo
   plenty) and after every other call. It answers expired and evicted cards as a deny is
   answered.
 - **Idle lock.** Only the person's decisions that act through the vault renew it: `approve_connect`,
-  `approve_switch_chain`, `approve_invoke`, `approve_sign_typed_data` and `approve_strk20`. A page's requests,
-  reads, device steps, `deny`, `approve_watch_asset` and `approve_watch_nft` never do. A lock
+  `approve_switch_chain`, `approve_invoke`, `approve_sign_typed_data`, `approve_strk20` and
+  `revoke_origin`. A page's requests, reads, device steps, `deny`, `approve_watch_asset`,
+  `approve_watch_nft` and `connected_sites` never do. A lock
   voids an in-progress NFT ownership read, a typed-data signing (live read or device), or a
   plan that has not signed.
 

@@ -368,7 +368,9 @@ Grep first; extend in place rather than adding a sibling.
   `SITE_LISTS`, `PHISHING_FEED`).
   The apps reach all of it through `bramble-core`'s `dapp_session::DappSession` (the request,
   the cards (`DappCard`), their decisions and expiry; grants are written to the vault's
-  `kept.origin_grants` through `WalletCore::commit`); its blocklist, feed refresh, card
+  `kept.origin_grants` through `WalletCore::commit`); the connected-sites list and its revoke
+  (`connected_sites`, `revoke_origin`, across the vault and the multisig side file's
+  `dapp_multisig::revoke`) are `dapp_grants.rs`; its blocklist, feed refresh, card
   warnings and navigation check (`is_blocked_site`) are `dapp_sites.rs`; cards that end
   undecided (`settle_expired`, and `withdraw` for a page that has gone) are `dapp_expiry.rs`;
   `wallet_signTypedData`'s card and its signature at approval

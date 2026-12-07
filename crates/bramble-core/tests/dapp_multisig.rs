@@ -352,7 +352,7 @@ fn moved_then_corrupted(
 }
 
 /// A file that is not a sealed payload, and one sealed for something else.
-const CORRUPT: [&str; 2] = [
+pub(crate) const CORRUPT: [&str; 2] = [
     "not json",
     r#"{"scope":"bramble.mobile.multisig-dapp.v1","iv":"AAAAAAAAAAAAAAAA","commit":"AAAAAAAAAAAAAAAAAAAAAA==","data":"AAAA"}"#,
 ];

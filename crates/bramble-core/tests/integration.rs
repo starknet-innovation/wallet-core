@@ -48,6 +48,7 @@ mod class_declared;
 mod create_lock_race;
 mod dapp_chain;
 mod dapp_connect_parity;
+mod dapp_connected_sites;
 mod dapp_invoke;
 mod dapp_multisig;
 mod dapp_multisig_invoke;
