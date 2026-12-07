@@ -105,6 +105,29 @@ fn anything_short_of_an_exact_gateway_code_stays_unknown() {
     assert_eq!(refusal(&padded, 403, GATEWAY), None);
 }
 
+/// `rpcEndpointClass` reads the hostname alone, so the scheme does not matter.
+#[test]
+fn the_gateway_is_its_host_whatever_the_scheme() {
+    for url in [
+        "http://wallet.nodes.starknet.org/rpc/mainnet/v0_10",
+        "HTTPS://WALLET.nodes.starknet.org:8443/rpc",
+    ] {
+        assert_eq!(
+            refusal(&body("screening_pending"), 503, url),
+            Some(WriteRefusal::Gateway("screening_pending".into())),
+            "{url}"
+        );
+    }
+    assert_eq!(
+        refusal(
+            &body("screening_pending"),
+            503,
+            "ws://wallet.nodes.starknet.org/rpc"
+        ),
+        None
+    );
+}
+
 #[test]
 fn the_same_coded_answer_from_any_other_endpoint_stays_unknown() {
     for url in [
@@ -112,7 +135,6 @@ fn the_same_coded_answer_from_any_other_endpoint_stays_unknown() {
         "https://api.cartridge.gg/x/starknet/mainnet",
         "https://rpc.nodes.starknet.org/mainnet",
         "https://wallet.nodes.starknet.org.evil.example/rpc",
-        "http://wallet.nodes.starknet.org/rpc/mainnet/v0_10",
         "not a url",
     ] {
         assert_eq!(refusal(&body("screening_pending"), 503, url), None, "{url}");

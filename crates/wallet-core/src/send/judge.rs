@@ -335,9 +335,10 @@ pub fn gateway_refusal_message(code: &str) -> Option<&'static str> {
 }
 
 /// `gatewayBroadcastRefusal`, after the transport's 429 rule: a write's reply that is a refusal
-/// whatever its body says. Only an endpoint on `gateway_hosts` (by `url.hostname`) speaks for the
-/// gateway, and only with a body of exactly `{"error":"<code>"}` (at most 256 bytes) whose code
-/// and status are a documented pre-forward pair. Anything else, including a known code on another
+/// whatever its body says. Only an endpoint on `gateway_hosts` (by `url.hostname` alone, `http`
+/// or `https`, as `rpcEndpointClass` reads it) speaks for the gateway, and only with a body of
+/// exactly `{"error":"<code>"}` (at most 256 bytes) whose code and status are a documented
+/// pre-forward pair. Anything else, including a known code on another
 /// status or from another endpoint, is `None` and is judged as JSON-RPC.
 pub fn write_refusal(
     body: &str,
@@ -348,7 +349,7 @@ pub fn write_refusal(
     if status == 429 {
         return Some(WriteRefusal::RateLimited);
     }
-    let host = crate::js::url::parse_https(url?)?.hostname;
+    let host = crate::js::url::http_hostname(url?)?;
     if !gateway_hosts.contains(&host.as_str()) || body.len() > GATEWAY_BODY_LIMIT_BYTES {
         return None;
     }

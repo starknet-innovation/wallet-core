@@ -5,18 +5,10 @@
 //! `write_refusal` over Bramble's gateway hosts must give the same verdict as the transport
 //! (`gateway` is `Gateway(code)`, `refused` is `RateLimited`, `response` is `None`), and
 //! `gateway_refusal_message` the extension's sentence.
-//!
-//! One departure: `http:` on the gateway's host. The extension's transport classes an endpoint by
-//! hostname alone, so it reads that answer as the gateway's; the core reads only an `https` URL
-//! (`js::url::parse_https`) and leaves it outcome-unknown. The extension never configures such an
-//! endpoint (its bundled ones are `https`, and a custom one may be `http` only on loopback,
-//! `custom-network.ts`), so the stricter reading changes nothing it can reach.
 
 use bramble_core::catalogs::networks::WALLET_GATEWAY_HOSTS;
 use serde_json::Value;
 use starknet_wallet_core::send::judge::{gateway_refusal_message, write_refusal, WriteRefusal};
-
-const HTTP_DEPARTURE: &str = "http: on the gateway's host";
 
 fn rows() -> Vec<Value> {
     let rows: Vec<Value> = include_str!("fixtures/extension-gateway-refusal.jsonl")
@@ -43,14 +35,6 @@ fn write_refusal_reads_each_answer_as_the_extensions_transport() {
             Some(text(&row["url"])),
             WALLET_GATEWAY_HOSTS,
         );
-        if name == HTTP_DEPARTURE {
-            assert_eq!(
-                row["transport"], "gateway",
-                "{name}: the extension's reading"
-            );
-            assert_eq!(ours, None, "{name}: the core reads only https");
-            continue;
-        }
         let expected = match text(&row["transport"]) {
             "gateway" => Some(WriteRefusal::Gateway(
                 text(&row["refusal"]["code"]).to_string(),
@@ -65,7 +49,6 @@ fn write_refusal_reads_each_answer_as_the_extensions_transport() {
         };
         assert_eq!(ours, expected, "{name}");
     }
-    assert!(rows.iter().any(|row| text(&row["name"]) == HTTP_DEPARTURE));
 }
 
 #[test]

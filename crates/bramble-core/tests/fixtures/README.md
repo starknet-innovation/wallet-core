@@ -192,7 +192,7 @@ read) with `networks.json` and
 block's `throughProvider` records the extension's starknet.js path, which no test reads), and
 `vault-v13-imported.json` (`vault_v13_imported.rs`), `extension-settings-parity.jsonl`
 (`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`), `extension-gateway-refusal.jsonl`
-(`gateway_refusal_parity.rs`; `http:` on the gateway's host asserted as a departure),
+(`gateway_refusal_parity.rs`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags, a multicall on the wire and the batches refused up front),
