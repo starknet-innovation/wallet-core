@@ -24,7 +24,7 @@ use super::types::{
 use crate::accounts::advisory::foreign_registration;
 use crate::catalog::TokenInfo;
 use crate::send::judge::{answer, call_felts, chain, ChainAnswer};
-use crate::send::plan_probe::GET_PUBLIC_KEY;
+use crate::send::plan_probe::{selector, GET_PUBLIC_KEY};
 use crate::send::rpc_bodies;
 use crate::send::u256::U256;
 use crate::{felt, stark_public_key, Felt, SecretFelt};
@@ -67,13 +67,13 @@ pub(crate) fn purpose(read: Read) -> PrivacyPurpose {
 
 /// The pool's `get_public_key(address)` for the plan's account, as the recovery advisory and the
 /// private actions read it.
-#[expect(
-    clippy::expect_used,
-    reason = "GET_PUBLIC_KEY is a literal felt, pinned by plan_probe's selector test"
-)]
 pub(crate) fn pool_key_request(plan: &PrivacyReadPlan, id: u64) -> String {
-    let selector = felt::parse(GET_PUBLIC_KEY).expect("GET_PUBLIC_KEY is a felt");
-    rpc_bodies::call(id, &plan.route.pool, &selector, &[plan.address])
+    rpc_bodies::call(
+        id,
+        &plan.route.pool,
+        &selector(GET_PUBLIC_KEY),
+        &[plan.address],
+    )
 }
 
 impl PrivacyReadPlan {
