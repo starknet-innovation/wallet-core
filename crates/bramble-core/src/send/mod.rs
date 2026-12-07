@@ -46,7 +46,8 @@ pub fn parse_token_amount(amount: String, decimals: u8) -> Result<String, SendEr
 /// (the fast tier), or L2-accepted, not yet final on L1, and submitted less than seven days ago
 /// (the slow tier), and not a gasless row still awaiting its transaction hash (`relay`). Hosts
 /// reconcile only these, and at most once per
-/// `activity_observation_period_for(record)`.
+/// `activity_observation_period_for(record)`. A settled row it no longer names may still be due
+/// its receipt fee on the slow pass: `WalletCore::activity_fee_backfill`.
 #[uniffi::export]
 pub fn activity_needs_observation(record: crate::ActivityEntry, now_ms: u64) -> bool {
     // A gasless row filed before its execute holds the signed message's hash, which no node

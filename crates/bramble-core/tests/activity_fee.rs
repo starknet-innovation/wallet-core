@@ -84,3 +84,57 @@ fn a_deployment_records_its_receipt_fee() {
         Some("0.01 STRK")
     );
 }
+
+/// A reverted send whose receipt read failed is never observed again: the slow pass's backfill
+/// (A13, `feeBackfill`) names it, its refresh reads the fee, and then it is no longer named.
+#[test]
+fn the_slow_pass_backfills_a_fee_the_settling_read_missed() {
+    let (_dir, core) = wallet();
+    let mut node = sepolia(true);
+    node.status = json!({"finality_status": "ACCEPTED_ON_L2", "execution_status": "REVERTED"});
+    let plan = reviewed(&core, &mut node, ACCOUNT_1);
+    let step = plan.advance(StepReply::Confirm).unwrap();
+    let broadcast = run_until(&plan, &core, &mut node, step, never);
+    assert!(matches!(broadcast, SendStep::Broadcast { .. }));
+    let first = plan.advance(StepReply::Proceed).unwrap();
+    let receipt = run_until(&plan, &core, &mut node, first, |method, _| {
+        method == "starknet_getTransactionReceipt"
+    });
+    let lost = json!({"error": {"code": -32603, "message": "Internal error"}});
+    let done = plan
+        .advance(rpc_reply(rpc_parts(&receipt).0, &lost))
+        .unwrap();
+    assert!(matches!(
+        done,
+        SendStep::Finished {
+            status: TxStatus::Reverted,
+            ..
+        }
+    ));
+    let account = oz_id(&core, bramble_core::NetworkId::Sepolia, 0);
+    let record = core.activity(account.clone()).unwrap().remove(0);
+    assert_eq!(record.fee_paid, None);
+    assert!(!bramble_core::activity_needs_observation(
+        record.clone(),
+        NOW
+    ));
+
+    let due = core.activity_fee_backfill(account.clone(), NOW).unwrap();
+    assert_eq!(due, vec![record.hash.clone()]);
+    let refresh = core
+        .clone()
+        .refresh_activity(account.clone(), due[0].clone())
+        .unwrap();
+    let first = refresh.advance(StepReply::Start).unwrap();
+    let done = run_until(&refresh, &core, &mut node, first, never);
+    assert!(matches!(
+        done,
+        SendStep::Finished {
+            status: TxStatus::Reverted,
+            ..
+        }
+    ));
+    let record = core.activity(account.clone()).unwrap().remove(0);
+    assert!(record.fee_paid.is_some());
+    assert!(core.activity_fee_backfill(account, NOW).unwrap().is_empty());
+}

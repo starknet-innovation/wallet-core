@@ -657,9 +657,15 @@ but are recorded nowhere.
   a settled row); history rows merge as accepted (`activity/feed.rs`,
   `history/activity_book.rs`); `record` and `merge` drop by position and the log has no scope
   cap (only a 4 MB file bound).
-  *Port.* `activity_needs_fee_backfill(record, now)` read by `refresh_activity`; a status batch
-  for new outgoing legs in `ActivityBook` before the merge; `keepOrder` and the scope cap in
-  `ActivityLog`.
+  *Done* (A13a, the fee backfill): `ActivityLog::fee_backfill` (`activity/detail.rs`, over
+  `wants_fee`, `observation::is_observed` and `L1_FINALITY_WINDOW_MS`, at most
+  `FEE_BACKFILL_LIMIT`, newest first), exported as `WalletCore::activity_fee_backfill`; the host
+  runs `refresh_activity` for each hash on its slow pass. That plan reads the status before the
+  receipt, one read more than the extension's receipt-only backfill; the log never moves a
+  status backwards, so the result is the same. Pinned by Bramble #1152
+  (`extension-activity-backfill.jsonl`, `activity_backfill_parity.rs`).
+  *Port* (still owed): A13b, a status batch for new outgoing legs in `ActivityBook` before the
+  merge (`withRevertedChainLegs`); A13c, `keepOrder` and the scope cap in `ActivityLog`.
 
 - **A14 Removing a guardian or 2FA (accounts).**
   *Extension.* `background/accounts/account-recovery.ts` with
@@ -924,7 +930,7 @@ Needed now:
   receipt (a `ReceiptTx` is not a plain object), so its rows never store a fee; the core follows
   `readReceiptFee` over the node's JSON, and the fixture's `throughProvider` shows the gap until
   Bramble fixes it (#1002, closed 2026-11-22; G7a regenerates the fixture). Sponsored (`feePayer`) and gasless (`userFee`) rows came with P14; the slow-pass fee
-  backfill is still missing (A13 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
+  backfill is `ActivityLog::fee_backfill` (A13 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 
 Wanted (2026-11-20: P3 and P4 by name, P5 with the parity decision):
 
