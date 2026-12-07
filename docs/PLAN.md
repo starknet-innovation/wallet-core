@@ -319,7 +319,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | Revoke refusal text | M19 (#1050) | done (#143) | `RevokeError` exports `Display` (Swift `description`, Kotlin `toString()`), so every refusal carries its own sentence; the apps drop `RevokeFlowModel.refusal` |
 | `MultisigTxFailure` text | M18 (#1049) | kept as a code | Like `SendFailureCode`, a code the host maps to copy generated from the extension (`SendCopy`). Six variants already map to `SendCopy`; the other five are hand-copied in `MultisigTxText.failure` and belong in Bramble's generator (`scripts/mobile-send-copy.ts`), from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`. `.locked` there reads "The wallet is locked", not the extension's "The wallet is locked or unavailable. Unlock it and try again." |
 | Unlimited and the retention cap | M19 (#1050) | done (#143) | `AllowanceView.unlimited` (the core's `is_unlimited`) and `allowance_entries_per_scope()`; the apps drop `AllowanceCopy.isUnlimited`, `unlimitedFloor` and `entriesPerScope` |
-| Lookalike spender | Bramble #1038 | done (#147, `v0.9.0`), ahead of #1038 | `refuse_poisoned` refuses a grant whose spender or operator mimics a trusted address (`CallReviewError::PoisonedSpender`, `review.flag.spenderPoisoning` verbatim), not a revoke. Merged ahead of #1038, which merged 2026-12-01 (`c5aef7424`) with a reworded sentence ("The approved address closely mimics…") and a queue-time card flag the core lacks: see A4 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04). `v0.8.0` refused no spender at all, so a lookalike's revoke was never refused |
+| Lookalike spender | Bramble #1038 | done (#147, `v0.9.0`), ahead of #1038 | `refuse_poisoned` refuses a grant whose spender or operator mimics a trusted address (`CallReviewError::PoisonedSpender`, `review.flag.spenderPoisoning` verbatim), not a revoke. Merged ahead of #1038, which merged 2026-12-01 (`c5aef7424`) with a reworded sentence ("The approved address closely mimics…") and a queue-time card flag; both are in #273 (A4 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). `v0.8.0` refused no spender at all, so a lookalike's revoke was never refused |
 | Relay row link | gasless (#1053) | done (#145) | a row signed for the relay (`relay` set) has no `explorer_url` until the relay answers with a transaction hash (`relay-rows.ts`) |
 | Gasless selector felt | Bramble #1039 | done before (`v0.8.0`) | the rebuild already takes a felt entrypoint as its own selector (`gasless::typed_data::selector_of`, test `a_felt_entrypoint_is_its_own_selector_in_the_rebuild`). Nothing to port; #1039 merged 2026-11-27, so G7h owes a felt-entrypoint line |
 | Intent signer change | M18 (#1049) | done (#172) | `MultisigIntent.change` and `next_config` port `configReviewFor` (`multisig-intent-review.ts`): when the intent is exactly one call and the record's stored config (`held_config`: `currentConfig`, else `deployment`) is its snapshot (threshold and signer GUIDs in order), `review_config_change` over that config gives the change and the next config; otherwise none. `multisig_intent_review`'s pin reads the same helper. The apps drop any local decode of a stored intent's call |
@@ -373,13 +373,14 @@ dapps (#914), reopening the connect popup (#973), the Forgot-password guide, the
 setting itself.
 
 Each finding below gives the extension's behaviour (the oracle), what the core does, the port
-(where it lands, by `AGENTS.md`'s map), its evidence, and any decision owed. A1–A5 come first:
-the core either lets through what the extension refuses, or tells the person something false.
+(where it lands, by `AGENTS.md`'s map), its evidence, and any decision owed. A1–A5 came first
+(the core either let through what the extension refuses, or told the person something false)
+and are done: each records what landed and what it left.
 A6–A20 are features the extension ships and the core lacks; each needs a port or a departure
 written into its P-step. The decisions at the end are differences that may be right for mobile
 but are recorded nowhere.
 
-##### Fix first
+##### Fix first (done 2026-12)
 
 - **A1 Lookalike spender in a STRK20 private invoke (P15, security).**
   *Extension.* `strk20PolicyCalls` (`background/privacy/strk20-recipient-policy.ts:66-91`) turns
@@ -391,21 +392,15 @@ but are recorded nowhere.
   grant's spender or an operator that mimics a trusted address is refused; a flat `invoke`
   contributes one recipient probe per calldata felt; a transfer, a withdrawal, or a deposit
   that names one, its recipient.
-  *Here.* `privacy::private_invoke::poisoned` (`bramble-core/src/privacy/private_invoke.rs`)
-  checks a shadow invoke's calls with `multisig_review::is_poisoned`, which reads only the
-  payee (`recipient_for_flags`), and returns `false` for `ReviewedAction::Invoke`. A site can
-  therefore get an `approve` to a lookalike spender proved and relayed, which the extension
-  refuses and which the core refuses on every public route (`refuse_poisoned`). The same
-  `poisoned()` drives both the queued card's flag (`dapp_strk20.rs`) and the execution gate
-  (`private_invoke.rs`), so one fix covers both.
-  *Port.* Judge shadow calls with `refuse_poisoned` (payee, then spender, revokes exempt, the
-  session's read-confirmed tokens), and each felt of a flat `invoke`'s calldata as a recipient,
-  as the extension does; refuse with the existing `PoisonedRecipient`/`PoisonedSpender` texts.
-  `refuse_poisoned` is `pub(crate)`, so `wallet-core` exposes it (or a STRK20 wrapper); a flat
-  invoke's calldata is `InvokeArg`, so the port says what a placeholder is judged as. A
-  deposit's recipient lands with A19, which ports `deposit`.
-  *Evidence.* A unit test per shape (shadow `approve`, shadow `set_approval_for_all`, flat
-  invoke) failing today; a G-line in Bramble's STRK20 invoke generator for the spender case.
+  *Done* in #274 (rows: Bramble #1146). `private_invoke::poisoned` (now
+  `privacy/private_invoke_policy.rs`) judges a shadow invoke's calls with `refuse_poisoned`,
+  now `pub`: payee, then a grant's spender or operator, with a revoke on a tracked token exempt.
+  Each concrete felt of a flat `invoke` is probed as a `transfer` payee. A placeholder is not
+  probed: `PoolAddress` is the wallet's pinned pool and `OpenNoteId` an id the pool assigns, so
+  a site chooses neither. The card flag and the gate before the proof share it.
+  `strk20_invoke_parity` checks the five `poisoning` rows (`poisonedStrk20ActionFlags`,
+  `refusePoisonedStrk20Actions`); the core agrees on all five. No refusal sentence reaches the
+  host on this route, as before. A deposit's recipient waits for A19.
 
 - **A2 A transaction the chain never showed is not "rejected" (activity).**
   *Extension.* `disappearedOutcome` (`background/transactions/tx-observation.ts:143-168`) moves a
@@ -415,14 +410,13 @@ but are recorded nowhere.
   with "could not confirm" (audit #247); an accepted one is never declared gone (Sherlock 212):
   a later not-found is a lagging failover node. `seen` comes from the status read
   (`starknet/src/rpc/transaction-status.ts:27-46`: `CANDIDATE`/`RECEIVED` and better).
-  *Here.* `activity::store::observe_entry` rejects at three misses whatever the history, and
-  `send::judge`'s status reply carries no `seen`; `store_tests.rs`
-  (`status_moves_forward_and_not_found_rejects`) asserts the divergent behaviour.
-  *Port.* `seen` on the judged status, `seen_on_chain` on the stored entry (an optional field,
-  absent on rows written before it, read through the extension's status fallback), and both
-  guards in `observe_entry`; rewrite that test to the extension's three cases.
-  *Why first.* A false "rejected" on a transaction that later lands invites the person to send
-  again.
+  *Done* in #277 (rows: Bramble #1147). `judge::status` reports `seen`
+  (`RECEIVED`/`CANDIDATE` and on, or a revert). The stored row and `ActivityEntry` carry an
+  optional `seenOnChain` (mobile's record gains `seen_on_chain`, defaulted). `observe_entry`
+  applies both guards, and owes the extension's failure notice (`owesNotice`) when a
+  preconfirmed or accepted row turns rejected or reverted. `transactions_not_found_parity`
+  checks 29 `reconciledOutcome` steps: status, `notFoundCount`, `seenOnChain` and
+  `failureNotice`.
 
 - **A3 A broadcast the wallet gateway refused (#910/#961; transactions, deploy).**
   *Extension.* `gatewayBroadcastRefusal` (`starknet/src/rpc/rpc-gateway-refusal.ts`) reads a
@@ -437,19 +431,17 @@ but are recorded nowhere.
   the endpoint is healthy, so it is neither failed over nor cooled down, and no pending row is
   kept. HTTP 429 and JSON-RPC -32005 are `RpcRefusedError` with `Retry-After`
   (`rpc-transport.ts:101-133`).
-  *Here.* `rpc::Response` has no HTTP status and the plan does not know which endpoint is the
-  gateway, so `send::judge` reads such a body as `Indeterminate` (no `jsonrpc`, so no answer): `SubmissionIndeterminate`
-  (`DeploymentUnconfirmed` for a deployment) and a pending row that retires after an hour. The
-  screening codes exist only on the gasless lane (`gasless/mod.rs`, `GaslessCode::from_gateway`),
-  without `transaction_rejected` and with the quote's own sentences. Each network's first
-  endpoint is the gateway, so this is the common case for a screened account.
-  *Port.* The host passes the status, and the core recognises Bramble's gateway by host, as
-  the extension does (catalog data, `bramble-core`); a determinate `GatewayRefused { code }`
-  failure with the extension's sentences (the code list shared with `gasless`, the sentences
-  not); the plan drops its
-  pending record. 429 on a write stays unknown unless the extension's reading of it says
-  otherwise; check `withRpcWrite` when porting.
-  *Evidence.* Judge tests per pair and per near miss; a Bramble generator line per code.
+  *Done* in #280 (rows: Bramble #1148). `judge::write_refusal` ports `gatewayBroadcastRefusal`:
+  a host on `Policy::gateway_hosts` (Bramble's `WALLET_GATEWAY_HOSTS`), read by hostname for
+  `http` or `https` as `rpcEndpointClass` does, plus the body and code@status rules. Such a write
+  fails `SendFailureCode::GatewayRefused`, with the sentence from `gateway_refusal_message`, and
+  the plan drops its pending record (`PlanHost::drop_pending`, `ActivityLog::forget`). A 429 on a
+  write is a refusal (`NodeError`), as `runRpcBroadcast` keeps `RpcRefusedError`. The host
+  passes `status` and `url` on `StepReply::Rpc`, defaulted. Until an app does so on every write,
+  it never sees the refusal. `gateway_refusal_parity` checks 32 rows, through `withRpcWrite`'s
+  final text. *Left.* The Argent multisig submit plan (`multisig_invoke_plan`) still reads the
+  refusal as indeterminate. Since #284 the refusal files no allowance changes, as for any node
+  refusal (`record_write`).
 
 - **A4 #1038's flag on a queued card (P16).**
   *Extension.* `verifyCalls` (`transactions/src/routing/verify.ts:321-339,411-416`) raises
@@ -458,31 +450,33 @@ but are recorded nowhere.
   outside execution and a presented multisig's invoke alike. #1038 merged on 2026-12-01
   (`c5aef7424`) and reworded the sentence to "The approved address closely mimics…"
   (`review-messages.ts`).
-  *Here.* `invoke::verify_calls_for_card` and `outside_execution`'s card use `is_poisoned`
-  (payee only); the spender is refused only at approval (`refuse_poisoned`), so it fails closed,
-  but the person approves a card that cannot work and sees no reason. The function's doc
-  comment says it flags spenders; `dapp_invoke.rs`'s header says so too. `RiskFlag` has no
-  spender text, and `multisig_review.rs:76` keeps #1038's earlier wording.
-  *Port.* The card flag through `spender_for_flags` with its own `RiskFlag` text; the sentence
-  updated; `spender_poisoning_tests.rs` and the call-review fixtures regenerated from
-  `c5aef7424`; the doc comments corrected.
+  *Done* in #273 (rows: Bramble #1149). `verify_calls_for_card` applies `refuse_poisoned` a
+  call at a time and raises `RiskFlag::AddressPoisoning` for a payee or `SpenderPoisoning` for
+  a grant's spender or operator. Both have the code `address-poisoning`; the spender flag
+  carries the key `review.flag.spenderPoisoning`. This covers a dapp invoke, an outside
+  execution and a presented multisig's invoke. `PoisonedSpender` carries #1038's sentence.
+  `calls_review_parity` checks the card's flags on every `flags` row. The regenerated
+  multisig-import fixture drops the #1038 divergence. *Left.* With no confirmation read at queue
+  time, a zero `approve` to a lookalike on an untracked token is flagged on the card even though
+  signing would let it through.
 
 - **A5 Privacy set up by another wallet (#755; P15).**
   *Extension.* `privacy-blocker.ts` has an `other-wallet` kind: when the pool's registered key
   for the account is non-zero and not this wallet's (`strk20-registration-owner.ts:46-60`, read
   at the point of use in `strk20-op-context.ts:257-265`), every private action ends with
   "Another wallet set up privacy…", a final answer with no retry.
-  *Here.* `PrivacyBlocker` (`wallet-core` and `bramble-core` `privacy/types.rs`) has no such
-  kind, though its comment calls it the extension's vocabulary. A single-signer private send or
-  unshield fails as `SenderUnregistered` (`spend_checks.rs`), activation as `AlreadyRegistered`
-  ("already active", `proof_session.rs`); the shield and the multisig CallSet preparation
-  (`callsets/prepare.rs`) have `ForeignShieldRegistration`. What Home and token detail show is
-  unconfirmed: the read plan takes `Registered` from the service's `sender_registered` flag
-  (`plan_steps.rs`), not a key comparison, so it depends on what the service reports.
-  *Port.* Compare the pool key with `own_viewing_public_key` before reads and actions (the
-  recovery scan's `privacy_elsewhere`, `accounts/scan_rules.rs`, is the same rule to reuse),
-  `PrivacyBlocker::OtherWallet` with its rows in `home.rs`/`gates.rs`, and the same refusal for
-  a dapp's request (A19).
+  *Done* in #275 (rows: Bramble #1150). One rule, `accounts::advisory::foreign_registration`
+  (`isForeignStrk20Registration`), shared with the recovery scan. The read plan reads the pool's
+  `get_public_key` between Chain and Preflight (`Read::PoolKey`). Another wallet's key ends the
+  read `PrivacyFailure::OtherWallet` before any body carries the viewing key. An unreadable
+  key, or an own key that can't be derived, is retried and then ends `RegistrationUnchecked`
+  ("Couldn't check this account's privacy setup. Try again."). Private send and unshield,
+  activation, shield and CallSet preparation refuse with `Strk20ProofError::OtherWallet`
+  (renamed from `ForeignShieldRegistration`) or `RegistrationUnchecked`. `PrivacyBlocker`,
+  `ShieldTile`, `PrivateLine`, `DetailSummary` and `PrivacyStatus` gain `OtherWallet`.
+  `privacy_gates_parity` and `wallet_privacy_parity` check the gate rows and the
+  `strk20RegistrationBlock` table. *Left.* No pool-key cache (an optimisation). A dapp's
+  request waits for A19.
 
 ##### Missing features
 
@@ -823,8 +817,8 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 - **STRK20 retries (P15).** P15 says the core does not retry a node's 429 because the host
   reports a transport failure without its status, and pauses `attempt × 1 s` between rounds
   because no reply carries `Retry-After`. Since #1130 the extension's reads retry a refusal and
-  honour `Retry-After` (`privacy/src/sdk/official-sdk-errors.ts:106,199`); with A3's status
-  passed by the host, both reasons could go.
+  honour `Retry-After` (`privacy/src/sdk/official-sdk-errors.ts:106,199`); the host passes a
+  write's status since A3 (#280); passing it on reads too would remove both reasons.
 - **Multisig recovery's maturity record (P15).** The extension's recovery journals the pool
   write (`multisig-operation-recovery.ts:49,180`, `journalPoolWrite`); the core's
   (`multisig_guard::apply`) files the row and allowances only. Probably only a co-owner's
@@ -840,8 +834,9 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
   visible one, where the extension counts every account; P8's sizes quote `ledger-protocol` at
   1,096 lines (now 1,323).
 
-**Order.** A1–A5 as small PRs, each with the test that fails today; then A6–A8 and A9–A10
-(features the apps' current screens already need), A12–A13, and the rest as product decides;
+**Order.** A1–A5 done (#273, #274, #275, #277, #280); A6–A10, the features the apps' current
+screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
+recorded in their entries separately; next A12–A13, and the rest as product decides;
 A16 waits until a flag gates something mobile ships.
 Each gets its generator line before the export, as Process asks.
 
@@ -913,7 +908,7 @@ Needed now:
   (`AccountClassUnrecognised`) where the extension reports it as already deployed; and
   `ProposePlan` applies `require_safe_calls` itself rather than relying on the host's review.
   Both apps deploy, propose, sign, submit and change signers since M18 (Bramble #1049).
-- **P2 Activity fee and value when sent.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A2 (a never-seen transaction is not rejected), A13 (fee backfill, reverted legs, retention).* `ActivityEntry` gains the fee (from the receipt) and
+- **P2 Activity fee and value when sent.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A2 (a never-seen transaction is not rejected, done #277), A13 (fee backfill, reverted legs, retention).* `ActivityEntry` gains the fee (from the receipt) and
   the value when sent. It already has `network` and `token_address`, which mobile can show
   without a release. The oracle is the extension's `activity-detail.ts`. `PriceBook` has no
   historical price, so the value is either a historical read or recorded at submit time for this
@@ -1229,7 +1224,7 @@ Foundations, which the features need, and Ledger, which needs only the first:
   screens (connect over each app's Bluetooth shim and the core's framing, pick, sign) are
   #1072, merged, built on `v0.10.0`; the OS gate (#199) and Braavos import followed in #1101 on
   `v0.12.0`.
-- **P9 Call batches.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A3 (the gateway's refusal of a broadcast), A12 (the node's reason); the `fast` fee speed under its decisions.* `send::Kind` is a transfer, a deployment or a refresh; a single-signer
+- **P9 Call batches.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A3 (the gateway's refusal of a broadcast, done #280), A12 (the node's reason); the `fast` fee speed under its decisions.* `send::Kind` is a transfer, a deployment or a refresh; a single-signer
   account cannot submit arbitrary calls. Swap, staking, a revoke and a dapp's invoke all do. Add
   an invoke kind to `send::plan::Plan` whose review is the one multisig already has
   (`send::multisig_review`, `send::call_decode`). The oracle is the extension's submission
@@ -1462,7 +1457,7 @@ Features, smallest and least dependent first:
   starknet.js; Krusty 3.1.0 hashes SNIP-12 messages (`compute_typed_data_message_hash`), and
   whether the two agree on this message is for the fixture to show. The core adds no hashing of
   its own. Adds the sponsored and gasless activity rows P2 left out.
-- **P15 STRK20 submission.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A1 (lookalike spender in a private invoke), A5 (privacy set up by another wallet), A19 (a site's STRK20 requests); routing per network, 429 retries and multisig recovery's maturity record under its decisions.* Activate, shield, unshield and private send; then shadow accounts
+- **P15 STRK20 submission.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A1 (lookalike spender in a private invoke, done #274), A5 (privacy set up by another wallet, done #275), A19 (a site's STRK20 requests); routing per network, 429 retries and multisig recovery's maturity record under its decisions.* Activate, shield, unshield and private send; then shadow accounts
   and multisig STRK20. The largest step: `packages/features/privacy/` (9,279) and
   `background/privacy/` (5,872), over the read plan 2.4d ported. The extension proves through a
   vendored JavaScript SDK (`scripts/vendor-privacy-sdk.ts`); D3 settled on 2026-11-23 that mobile
@@ -1911,7 +1906,7 @@ Features, smallest and least dependent first:
     including the computed shadow commitment, and journals the exact pool call and recovery
     slots before releasing the relay request. Site-prepared proofs, deposit-bearing invoke
     batches, shadow balance scans and sweeps, and the mobile app journeys are follow-ups.
-- **P16 Dapp connect, approvals and anti-phishing.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A4 (#1038's card flag), A9 (connected sites), A10 (switching to the current network), A18, A19; the review-size bound and the bridge's caps under its decisions.* The core takes request validation, grants
+- **P16 Dapp connect, approvals and anti-phishing.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A4 (#1038's card flag, done #273), A9 (connected sites), A10 (switching to the current network), A18, A19; the review-size bound and the bridge's caps under its decisions.* The core takes request validation, grants
   (the vault's `originGrants`, P7), typed-data and invoke review (P9), add-chain and watch-asset,
   and the blocklist and phishing feed: `background/provider/` (2,453), `background/approvals/`
   (4,169), `packages/features/permissions/` (905). The transport is Bramble's and differs by
