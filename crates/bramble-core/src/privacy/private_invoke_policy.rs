@@ -11,8 +11,9 @@ use wallet_core::Felt;
 /// `refusePoisonedStrk20Actions`: whether any address the batch pays or authorizes mimics
 /// `sender` or an address in `trusted`. A shadow invoke's calls take the public routes' refusal
 /// (`refuse_poisoned`: payee, then a grant's spender or operator, a revoke exempt on one of
-/// `tokens`); every other action is probed as a `transfer` payee: its stated recipient, or for a
-/// flat invoke, which has no entrypoint, each concrete calldata felt, as the extension does. A placeholder is not probed: `PoolAddress` resolves to the
+/// `tokens`); every other action is probed as a `transfer` payee: its stated recipient (a deposit
+/// only when it names one), or for a flat invoke, which has no entrypoint, each concrete calldata
+/// felt, as the extension does. A placeholder is not probed: `PoolAddress` resolves to the
 /// wallet's pinned pool and `OpenNoteId` to an id the pool assigns, so a site chooses neither.
 pub(crate) fn poisoned(
     actions: &[ReviewedAction],
@@ -27,6 +28,7 @@ pub(crate) fn poisoned(
         ReviewedAction::Transfer { recipient, .. }
         | ReviewedAction::OpenTransfer { recipient, .. }
         | ReviewedAction::Withdraw { recipient, .. } => payee(recipient),
+        ReviewedAction::Deposit { recipient, .. } => recipient.as_ref().is_some_and(payee),
         ReviewedAction::ShadowInvoke { calls, .. } => {
             let known = Known {
                 tokens,
@@ -37,7 +39,7 @@ pub(crate) fn poisoned(
         ReviewedAction::Invoke { calldata, .. } => calldata
             .iter()
             .any(|arg| matches!(arg, InvokeArg::Felt(value) if payee(value))),
-        ReviewedAction::Register | ReviewedAction::Deposit { .. } => false,
+        ReviewedAction::Register => false,
     })
 }
 

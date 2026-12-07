@@ -67,6 +67,19 @@ fn a_flat_invoke_carrying_a_lookalike_felt_is_poisoned() {
     ])));
 }
 
+// The extension probes a deposit's recipient when it names one.
+#[test]
+fn a_deposit_to_a_lookalike_is_poisoned() {
+    let deposit = |recipient| ReviewedAction::Deposit {
+        token: felt(ETH),
+        amount: Felt::ONE,
+        recipient,
+    };
+    assert!(poisoned_for(deposit(Some(felt(CONTACT_TWIN)))));
+    assert!(!poisoned_for(deposit(Some(felt(CONTACT)))));
+    assert!(!poisoned_for(deposit(None)));
+}
+
 #[test]
 fn honest_grants_revokes_and_placeholders_are_not_poisoned() {
     assert!(!poisoned_for(shadow("approve", &[CONTACT, "0x64", "0x0"])));
