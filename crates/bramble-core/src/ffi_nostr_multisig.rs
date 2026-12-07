@@ -10,11 +10,15 @@ use crate::contact_card::{self, ContactCardParse, WalletContactCard};
 use crate::contacts::{self, network_catalog_id, network_from_catalog_id, Contact};
 use crate::coordination;
 use crate::multisig_rpc::{MultisigAuthorityRead, MultisigAuthorityStatus};
+use crate::multisig_signer_read::MultisigSignerRead;
 use crate::multisig_store::{self, Deployment, Observed, PublicConfig, Record};
-use crate::multisig_tx_ops::{refused, NOT_FOUND};
+use crate::multisig_tx_ops::refused;
 use crate::networks::NetworkId;
 use crate::nostr_relay;
-use crate::{felt, multisig_constants, nostr, CoreError, WalletCore};
+use crate::{felt, multisig_constants, multisig_guard, nostr, CoreError, WalletCore};
+use wallet_core::accounts::multisig_signers::SignerDiscovery;
+use wallet_core::send::multisig_intent::ConfigSnapshot;
+use wallet_core::send::multisig_reconcile::matches_chain;
 
 /// `MULTISIG_LIMITS` plus the registry cap.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -177,7 +181,66 @@ impl WalletCore {
         })
     }
 
-    fn view_by_id(&self, id: &str) -> Result<MultisigRecord, CoreError> {
+    /// An `Available` read's keys (`discoverArgentSigners`): `currentConfig` when every GUID
+    /// resolves to a key the account linked (`signers`), a local key or a same-network contact's,
+    /// a non-Stark signer never resolving; else the GUIDs kept as `observed`.
+    fn resolve_joined(
+        &self,
+        read: &MultisigAuthorityRead,
+        id: &str,
+        signers: Option<&MultisigSignerRead>,
+    ) -> Result<(Option<PublicConfig>, Option<Observed>), CoreError> {
+        let network = read.network();
+        let (threshold, guids) = read.authority().ok_or_else(not_found)?;
+        let linked = match signers {
+            None => SignerDiscovery::default(),
+            Some(signers) => {
+                signers
+                    .discovery_for(read)
+                    .ok_or_else(|| CoreError::InvalidInput {
+                        reason: "signer read is not finished for this multisig".into(),
+                    })?
+            }
+        };
+        // `discoverArgentSigners`: linked keys first, then this wallet's, then contacts'.
+        let mut candidates = linked.signer_public_keys;
+        candidates.extend(
+            self.local_public_keys(network)?
+                .into_iter()
+                .map(|(_, key)| key),
+        );
+        candidates.extend(
+            contacts::list(self.data_dir(), network)?
+                .into_iter()
+                .filter_map(|c| c.public_key_x),
+        );
+        let unsupported = |guid: &str| linked.unsupported_signers.iter().any(|s| s.guid == guid);
+        let resolved: Vec<String> = guids
+            .iter()
+            .filter(|guid| !unsupported(&felt::canonical(guid)))
+            .filter_map(|guid| {
+                candidates.iter().find(|key| {
+                    argent_multisig::signer_guid_hex(key).is_ok_and(|g| g == felt::canonical(guid))
+                })
+            })
+            .cloned()
+            .collect();
+        if resolved.len() == guids.len() {
+            let current = PublicConfig {
+                signer_public_keys: resolved,
+                threshold,
+            };
+            return Ok((Some(current), None));
+        }
+        let observed = Observed {
+            id: id.to_string(),
+            signer_guids: guids.iter().map(felt::canonical).collect(),
+            threshold,
+        };
+        Ok((None, Some(observed)))
+    }
+
+    pub(crate) fn view_by_id(&self, id: &str) -> Result<MultisigRecord, CoreError> {
         let file = multisig_store::load(self.data_dir())?;
         let record = file
             .records
@@ -243,11 +306,15 @@ impl WalletCore {
     }
 
     /// Saves the account a finished authority read describes. `Available` stores `currentConfig`
-    /// only when every GUID resolves to a local or same-network contact key; `Undeployed` stores
-    /// the address alone. Every other status is refused.
+    /// only when every GUID resolves to a key the account linked (`signers`, a finished
+    /// `MultisigSignerRead` of the same read, when the host ran one), a local key or a
+    /// same-network contact's; `Undeployed` stores the address alone. Every other status is
+    /// refused. To refresh a saved account, call `refresh_multisig`: this does not take up signer
+    /// changes.
     pub fn add_multisig(
         &self,
         read: Arc<MultisigAuthorityRead>,
+        signers: Option<Arc<MultisigSignerRead>>,
     ) -> Result<MultisigRecord, CoreError> {
         let network = read.network();
         let id = multisig_store::record_id(network, &read.address())?;
@@ -264,47 +331,15 @@ impl WalletCore {
         let (record, observed) = match read.status() {
             Some(MultisigAuthorityStatus::Undeployed) => (base, None),
             Some(MultisigAuthorityStatus::Available) => {
-                let (threshold, guids) = read.authority().ok_or_else(not_found)?;
-                let mut candidates: Vec<String> = self
-                    .local_public_keys(network)?
-                    .into_iter()
-                    .map(|(_, key)| key)
-                    .collect();
-                candidates.extend(
-                    contacts::list(self.data_dir(), network)?
-                        .into_iter()
-                        .filter_map(|c| c.public_key_x),
-                );
-                let resolved: Vec<String> = guids
-                    .iter()
-                    .filter_map(|guid| {
-                        candidates.iter().find(|key| {
-                            argent_multisig::signer_guid_hex(key)
-                                .is_ok_and(|g| g == felt::canonical(guid))
-                        })
-                    })
-                    .cloned()
-                    .collect();
-                if resolved.len() == guids.len() {
-                    let current = PublicConfig {
-                        signer_public_keys: resolved,
-                        threshold,
-                    };
-                    (
-                        Record {
-                            current_config: Some(current),
-                            ..base
-                        },
-                        None,
-                    )
-                } else {
-                    let observed = Observed {
-                        id: id.clone(),
-                        signer_guids: guids.iter().map(felt::canonical).collect(),
-                        threshold,
-                    };
-                    (base, Some(observed))
-                }
+                let (current_config, observed) =
+                    self.resolve_joined(&read, &id, signers.as_deref())?;
+                (
+                    Record {
+                        current_config,
+                        ..base
+                    },
+                    observed,
+                )
             }
             _ => {
                 return Err(CoreError::InvalidInput {
@@ -315,6 +350,67 @@ impl WalletCore {
         // Under the session, as `rename_multisig`: the hold orders every write to the file.
         self.with_session(false, |_| {
             multisig_store::upsert_joined(self.data_dir(), record, observed)
+        })?;
+        self.view_by_id(&id)
+    }
+
+    /// The extension's `refreshMultisig` for a saved account, after a finished authority read of
+    /// it. Only an `Available` read changes anything: this wallet's own accepted signer changes
+    /// that lead to the chain's authority are taken up (`reconcileArgentCurrentConfig`); a
+    /// deployment the chain matches becomes `currentConfig`, and an account with no keys is
+    /// resolved as `add_multisig` resolves one; submitted intents settle from their activity rows;
+    /// and open intents frozen on another authority are stored stale (`Config`), so no card
+    /// offers Sign on them. A signer change nobody here proposed keeps the stored keys.
+    /// `signers` (a finished `MultisigSignerRead` of the same read) helps only an account with no
+    /// keys yet, as `enrichArgentAddressOnlyWatch` uses discovery; its `unsupported_signers` is
+    /// the extension's `unsupported-signers` report whatever the account holds.
+    pub fn refresh_multisig(
+        &self,
+        read: Arc<MultisigAuthorityRead>,
+        signers: Option<Arc<MultisigSignerRead>>,
+    ) -> Result<MultisigRecord, CoreError> {
+        self.require_unlocked()?;
+        let dir = self.data_dir();
+        let id = multisig_store::record_id(read.network(), &read.address())?;
+        let record = multisig_store::load(dir)?
+            .records
+            .into_iter()
+            .find(|record| record.id == id)
+            .ok_or_else(not_found)?;
+        let (Some(MultisigAuthorityStatus::Available), Some((threshold, guids))) =
+            (read.status(), read.authority())
+        else {
+            return self.view_by_id(&id);
+        };
+        let class = multisig_constants::argent_multisig_class();
+        let chain = ConfigSnapshot::new(class, threshold, &guids);
+        // Resolved before the hold, which it takes itself; only a record with no configuration
+        // needs it, and the reconcile cannot give one a configuration.
+        let joined = match multisig_store::stored_config(&record) {
+            None => Some(self.resolve_joined(&read, &id, signers.as_deref())?),
+            Some(_) => None,
+        };
+        // Under the session, as every write to the file: the hold orders them.
+        self.with_session(false, |_| {
+            let record = multisig_guard::reconcile(dir, &record, &chain)?;
+            match (multisig_store::stored_config(&record), joined) {
+                (Some(stored), _) if record.current_config.is_none() => {
+                    if matches_chain(&stored, &chain) {
+                        // A lost compare-and-set race is fine: the extension ignores it too.
+                        let _ = multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
+                    }
+                }
+                (None, Some((current_config, observed))) => {
+                    let joined = Record {
+                        current_config,
+                        ..record
+                    };
+                    multisig_store::upsert_joined(dir, joined, observed)?;
+                }
+                _ => {}
+            }
+            multisig_guard::settle(dir, &id)?;
+            multisig_guard::mark_config_stale(dir, &id, &chain)
         })?;
         self.view_by_id(&id)
     }
@@ -366,30 +462,6 @@ impl WalletCore {
             multisig_store::upsert_setup(self.data_dir(), record)
         })?;
         self.view_by_id(&id)
-    }
-
-    /// `wallet.renameMultisig`: sets or clears (`None`) the name and changes nothing else. A
-    /// name must pass `isMultisigName` (non-empty, JavaScript-trimmed, at most `name_length`
-    /// UTF-16 units); the apps trim and send `None` for an empty field, as the extension's form
-    /// does. Unlike the extension, the record need not be on an active network: the core has
-    /// none, and the id names its network.
-    pub fn rename_multisig(
-        &self,
-        multisig_id: String,
-        name: Option<String>,
-    ) -> Result<MultisigRecord, CoreError> {
-        if !name.as_deref().is_none_or(multisig_store::is_name) {
-            return Err(refused("invalid Argent multisig rename request"));
-        }
-        // Written under the session, so a lock cannot land mid-write (the extension rolls a
-        // rename back when authorization lapses during it).
-        let found = self.with_session(false, |_| {
-            multisig_store::rename(self.data_dir(), &multisig_id, name)
-        })?;
-        if !found {
-            return Err(refused(NOT_FOUND));
-        }
-        self.view_by_id(&multisig_id)
     }
 
     /// Removes a shared account, its observed authority, signing intents, checkpoint and held

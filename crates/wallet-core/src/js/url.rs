@@ -220,16 +220,30 @@ fn path(text: &str) -> String {
 /// `new URL(text)` when `text` is an absolute `https` URL; `None` where it throws, for any
 /// other scheme, and where the module note refuses.
 pub fn parse_https(text: &str) -> Option<HttpsUrl> {
+    parse(text, false)
+}
+
+/// `new URL(text).hostname` when `text` is an absolute `http` or `https` URL: both are special
+/// schemes, so their hosts parse alike. `None` for any other scheme (`fetch` speaks only these
+/// two) and where the module note refuses.
+pub fn http_hostname(text: &str) -> Option<String> {
+    parse(text, true).map(|url| url.hostname)
+}
+
+// `href` is spelled `https` whatever the scheme, so only `parse_https` returns it.
+fn parse(text: &str, http_too: bool) -> Option<HttpsUrl> {
     // Leading and trailing C0 controls and spaces are stripped, tabs and newlines removed.
     let text: String = text
         .trim_matches(|c: char| c <= ' ')
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
-    let rest = text
-        .get(..6)
-        .filter(|scheme| scheme.eq_ignore_ascii_case("https:"))
-        .and_then(|_| text.get(6..))?;
+    let after = |scheme: &str| {
+        text.get(..scheme.len())
+            .filter(|found| found.eq_ignore_ascii_case(scheme))
+            .and_then(|_| text.get(scheme.len()..))
+    };
+    let rest = after("https:").or_else(|| after("http:").filter(|_| http_too))?;
     // The special authority states ignore any run of slashes and backslashes.
     let rest = rest.trim_start_matches(['/', '\\']);
     let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());

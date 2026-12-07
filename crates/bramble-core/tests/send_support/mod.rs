@@ -87,6 +87,8 @@ pub fn rpc_reply(id: u64, reply: &Value) -> StepReply {
         id,
         body: reply_body(id, reply),
         now_ms: NOW,
+        status: None,
+        url: None,
     }
 }
 

@@ -52,7 +52,7 @@ pub(super) fn notes() -> Value {
 pub(super) struct Script<'a> {
     pair: &'a Pair,
     key: SecretFelt,
-    own_key: String,
+    pub(super) own_key: String,
     fee: &'a str,
 }
 
@@ -122,6 +122,7 @@ impl Script<'_> {
                     id,
                     match purpose {
                         PrivacyPurpose::ChainId => json!(CHAIN),
+                        PrivacyPurpose::PoolKey => json!([self.own_key]),
                         PrivacyPurpose::PoolFee => json!([POOL_FEE]),
                         _ => panic!("unexpected balance RPC"),
                     },

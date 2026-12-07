@@ -74,6 +74,19 @@ fn balance_disclosure_is_one_time_and_limited_to_the_reviewed_tokens() {
     else {
         panic!("expected chain check");
     };
+    // The site's disclosure resolves the same context: the pool's key first.
+    let DappStrk20Step::Read {
+        step:
+            PrivacyStep::Rpc {
+                id,
+                purpose: PrivacyPurpose::PoolKey,
+                ..
+            },
+        ..
+    } = rpc(&dapp, &card, id, json!(MAINNET_CHAIN))
+    else {
+        panic!("expected the pool-key check");
+    };
     let DappStrk20Step::Read {
         step:
             PrivacyStep::Post {
@@ -82,7 +95,7 @@ fn balance_disclosure_is_one_time_and_limited_to_the_reviewed_tokens() {
                 ..
             },
         ..
-    } = rpc(&dapp, &card, id, json!(MAINNET_CHAIN))
+    } = rpc(&dapp, &card, id, json!(["0x0"]))
     else {
         panic!("expected preflight");
     };
@@ -282,6 +295,8 @@ fn registration_holds_the_original_page_through_the_exact_fee_review() {
     let DappStrk20Step::Settled { replies } = advance_send(StepReply::Rpc {
         id,
         now_ms: 0,
+        status: None,
+        url: None,
         body: json!({"jsonrpc":"2.0","id":id,"result":{"transaction_hash":hash}}).to_string(),
     }) else {
         panic!("expected the original page's settlement");

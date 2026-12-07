@@ -137,7 +137,7 @@ fn wallet_with_multisig() -> (tempfile::TempDir, std::sync::Arc<WalletCore>, Str
     answer.extend(guids.iter().rev().cloned());
     respond(&read, Value::Array(answer));
     assert_eq!(read.status(), Some(MultisigAuthorityStatus::Available));
-    core.add_multisig(read).unwrap();
+    core.add_multisig(read, None).unwrap();
     (dir, core, text(&join["record"]["id"]))
 }
 

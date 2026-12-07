@@ -43,6 +43,7 @@ pub(super) fn sent() -> ActivityEntry {
         kind: ActivityKind::Transfer,
         network: NetworkId::Mainnet,
         not_found_count: None,
+        seen_on_chain: None,
         origin: None,
         status: TxStatus::Accepted,
         submitted_at: 1_752_501_900_000,

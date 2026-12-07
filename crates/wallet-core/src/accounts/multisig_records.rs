@@ -165,6 +165,17 @@ pub fn authority(record: &Record, class: &ArgentMultisigClass) -> Option<Authori
         .and_then(|deployment| from_keys(&deployment.signer_public_keys, deployment.threshold))
 }
 
+/// `storedArgentPublicConfig`: the keys and threshold a record last stored (`currentConfig`),
+/// else its deployment's.
+pub fn stored_config(record: &Record) -> Option<PublicConfig> {
+    record.current_config.clone().or_else(|| {
+        record.deployment.as_ref().map(|deployment| PublicConfig {
+            signer_public_keys: deployment.signer_public_keys.clone(),
+            threshold: deployment.threshold,
+        })
+    })
+}
+
 /// Builds a record's id and checks the address is canonical and non-zero.
 pub fn record_id(network: NetworkId, address: &str) -> Result<String, Error> {
     if felt::parse_canonical_non_zero(address).is_none() {

@@ -15,6 +15,7 @@ use super::plan_probe::{authorizable, Outcome};
 use super::types::{
     Authorization, Kind, SendFailure, SendFailureCode as Code, SendStep, SignRefusal, StepReply,
 };
+use crate::allowances::calls::AllowanceChange;
 use crate::{Felt, StarkSignature};
 
 /// One step of an authorization read.
@@ -40,6 +41,7 @@ impl PlanHost for NoHost {
         Err(SignRefusal::Failed)
     }
     fn record_pending(&self, _record: PendingRecord) {}
+    fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {
         None
     }

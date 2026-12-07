@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::ffi_coordination::{CoordinationSyncOutcome, CoordinationSyncStep};
+use crate::multisig_signer_read::{UnsupportedSigner, UnsupportedSignerKind};
 use crate::portfolio::tokens::TokenPreferences;
 use serde_json::{json, Value};
 
@@ -141,7 +142,7 @@ fn a_join_stores_current_config_only_when_every_guid_resolves() {
         .collect();
     guids.reverse();
     let joined = core
-        .add_multisig(available_read("0x123", 2, &guids))
+        .add_multisig(available_read("0x123", 2, &guids), None)
         .unwrap();
     assert!(joined.has_current_config);
     assert_eq!(joined.threshold, Some(2));
@@ -165,7 +166,10 @@ fn a_join_stores_current_config_only_when_every_guid_resolves() {
     let (other_dir, other) = wallet(PHRASE);
     let unknown = argent_multisig::signer_guid_hex("0x777").unwrap();
     let partial = other
-        .add_multisig(available_read("0x456", 1, &[guids[0].clone(), unknown]))
+        .add_multisig(
+            available_read("0x456", 1, &[guids[0].clone(), unknown]),
+            None,
+        )
         .unwrap();
     assert!(!partial.has_current_config);
     assert_eq!(partial.signer_count, 2);
@@ -181,7 +185,7 @@ fn a_join_stores_current_config_only_when_every_guid_resolves() {
     let refused = MultisigAuthorityRead::new(NetworkId::Sepolia, "0x789".into()).unwrap();
     respond(&refused, json!("0x0"));
     assert!(
-        core.add_multisig(refused).is_err(),
+        core.add_multisig(refused, None).is_err(),
         "network-unavailable is refused"
     );
 }
@@ -352,7 +356,7 @@ fn a_stored_name_survives_a_re_add_and_a_nameless_re_save() {
         "error":{"code":20,"message":"Contract not found"}});
     read.accept_response(request.id, body.to_string()).unwrap();
     assert_eq!(read.status(), Some(MultisigAuthorityStatus::Undeployed));
-    let joined = core.add_multisig(read).unwrap();
+    let joined = core.add_multisig(read, None).unwrap();
     assert_eq!(joined.name.as_deref(), Some("Payroll"));
     let resaved = named_setup(&core, None).unwrap();
     assert_eq!(resaved.name.as_deref(), Some("Payroll"));
@@ -385,3 +389,96 @@ mod multisig_hold_parity_tests;
 
 #[path = "privacy/multisig_relay_parity_tests.rs"]
 mod multisig_relay_parity_tests;
+
+/// Drives a `SignerLinked` read of `authority` against a node whose one page of events is
+/// `events`, the multisig deployed at the pinned block (no bisection step).
+fn signer_read(authority: &Arc<MultisigAuthorityRead>, events: Value) -> Arc<MultisigSignerRead> {
+    let read = MultisigSignerRead::new(authority.clone()).unwrap();
+    let replies = [
+        json!(felt::canonical(&authority.network().chain_id())),
+        json!({"block_hash": "0xabc", "block_number": 0}),
+        json!(argent_multisig::class_hash()),
+        json!({ "events": events }),
+    ];
+    for result in replies {
+        let request = read.next_request().unwrap();
+        let body = json!({"jsonrpc": "2.0", "id": request.id, "result": result}).to_string();
+        read.accept_response(request.id, body).unwrap();
+    }
+    assert!(read.next_request().is_none());
+    read
+}
+
+fn linked_event(guid: &str, data: &[&str]) -> Value {
+    json!({"block_hash": "0xabc", "block_number": 0, "data": data, "from_address": "0xabf",
+           "keys": ["0x1", guid], "transaction_hash": "0x789"})
+}
+
+/// `background-argent-multisig-watch.test.ts:115-141`: a deployed account whose signers nobody
+/// here knows is completed from the keys it linked.
+#[test]
+fn a_join_completes_from_linked_signer_keys() {
+    let (_dir, core) = wallet(PHRASE);
+    let keys = ["0x888", "0x999"];
+    let mut guids: Vec<String> = keys
+        .iter()
+        .map(|k| argent_multisig::signer_guid_hex(k).unwrap())
+        .collect();
+    guids.sort_by_key(|guid| felt::parse(guid).unwrap());
+    let read = available_read("0xabf", 2, &guids);
+    let events = json!(keys
+        .iter()
+        .map(|k| linked_event(&argent_multisig::signer_guid_hex(k).unwrap(), &["0x0", k]))
+        .collect::<Vec<_>>());
+    let signers = signer_read(&read, events);
+    assert_eq!(signers.unsupported_signers(), Some(Vec::new()));
+    let joined = core.add_multisig(read.clone(), Some(signers)).unwrap();
+    assert!(joined.has_current_config);
+    let normalized = argent_multisig_normalize(ArgentMultisigConfig {
+        threshold: 2,
+        signer_public_keys: keys.map(String::from).to_vec(),
+    })
+    .unwrap();
+    assert_eq!(joined.signer_public_keys, normalized.signer_public_keys);
+
+    // Without the read, the same join stays watch-only.
+    let (_other_dir, other) = wallet(PHRASE);
+    assert!(!other.add_multisig(read, None).unwrap().has_current_config);
+}
+
+/// `background-argent-multisig-watch.test.ts:143-168`: a non-Stark signer keeps the account
+/// watch-only and is reported, never asked a Stark key; a refresh reports it the same way.
+#[test]
+fn a_non_stark_signer_is_reported_and_stays_watch_only() {
+    let (_dir, core) = wallet(PHRASE);
+    let read = available_read("0xac0", 1, &["0x123".into()]);
+    let signers = signer_read(&read, json!([linked_event("0x123", &["0x4"])]));
+    assert_eq!(
+        signers.unsupported_signers(),
+        Some(vec![UnsupportedSigner {
+            guid: "0x123".into(),
+            kind: UnsupportedSignerKind::Webauthn,
+        }])
+    );
+    let joined = core
+        .add_multisig(read.clone(), Some(signers.clone()))
+        .unwrap();
+    assert!(!joined.has_current_config);
+    let refreshed = core.refresh_multisig(read, Some(signers)).unwrap();
+    assert!(!refreshed.has_current_config);
+}
+
+/// A signer read counts only for the authority read it was started from, and only once over.
+#[test]
+fn a_signer_read_of_another_account_or_unfinished_is_refused() {
+    let (_dir, core) = wallet(PHRASE);
+    let read = available_read("0xac1", 1, &["0x123".into()]);
+    let other = available_read("0xac2", 1, &["0x123".into()]);
+    let elsewhere = signer_read(&other, json!([]));
+    assert!(core.add_multisig(read.clone(), Some(elsewhere)).is_err());
+    let unfinished = MultisigSignerRead::new(read.clone()).unwrap();
+    assert_eq!(unfinished.unsupported_signers(), None);
+    assert!(core.add_multisig(read, Some(unfinished)).is_err());
+    let undeployed = MultisigAuthorityRead::new(NetworkId::Sepolia, "0xac3".into()).unwrap();
+    assert!(MultisigSignerRead::new(undeployed).is_err());
+}

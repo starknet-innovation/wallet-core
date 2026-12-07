@@ -2,11 +2,11 @@
 //! `handleRevokeAllowance`, `isRevokableErc20` and `revokeOutcomes` in `allowance-ops.ts`): which
 //! allowance an id names for the active account, the checks before anything is sent, the
 //! `approve(spender, 0)` call as a reviewed `send::invoke::Invoke`, and the outcomes that settle a
-//! submitted revoke. Nothing here signs or submits: the plan does, and the wallet files the
-//! allowance changes the plan's pending record carries with `calls::record_changes` under its
-//! hash, which marks a tracked grant `revoking` under that hash (`store`). The next listing
-//! settles it (`AllowanceLog::settle_revocations`) on a zero reading or on the outcome
-//! `revoke_outcomes` reads from the wallet's own activity rows.
+//! submitted revoke. Nothing here signs or submits: the plan does, and once its write may be on
+//! chain the wallet files the batch's allowance changes with `calls::record_changes` under its
+//! hash (`PlanHost::record_allowances`), which marks a tracked grant `revoking` under that hash
+//! (`store`). The next listing settles it (`AllowanceLog::settle_revocations`) on a zero reading
+//! or on the outcome `revoke_outcomes` reads from the wallet's own activity rows.
 //!
 //! The revoke is ERC-20 only. `approve(spender, 0)` on an ERC-721 approves item #0 rather than
 //! revoking anything, so it is built only for a contract the wallet can call fungible: one this

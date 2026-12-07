@@ -62,6 +62,8 @@ pub fn rpc_reply(id: u64, recorded: &Value) -> StepReply {
         id,
         body: body.to_string(),
         now_ms: 0,
+        status: None,
+        url: None,
     }
 }
 

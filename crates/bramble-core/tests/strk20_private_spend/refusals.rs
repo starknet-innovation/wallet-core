@@ -53,3 +53,29 @@ fn a_fee_token_shortfall_names_the_fee_token() {
         Strk20SpendError::InsufficientFunds { token_symbol } if token_symbol == "STRK"
     ));
 }
+
+#[test]
+fn another_wallets_pool_key_is_a_final_refusal_before_any_balance_read() {
+    for kind in [Strk20SpendKind::PrivateSend, Strk20SpendKind::Unshield] {
+        let (_dir, core) = wallet();
+        let mut script = Script::new(&core, kind);
+        script.own_key = "0x999".into();
+        let refusal = script.review(&script.open(&core)).err().expect("refused");
+        assert_eq!(
+            refusal.to_string(),
+            "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
+        );
+        assert!(matches!(
+            refusal,
+            Strk20SpendError::Proof {
+                error: Strk20ProofError::OtherWallet
+            }
+        ));
+        // A zero key is still this wallet's to register, not another wallet's.
+        script.own_key = "0x0".into();
+        assert!(matches!(
+            script.review(&script.open(&core)),
+            Err(Strk20SpendError::SenderUnregistered)
+        ));
+    }
+}

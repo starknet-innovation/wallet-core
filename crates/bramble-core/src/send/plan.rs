@@ -54,6 +54,7 @@ pub(crate) const SEND_POLICY: wallet_core::send::plan::Policy = wallet_core::sen
     confirmation_delays_ms: &CONFIRMATION_DELAYS_MS,
     max_invoke_calls: crate::MAX_INVOKE_CALLS,
     max_call_calldata_felts: crate::MAX_CALL_CALLDATA_FELTS,
+    gateway_hosts: crate::catalogs::networks::WALLET_GATEWAY_HOSTS,
 };
 
 /// One plan. Dropped on any edit, lock or dismissal; a new plan means a new review.
@@ -308,6 +309,7 @@ impl TransferPlan {
             kind: kind_text(kind).into(),
             network_id: self.network.catalog_id().into(),
             not_found_count: None,
+            seen_on_chain: None,
             // The one writer of this marker (`recordSubmittedActivity`, audit #163).
             origin: Some("wallet".into()),
             status: "pending".into(),
@@ -360,11 +362,9 @@ fn row(kind: PendingKind) -> (ActivityKind, Text, Text, Text, Text, bool) {
             Some(felt::canonical(&token_address)),
             true,
         ),
-        // Its `allowances` were filed in the allowance log before this row (`record_pending`).
         PendingKind::Invoke {
             asset,
             counterparty,
-            ..
         } => {
             let counterparty = counterparty.map(|payee| felt::canonical(&payee));
             match asset {
@@ -403,7 +403,6 @@ mod tests {
                 token_address: token,
             }),
             counterparty: None,
-            allowances: Vec::new(),
         };
         let address = Some(felt::canonical(&token));
         assert_eq!(
@@ -431,7 +430,6 @@ mod tests {
         let bare = PendingKind::Invoke {
             asset: None,
             counterparty: None,
-            allowances: Vec::new(),
         };
         assert_eq!(
             row(bare),
@@ -440,7 +438,6 @@ mod tests {
         let nft = PendingKind::Invoke {
             asset: None,
             counterparty: Some(Felt::from(0x7u8)),
-            allowances: Vec::new(),
         };
         assert_eq!(
             row(nft),

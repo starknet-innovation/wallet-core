@@ -196,11 +196,21 @@ impl Plan {
         }
     }
 
-    /// Records the write's answer and ends the claim. Accepted: `submitted` (a failure to record
-    /// it never turns the broadcast into a retryable failure). A determinate node refusal: the
-    /// record read before the journal is restored. Anything else may have landed: the journal
-    /// stays, for a later resolution.
+    /// Records an invoke write's answer. A batch's allowance changes are filed once under the
+    /// signed hash for any answer but a node's refusal, as the extension's
+    /// `recordApproveAllowances` (any batch, proof-bearing or not).
+    ///
+    /// A proof's claim ends. Accepted: `submitted` (a failure to record it never turns the
+    /// broadcast into a retryable failure). A determinate node refusal: the record read before the
+    /// journal is restored. Anything else may have landed: the journal stays, for a later
+    /// resolution.
     pub(super) fn record_write(&mut self, host: &dyn PlanHost, hash: &Felt, answer: &WriteAnswer) {
+        let changes = self
+            .invoke()
+            .map_or(&[][..], |invoke| invoke.allowance_changes());
+        if *answer != WriteAnswer::NodeError && !changes.is_empty() {
+            host.record_allowances(hash, changes);
+        }
         let Some(work) = self.work.proof.as_mut() else {
             return;
         };

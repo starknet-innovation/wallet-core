@@ -1,8 +1,9 @@
 //! `PrivacyReadPlan`: one private-balance read as a core-owned state machine, in the extension's
-//! `stateResponse` order (Bramble's `mobile/docs/privacy.md` §3): chain id, preflight, note
-//! discovery when registered, pool fee. The host relays opaque bodies and replies; it cannot pick
-//! a URL, reorder a step, or see the viewing key, which is asked of the wallet (`PrivacyHost`)
-//! for every `Post` and never stored here.
+//! `stateResponse` order (Bramble's `mobile/docs/privacy.md` §3): chain id, the pool's key for
+//! the account (`resolvePrivacyContext`: another wallet's ends the read `OtherWallet`), preflight,
+//! note discovery when registered, pool fee. The host relays opaque bodies and replies; it cannot
+//! pick a URL, reorder a step, or see the viewing key, which is asked of the wallet
+//! (`PrivacyHost`) for every `Post` and for the pool-key comparison, and never stored here.
 //!
 //! Reply handling for each read lives in `plan_steps`.
 
@@ -37,6 +38,7 @@ pub trait PrivacyHost {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Read {
     Chain,
+    PoolKey,
     Preflight,
     Discovery,
     PoolFee,
@@ -208,7 +210,7 @@ impl PrivacyReadPlan {
                     body,
                     now_ms,
                 },
-            ) if id == got && matches!(read, Read::Chain | Read::PoolFee) => {
+            ) if id == got && matches!(read, Read::Chain | Read::PoolKey | Read::PoolFee) => {
                 Ok(self.on_rpc(host, read, id, &body, now_ms))
             }
             (Stage::Awaiting { id, read }, PrivacyReply::TransportFailure { id: got, now_ms })
@@ -239,6 +241,7 @@ impl PrivacyReadPlan {
         self.attempt_started_ms = now_ms;
         match read {
             Read::Chain => self.rpc(Read::Chain, |_, id| crate::rpc::chain_id_request(id)),
+            Read::PoolKey => self.rpc(Read::PoolKey, super::plan_steps::pool_key_request),
             Read::Preflight => self.post_preflight(host),
             Read::Discovery => {
                 self.discovery = Discovery::default();
@@ -287,3 +290,7 @@ impl PrivacyReadPlan {
         PrivacyStep::Failed { failure }
     }
 }
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;

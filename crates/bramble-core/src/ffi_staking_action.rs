@@ -4,8 +4,8 @@
 //! calls from that verified reading alone (`wallet_core::staking::prepare`, reviewed by
 //! `Invoke::reviewed` with the pool the one pinned contract), and runs them through the plan
 //! like the revoke (`send::revoke`): the review and fee affordability, one confirm, and a stake's
-//! exact-amount STRK approval filed in the allowance log before its activity row
-//! (`TransferPlan::record_pending`).
+//! exact-amount STRK approval filed in the allowance log once the node accepts the write
+//! (`TransferPlan::record_allowances`).
 //!
 //! A stake approves funds to the pool, so one node must not choose it: a stake also runs a check
 //! read (`check_next_calls`), which the host sends only to the network's bundled endpoints

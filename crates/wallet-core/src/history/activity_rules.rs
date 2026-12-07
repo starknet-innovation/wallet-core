@@ -281,6 +281,7 @@ mod tests {
             kind: ActivityKind::Transfer,
             network: NetworkId::Mainnet,
             not_found_count: None,
+            seen_on_chain: None,
             status: TxStatus::Accepted,
             submitted_at: 1,
             summary: summary.into(),

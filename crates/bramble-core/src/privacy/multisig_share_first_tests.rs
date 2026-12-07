@@ -91,7 +91,10 @@ fn a_multisig_with_no_co_owner_registers_without_a_share() {
         .public_key;
     let guids = [argent_multisig::signer_guid_hex(&own).unwrap()];
     let record = core
-        .add_multisig(available_read_on(NetworkId::Mainnet, "0x456", 1, &guids))
+        .add_multisig(
+            available_read_on(NetworkId::Mainnet, "0x456", 1, &guids),
+            None,
+        )
         .unwrap();
     let read = || {
         let read = core
@@ -124,7 +127,7 @@ fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
     assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
     sender.remove_multisig(id.clone()).unwrap();
     assert_eq!(shared_keys(&pair, 0), None);
-    sender.add_multisig(pair.read.clone()).unwrap();
+    sender.add_multisig(pair.read.clone(), None).unwrap();
     assert_eq!(
         sender.multisig_strk20_key_status(id.clone()).unwrap(),
         Absent

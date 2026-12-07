@@ -7,9 +7,10 @@
 //! to. The layout is keyed on the message shape (`calls` is v1, `Calls` is v2), never on
 //! `domain.version`. Anything unreadable is malformed and refused, never signed unchecked.
 //!
-//! A call to the account itself is refused. A payee that mimics a trusted address is refused at
-//! [`Stage::Sign`]; at [`Stage::Queue`] it rides on the card as `address-poisoning`, so the
-//! answer does not tell the site which addresses the person saved or paid.
+//! A call to the account itself is refused. A payee, or a grant's spender or operator, that
+//! mimics a trusted address is refused at [`Stage::Sign`]; at [`Stage::Queue`] it rides on the
+//! card as `address-poisoning`, so the answer does not tell the site which addresses the person
+//! saved or paid.
 
 use std::iter;
 
@@ -144,9 +145,9 @@ pub(super) fn outside_execution_calls(
 /// allowance log (the extension reads it only at [`Stage::Queue`]; refusals never depend on it).
 ///
 /// Refuses a malformed outside execution as INVALID_REQUEST_PAYLOAD (114), and a call to the
-/// account itself, or at [`Stage::Sign`] a payee that mimics a trusted address, as UNKNOWN_ERROR
-/// (163), the code the extension's sentences reach a page as. Run it when queuing and again
-/// before signing: the trusted set can grow while the card is open.
+/// account itself, or at [`Stage::Sign`] a payee or grantee that mimics a trusted address, as
+/// UNKNOWN_ERROR (163), the code the extension's sentences reach a page as. Run it when queuing
+/// and again before signing: the trusted set can grow while the card is open.
 pub fn review_outside_execution(
     typed: &CheckedTypedData,
     network: NetworkId,
