@@ -305,6 +305,22 @@ fn deployment_data_and_strk20_have_no_multisig_lane() {
     assert!(dapp.pending_approvals(NOW).is_empty());
 }
 
+// "keeps the approval on the network it is already on": the switch may reselect the vault
+// account behind the multisig, so the person still approves it.
+#[test]
+fn a_presented_multisig_keeps_the_switch_card_on_its_own_network() {
+    let (_dir, _core, dapp) = presenting(1);
+    connect(&dapp);
+    let params = Some(r#"{"chainId":"0x534e5f5345504f4c4941"}"#.to_string());
+    let card = pending_id(ask(&dapp, "wallet_switchStarknetChain", params, 2));
+    assert_eq!(
+        dapp.approve_switch_chain(card, NOW)[0].reply,
+        DappReply::Result {
+            json: "true".into()
+        }
+    );
+}
+
 #[test]
 fn a_presented_multisig_is_not_shown_to_a_site_it_was_never_granted_to() {
     let (_dir, core, dapp) = presenting(1);

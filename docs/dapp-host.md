@@ -91,6 +91,9 @@ nothing. `approve_invoke` then returns:
 
 `Read` is used by `wallet_deploymentData` (then answers) and ERC-20 `wallet_watchAsset` (then a
 card). ERC-721 and ERC-1155 `wallet_watchAsset` return `Pending` directly.
+`wallet_switchStarknetChain` to the network the site's account is already on answers `true` at
+once, unless a multisig is presented; any other switch returns `Pending` with a `SwitchChain`
+card.
 `request` itself fails (`CoreError`) only when the wallet's state cannot be read (not when it is
 locked). Answer the page UNKNOWN_ERROR (163) and nothing is held.
 

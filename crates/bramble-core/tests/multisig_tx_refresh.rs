@@ -301,7 +301,7 @@ fn a_stale_intents_calls_are_reviewed_again() {
     assert_eq!(stored(&wallet, &intent_id).state, IntentState::Stale);
     wallet
         .core
-        .add_multisig(wallet.authority(1, &guids[..2]))
+        .add_multisig(wallet.authority(1, &guids[..2]), None)
         .unwrap();
     let refusal = wallet
         .core

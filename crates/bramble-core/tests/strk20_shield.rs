@@ -276,6 +276,8 @@ fn confirm_checks(
             id,
             body: envelope(id, reply),
             now_ms: NOW,
+            status: None,
+            url: None,
         })?;
     }
 }

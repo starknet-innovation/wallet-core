@@ -21,7 +21,6 @@ use crate::send::judge::{self, Answer, ChainAnswer};
 use crate::{felt, Error};
 
 const PINNED_READ_ATTEMPTS: u32 = 3;
-const CONTRACT_NOT_FOUND: i64 = 20;
 
 /// `requireFelt`'s refusal for the address.
 pub const INVALID_ADDRESS: &str = "Invalid signer account address";
@@ -180,12 +179,13 @@ impl SignerAccountRead {
 
     fn advance(&mut self, phase: Phase, answer: Option<Answer>) -> Result<Phase, String> {
         let missing_block = judge::block_not_found(&answer);
+        let missing_contract = judge::contract_not_found(&answer);
         let result = match answer {
             Some(Answer::Result(result)) => result,
-            Some(Answer::Error { code, text }) if !matches!(phase, Phase::ChainId) => {
+            Some(Answer::Error { .. }) if !matches!(phase, Phase::ChainId) => {
                 // `isContractNotFoundError` over the whole read, then `withPinnedBlock`'s re-pin
                 // for a pinned read (`isBlockNotFoundError`); anything else is rethrown.
-                if code == Some(CONTRACT_NOT_FOUND) || text.contains("contract not found") {
+                if missing_contract {
                     return Err(NOT_DEPLOYED.into());
                 }
                 let attempt = match &phase {

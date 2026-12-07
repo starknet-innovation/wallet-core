@@ -334,4 +334,44 @@ impl Plan {
             self.retry_deploy_wait(poll, AfterWait::DeployReceipt)
         }
     }
+
+    /// A write whose HTTP status settles it (`judge::write_refusal`); `None` for any other reply.
+    /// HTTP 429 is the node's refusal. The gateway's coded refusal reached no node: its pending
+    /// record is dropped and the plan fails with nothing submitted (beyond a deployment already
+    /// accepted before the invoke, whose hash it names).
+    pub(super) fn on_refused_write(
+        &mut self,
+        host: &dyn PlanHost,
+        expect: Expect,
+        body: &str,
+        status: Option<u16>,
+        url: Option<String>,
+    ) -> Option<SendStep> {
+        let (hash, deployment) = match expect {
+            Expect::InvokeWrite { hash, deployment } => (hash, deployment),
+            Expect::DeployWrite { hash, .. } => (hash, None),
+            _ => return None,
+        };
+        let gateway_hosts = self.policy.gateway_hosts;
+        let code = match judge::write_refusal(body, status?, url.as_deref(), gateway_hosts)? {
+            judge::WriteRefusal::RateLimited => {
+                // Read as the node's own rate-limit code (`RPC_RATE_LIMIT_CODE`), which the
+                // extension also refuses (`endpointRefusal`): a code-less error is not a refusal.
+                let refused = Answer::Error {
+                    code: Some(-32_005),
+                    text: String::new(),
+                };
+                return Some(self.on_reply(host, expect, Some(refused)));
+            }
+            judge::WriteRefusal::Gateway(code) => code,
+        };
+        host.drop_pending(&hash);
+        // A proof's journal goes back to the record read before it, as for any refusal.
+        self.record_write(host, &hash, &WriteAnswer::NodeError);
+        let mut step = self.fail(Code::GatewayRefused, deployment);
+        if let SendStep::Failed { failure } = &mut step {
+            failure.detail = Some(code);
+        }
+        Some(step)
+    }
 }

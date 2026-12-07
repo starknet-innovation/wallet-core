@@ -53,7 +53,7 @@ pub(crate) fn refused(reason: &str) -> CoreError {
     }
 }
 
-const NOT_FOUND: &str = "Argent multisig not found";
+pub(crate) const NOT_FOUND: &str = "Argent multisig not found";
 const INTENT_NOT_FOUND: &str = "intent not found";
 const INVALID_PACKAGE: &str = "invalid Argent multisig intent package";
 

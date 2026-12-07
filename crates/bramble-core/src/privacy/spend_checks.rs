@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::catalog::TokenInfo;
 use wallet_core::privacy::config::Route;
 use wallet_core::privacy::types::{PrivacyRegistration, PrivacyState};
@@ -90,7 +91,7 @@ impl Spend {
         let sender_key = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
-            .ok_or(Strk20ProofError::Refused)?;
+            .ok_or(Strk20ProofError::RegistrationUnchecked)?;
         let spend = Self {
             kind,
             token_address,
@@ -224,8 +225,12 @@ impl PublicRead {
             };
         }
         match (self, judge::call_felts(answer).as_deref()) {
+            (Self::Sender(_), Ok([key])) if foreign_registration(key, &sender_key) => {
+                Err(Strk20ProofError::OtherWallet.into())
+            }
             (Self::Sender(_), Ok([key])) if *key == sender_key => Ok(()),
             (Self::Sender(_), Ok([_])) => Err(Error::SenderUnregistered),
+            (Self::Sender(_), _) => Err(Strk20ProofError::RegistrationUnchecked.into()),
             (Self::Recipient(_), Ok([key]))
                 if recipient_key.is_some_and(|expected| expected != *key) =>
             {

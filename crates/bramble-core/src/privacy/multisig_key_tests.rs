@@ -64,8 +64,8 @@ impl Pair {
                 .unwrap();
         }
         let read = available_read_on(network, "0x123", 2, &guids);
-        let record = wallets[0].add_multisig(read.clone()).unwrap();
-        wallets[1].add_multisig(read.clone()).unwrap();
+        let record = wallets[0].add_multisig(read.clone(), None).unwrap();
+        wallets[1].add_multisig(read.clone(), None).unwrap();
         Self {
             dirs,
             wallets,
@@ -263,7 +263,7 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
         Held
     );
     recipient.remove_multisig(id.clone()).unwrap();
-    recipient.add_multisig(pair.read.clone()).unwrap();
+    recipient.add_multisig(pair.read.clone(), None).unwrap();
     assert_eq!(
         recipient.multisig_strk20_key_status(id.clone()).unwrap(),
         Absent

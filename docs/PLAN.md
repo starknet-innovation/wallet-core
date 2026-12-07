@@ -72,7 +72,7 @@ v13 payload.
 | 2.7 Swap | done (#50), behind the `mobile` feature | done (M13, Bramble #929), at `v0.3.0`: `mobile/core` is a shell over this crate |
 | Vault switch | done (V1 #58) | G4 done (Bramble #947); M14 done (Bramble #980): mobile pins `v0.4.0` |
 | [Mobile parity](#mobile-parity) | P6 done (#65), P2 done (#68); P1 done (P1a #70, P1b #71, P1c #72) and exported (X1 #111); P3 done (#80), P4 done (#78), P5 done (#83), each with its fixture copied (G7, #109) | M15 (Bramble #1007–#1010) took `v0.6.0` and shipped P2, P4–P6 and P10; M16 (#1019) shipped P3's screens. M18 (#1049) shipped P1's screens |
-| [Parity](#parity) P7–P16 | P7 done for reading (#87, #92): every v13 and v14 collection is read, every vault the extension opens opens here, and what mobile does not operate is kept unused and listed; new vaults are written at 14 and a v13 vault is raised on unlock (#116, `v0.8.0`). P9 done (#84, #91, #104) and exported with P12's revoke (X2+X3 #106). P10 done (#86). P11 exported (X4 #107), P13 exported (X5 #110). P14 done and exported (#108, #117, `v0.8.0`). Fixtures for P3–P5, P7 and P9–P14 copied (G7, #109, #117). P8's core done and exported (#101, #123, #126, #132, #135, #138, `v0.9.0`); its Bluetooth framing (#159), golden transcripts (#162), multisig co-signing and gasless on the device (#163, #164) merged since; P15 spiked (#102), and PR 1's engine slice merged unexported (#168); D3 amended 2026-11-26 to port the SDK's client to Rust (#182), (S1–S7, the fixtures and a hardening pass: #184, #187, #189, #192, #194, #195, #201, #204, #205, merged through #186) with the engine slice deleted (#195), a proof submitted through the send plan as a SNIP-36 invoke (#223), and pre-proof preparation (#232); P16's core done (host contract in `docs/dapp-host.md`): D2 settled 2026-11-25 (an in-app browser); request reading, add-chain and watch-asset, grants, the queue, connecting a site and its export (`DappSession`), the blocklist, phishing feed and site warnings merged (#122, #128, #129, #130, #134, #136, #139, #140, #141), then typed-data review and signing (#156, #158, #160, #161), withdrawing a gone page's cards (#166) and the browser's site check (#170), then the chain methods, `wallet_watchAsset`, `wallet_addInvokeTransaction`, the sign card's decoded rows, the live class read before signing typed data and Ledger typed data (#176, #179, #181, #183, #188, #200); see "P16 progress" under P16 in [Parity](#parity) and [Road to parity](#road-to-parity). P8's Braavos Ledger account merged (#212, #221). P17's core and export merged (#213–#218, #222), then the gallery merge (#231) and the NFT `wallet_watchAsset` approval (#234). P15's mobile exports followed: registration and self-paid shield (#233, #235), private send and unshield (#237), proof facts bound to the pool (#238), STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), Argent multisig STRK20 (#243–#258), and the activate/shield entry and registration fee (#264). Tagged `v0.12.0` (2026-11-30), `v0.13.0` and `v0.14.0` (2026-12-02) | Mobile pins `v0.12.0` (Bramble #1100, after #1032 `v0.7.0`, #1048 `v0.9.0`, #1056 and #1068 `v0.10.0`, #1074 `v0.11.0`). P7's kept accounts (#1009) and P10 (#1008) shipped; so did the screens for P12 (M19, #1050), P11 (M20, #1051), P13 (M21, #1052) and P14 (#1053), and P16's in-app browser with connect, the typed-data sign card and the blocked-site check (#1064, #1069, #1070). P8's screens merged (#1072, on `v0.10.0`: connect, pick and sign over Bluetooth), then the OS check and Braavos Ledger import (#1101, on `v0.12.0`). P16's invoke, switch-chain and watch-asset cards merged (#1091, on `v0.11.0`). P17's screens merged as a debug preview pending 3.1.1 (#1100). P15: the multisig create flow and intent card (#1115, #1117) and the relay fixtures (#1092, #1118) merged; the STRK20 journeys are open (#1121–#1123) |
+| [Parity](#parity) P7–P16 | P7 done for reading (#87, #92): every v13 and v14 collection is read, every vault the extension opens opens here, and what mobile does not operate is kept unused and listed; new vaults are written at 14 and a v13 vault is raised on unlock (#116, `v0.8.0`). P9 done (#84, #91, #104) and exported with P12's revoke (X2+X3 #106). P10 done (#86). P11 exported (X4 #107), P13 exported (X5 #110). P14 done and exported (#108, #117, `v0.8.0`). Fixtures for P3–P5, P7 and P9–P14 copied (G7, #109, #117). P8's core done and exported (#101, #123, #126, #132, #135, #138, `v0.9.0`); its Bluetooth framing (#159), golden transcripts (#162), multisig co-signing and gasless on the device (#163, #164) merged since; P15 spiked (#102), and PR 1's engine slice merged unexported (#168); D3 amended 2026-11-26 to port the SDK's client to Rust (#182), (S1–S7, the fixtures and a hardening pass: #184, #187, #189, #192, #194, #195, #201, #204, #205, merged through #186) with the engine slice deleted (#195), a proof submitted through the send plan as a SNIP-36 invoke (#223), and pre-proof preparation (#232); P16's core done (host contract in `docs/dapp-host.md`): D2 settled 2026-11-25 (an in-app browser); request reading, add-chain and watch-asset, grants, the queue, connecting a site and its export (`DappSession`), the blocklist, phishing feed and site warnings merged (#122, #128, #129, #130, #134, #136, #139, #140, #141), then typed-data review and signing (#156, #158, #160, #161), withdrawing a gone page's cards (#166) and the browser's site check (#170), then the chain methods, `wallet_watchAsset`, `wallet_addInvokeTransaction`, the sign card's decoded rows, the live class read before signing typed data and Ledger typed data (#176, #179, #181, #183, #188, #200); see "P16 progress" under P16 in [Parity](#parity) and [Road to parity](#road-to-parity). P8's Braavos Ledger account merged (#212, #221). P17's core and export merged (#213–#218, #222), then the gallery merge (#231) and the NFT `wallet_watchAsset` approval (#234). P15's mobile exports followed: registration and self-paid shield (#233, #235), private send and unshield (#237), proof facts bound to the pool (#238), STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), Argent multisig STRK20 (#243–#258), the activate/shield entry and registration fee (#264), the STRK20 activity rows (#267, #269, #271) and a spend's progress (#270). Tagged `v0.12.0` (2026-11-30), `v0.13.0` and `v0.14.0` (2026-12-02) | Mobile pins `v0.12.0` (Bramble #1100, after #1032 `v0.7.0`, #1048 `v0.9.0`, #1056 and #1068 `v0.10.0`, #1074 `v0.11.0`). P7's kept accounts (#1009) and P10 (#1008) shipped; so did the screens for P12 (M19, #1050), P11 (M20, #1051), P13 (M21, #1052) and P14 (#1053), and P16's in-app browser with connect, the typed-data sign card and the blocked-site check (#1064, #1069, #1070). P8's screens merged (#1072, on `v0.10.0`: connect, pick and sign over Bluetooth), then the OS check and Braavos Ledger import (#1101, on `v0.12.0`). P16's invoke, switch-chain and watch-asset cards merged (#1091, on `v0.11.0`). P17's screens merged as a debug preview pending 3.1.1 (#1100). P15: the multisig create flow and intent card (#1115, #1117) and the relay fixtures (#1092, #1118) merged; the STRK20 journeys are open (#1121–#1123) |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 `v0.1.0` is tagged at `35abc8b` (GitHub release only) and was what M2 and M3 pinned. `v0.2.0`
@@ -198,7 +198,11 @@ relay, refresh and recovery (#251, #252, #254, #256), the multisig parity fixes 
 GitHub release notes list what the apps change on the bump. Mobile is on `v0.12.0` (Bramble
 #1100). Since `v0.14.0`, `main` adds #264: `PrivacyEntry` gains `Activate` and `Shield`, returned
 once `CAPABILITIES` allows them, and `Strk20ProofStep::Review` gains `pool_fee_fri`, the fee the
-registration approves (#260, #261). For the record, `v0.12.0`'s bump asked:
+registration approves (#260, #261); the STRK20 activity rows the extension writes, for the
+wallet's own operations (#267) and a dapp's private invoke (#269), replayed against Bramble
+#1137's fixture (#271), where a relayed private send, unshield or dapp invoke stops naming the
+sponsor as fee payer, as in the extension; and a spend's progress and shortfall token (#270). For
+the record, `v0.12.0`'s bump asked:
 `create_ledger_wallet` and `add_ledger_account` take `activity`, the replies to `ledger_account_activity_requests`, read
 only for a Braavos account (an empty list otherwise); `ledger_account_candidates` places a
 Braavos key at Ready's scheme and Braavos's deployment class; and a Ledger account's private
@@ -220,10 +224,11 @@ Of the 5 left then:
   amended 2026-11-26, #182) and every action the extension has are exported through `v0.14.0`:
   registration, self-paid and sponsored shield, private send and unshield, dapp approvals,
   shadow accounts and private invokes, and Argent multisig STRK20 (#233–#258), with the
-  activate/shield entry and registration fee after it (#264). The apps' journeys are Bramble
-  #1121–#1123, open; `CAPABILITIES` stays false until they ship. Left in the core: the
-  extension's STRK20 activity rows (#267, #269 merged; part B #271 open), the typed-data relay
-  route (refused for now), and the authorized live relay smoke;
+  activate/shield entry and registration fee after it (#264), the spend's progress and shortfall
+  token (#270), and the extension's STRK20 activity rows, replayed against Bramble #1137's
+  fixture (#262: #267, #269, #271). The apps' journeys are Bramble #1121–#1123,
+  open; `CAPABILITIES` stays false until they ship. Left in the core: the typed-data relay route
+  (refused for now) and the authorized live relay smoke;
 - screens as a debug preview, waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the
   extension shipped them in v0.10.10, so #990's "parked" row was wrong; core and export
   #213–#218, #222, the gallery #231 and the watch approval #234; G-NFT merged as Bramble #1077;
@@ -329,7 +334,7 @@ took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `
 | --- | --- | --- | --- |
 | P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0`; the OS check and Braavos import, #1101, on `v0.12.0` |
 | P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), then the invoke, switch-chain and watch-asset cards (#1091) (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
-| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield, dapp approvals, shadow accounts and private invokes (#233–#242), and Argent multisig STRK20 (#243–#258, `v0.14.0`) through `bramble-core`; `privacy_entry` tells activation from shield and the registration review carries its fee (#264). The app journeys (Bramble #1121–#1123), the activity rows (#262) and the deployed relay smoke remain. See "P15 port" under P15 in [Parity](#parity). |
+| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield, dapp approvals, shadow accounts and private invokes (#233–#242), and Argent multisig STRK20 (#243–#258, `v0.14.0`) through `bramble-core`; `privacy_entry` tells activation from shield and the registration review carries its fee (#264). The activity rows match the extension's fixture (#262). The app journeys (Bramble #1121–#1123) and the deployed relay smoke remain. See "P15 port" under P15 in [Parity](#parity). |
 | P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | Discovery, ownership, metadata, transfers, watched NFTs and the gallery are merged (#213–#218, #222, #230, #231). NFT `wallet_watchAsset` is implemented in `DappSession` (#234). `v0.12.0` carries it; the screens are a debug preview (Bramble #1100) until legal clears 3.1.1. See P17 in [Parity](#parity). |
 
 Done means #990's every shipped row on both apps, each proved against the extension by its
@@ -370,7 +375,7 @@ setting itself.
 Each finding below gives the extension's behaviour (the oracle), what the core does, the port
 (where it lands, by `AGENTS.md`'s map), its evidence, and any decision owed. A1–A5 come first:
 the core either lets through what the extension refuses, or tells the person something false.
-A6–A19 are features the extension ships and the core lacks; each needs a port or a departure
+A6–A20 are features the extension ships and the core lacks; each needs a port or a departure
 written into its P-step. The decisions at the end are differences that may be right for mobile
 but are recorded nowhere.
 
@@ -521,31 +526,64 @@ but are recorded nowhere.
   empty one into none, where the extension refuses both.
   *Port.* `rename_multisig(multisig_id, name: Option<String>)` over `multisig_store` with
   `isMultisigName`'s rule, and the same rule for setup.
+  *Done.* `WalletCore::rename_multisig` over `multisig_store::rename`, with the rule as
+  `accounts::multisig_records::is_name` (UTF-16 length, JavaScript `trim`) and the extension's
+  texts ("invalid Argent multisig rename request", "Argent multisig not found"); the write runs
+  under the session, so a lock cannot land mid-write. `save_multisig_setup` now refuses an
+  empty or untrimmed name ("invalid Argent multisig deployment review request") instead of
+  trimming it: the extension's background refuses both and its form trims first
+  (`multisig-deploy-ui.ts:81`, rename `multisig-runtime.ts:249`), so the apps trim and send
+  none for an empty field. A re-add (`upsert_joined`) and a nameless re-save keep a rename; a
+  named re-save replaces it, as `upsertMultisig` does; deployment never rewrites the record.
+  Not ported: the extension refuses a rename of a multisig on another network than the active
+  one ("switch to the multisig network first", `multisig-context.ts:31-33`); the core has no
+  active network, and the id names its network.
 
-- **A8 Multisig refresh: the next configuration (P1).**
-  *Extension.* Listing (`reconciledMultisigView`, `multisig-ops.ts:274-305`) and refresh
-  (`refreshMultisig`, `:443-454`) run `reconcileArgentCurrentConfig`
-  (`multisig-config-reconcile.ts:204-266`) when the stored config differs from the chain's: the
-  candidates are the record's single-call signer-change intents that are `submitted` or
-  `accepted`, carry a `broadcastTransactionHash`, and match an accepted Activity row for the
-  record's account and network; their nonces must rise strictly, and the next `currentConfig`
-  is the longest suffix whose result equals the chain's authority (`matchingCandidateSuffix`,
-  `:173-196`). Then `markChangedIntentsStale` (`:51-66`) marks open intents stale as soon as the
-  read config differs from their snapshot. `discoverArgentSigners` reads keys from
-  `SignerLinked` events, but for a record that already has a config it only reports
-  `unsupported-signers` and keeps the old config (`enrichArgentAddressOnlyWatch`, `:155-168`);
-  it adopts discovered keys only for an address-only watch or on add (`multisig-ops.ts:151`).
-  *Here.* Refresh is `add_multisig` again (`ffi_nostr_multisig.rs`), which resolves keys only
-  from the wallet and its contacts; `upsert_joined` (`multisig_store.rs:129-160`) keeps the old
-  `current_config` when a new signer is neither, as the extension's discovery would, but
-  nothing applies the reconcile, so a change this wallet's own co-signers submitted is never
-  taken up, and no `unsupported-signers` status is reported. `SignerLinked` and `unsupported-signers`
-  are "deferred" in comments only (`multisig_rpc.rs`, `accounts/multisig_read.rs`). Intents are
-  marked stale (`StaleReason::Config`) only when someone signs, submits or imports.
-  *Port.* The reconcile over stored change intents (`accounts::multisig_change` already parses
-  them and gives the next config), with the extension's Activity-row and nonce conditions; the
-  `unsupported-signers` report through a sans-IO `SignerLinked` read beside `multisig_read`;
-  and marking stale in the refresh path, so a card never offers Sign on a dead snapshot.
+- **A8 Multisig refresh: the next configuration (P1).** *Done in the core (the reconcile and
+  stale marking, `WalletCore::refresh_multisig`; the `SignerLinked` read,
+  `MultisigSignerRead`); the Bramble generator line below is owed.*
+  *Extension.* Refresh (`refreshMultisig`, `multisig-ops.ts:405-470`) runs, in order,
+  `reconcileArgentCurrentConfig` (`multisig-config-reconcile.ts:204-264`),
+  `enrichArgentAddressOnlyWatch` (`:122-170`), `recoverStaleIntentsFor` (A20),
+  `markObservedArgentIntentOutcomes` and `markChangedIntentsStale` (`:51-66`); a read with no
+  configuration writes nothing (`:423-442`). Listing (`freshMultisigView`, `:307-323`) does the
+  same only for a record without `currentConfig` (`reconciledMultisigView`, `:274-305`); a
+  configured one is listed as stored (`:314-317`). The reconcile starts from
+  `currentConfig ?? deployment`; its candidates are the record's single-call signer-change
+  intents that are `submitted` or `accepted`, carry a `broadcastTransactionHash`, and match an
+  accepted Activity row for the record's account and network (`:211-243`); sorted by nonce,
+  two sharing one change nothing (`:244-251`); the next configuration is the *shortest* suffix,
+  the newest change first, whose result equals the chain's authority, a suffix that no longer
+  applies being skipped (`matchingCandidateSuffix`, `:178-198`). It is stored by compare-and-set
+  (`updateCurrentConfig`, `:255`) and each applied `submitted` intent moves to `accepted`
+  (`:258-262`). `markChangedIntentsStale` marks the account's collecting or ready intents stale
+  (`config`) when the threshold or ordered GUIDs differ from the read. `discoverArgentSigners`
+  reads keys from `SignerLinked` events, but for a record that already has a config it only
+  reports `unsupported-signers` and keeps the old config (`:156-158`); it adopts discovered keys
+  only for an address-only watch or on add (`multisig-ops.ts:151`).
+  *Here.* `WalletCore::refresh_multisig` (`ffi_nostr_multisig.rs`) runs the reconcile
+  (`send::multisig_reconcile::reconcile`, wired by `multisig_guard::reconcile` over the activity
+  log and `multisig_store::advance_config`), the enrich (a matching deployment becomes
+  `currentConfig`; an address-only record resolves as `add_multisig` does), `settle`, and
+  `markChangedIntentsStale` (`stale_on_config`, `multisig_guard::mark_config_stale`); a read
+  that is not `Available` writes nothing. The `SignerLinked` read is
+  `accounts::multisig_signers::SignerLinkedRead` (exported as `MultisigSignerRead`, started
+  from a finished `Available` authority read): chain id, the latest block pinned (re-pinned at
+  most three times on "Block not found"), the class at the pin, the deployment block by
+  bisecting `starknet_getClassHashAt` (at most 64 probes), then `starknet_getEvents` pages of
+  100 from it to the pin (at most 256 pages, each reply at most 256 KiB), each event checked
+  (a Stark key derives to its GUID, a scheme is one of `0x1`–`0x4`, two events for a GUID
+  agree). Any failure finds nothing, as `discoverArgentSigners`. `add_multisig` and
+  `refresh_multisig` take it as `signers`: its linked keys come first when resolving an
+  account with no keys, and its `unsupported_signers()` (only the list; the status enum is
+  unchanged) is the extension's `unsupported-signers`. No key crosses the FFI.
+  *Owed.* A Bramble generator line pinning the read against the extension's
+  `getArgentMultisigSignerPublicKeys` (`packages/features/multisig/src/chain.ts:322-353`): the
+  request sequence (pin, class, bisection probes, `getEvents` filters with continuation
+  tokens) and the decoded keys and unsupported signers for a page set with a Stark key, a
+  `webauthn` signer, an outsider GUID and a second page; plus its refusals (a key not deriving
+  to its GUID, conflicting events, an unknown scheme). Today's tests reuse
+  `chain-reads.test.ts:298-420`'s values by hand.
 
 - **A9 Connected sites (#972/#987; P16).**
   *Extension.* Settings lists each site and the accounts it can see, and disconnects one
@@ -559,14 +597,19 @@ but are recorded nowhere.
   hiding an account drops or keeps grants as the extension does.
 
 - **A10 Switching to the network the wallet is on (#1041/#1046; P16).**
-  *Extension.* `chain-ops.ts:347-356`: when the requested network is the active one and every
-  granted account is a vault account on it, `wallet_switchStarknetChain` answers
-  `{chainId, ok: true}` with no card; a granted multisig keeps the card, since the switch could
-  reselect a hidden vault account.
-  *Here.* `dapp_chain.rs` always queues a card.
-  *Port.* The same shortcut in `dapp::chain::switch_chain`, with "active" read as the active
-  account's network (mobile has no separate network preference) and `dapp_multisig::presented`
-  for the multisig case.
+  *Extension.* `chain-ops.ts:347-356`: when the requested network is the active one and the
+  account the site sees (at most one, the active account its grant covers,
+  `vault/src/service/origin-grants.ts:29-39`) is a vault account on it,
+  `wallet_switchStarknetChain` answers at once (`{chainId, ok: true}`, which the page sees as
+  `true`, `results.ts:402-404`) with no card; a presented multisig keeps the card, since the
+  switch could reselect the vault account behind it.
+  *Done* (A10): `dapp::chain::switch_chain` returns `Switch::Current` and `dapp_chain.rs`
+  answers `true` with no card; "active" is the active account's network (mobile has no separate
+  network preference) and the multisig case is `dapp_multisig::presented`. An open switch card
+  for the same network is left alone, as in the extension. Owed: a Bramble generator line
+  (`scripts/mobile-parity-dapp/`, `connect` block: a switch to the active network answers
+  `true`, to another queues a card), routed through `chain::switch_chain` in
+  `dapp_connect_parity.rs` when copied.
 
 - **A11 Removing tokens and tracking held ones (#663; portfolio).**
   *Extension.* `withoutToken` (`settings/src/preferences-tokens.ts:27-85,122-125`, wired as
@@ -720,6 +763,21 @@ but are recorded nowhere.
   `register` kept apart with its 114; a `Strk20Notice` card with the extension's reasons, or a
   departure recorded in `docs/dapp-host.md`.
 
+- **A20 A refresh looks up stale signed intents (P1).**
+  *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,
+  `multisig-stale-intents.ts:158-165`): each of the account's stale intents with every signature
+  (`staleSignedIntents`, `:135-141`) has its signed hash looked up
+  (`recoverStaleArgentIntent`, `multisig-operation-recovery.ts:271`), so a version a co-signer
+  or a refusing endpoint sent anyway moves to `submitted` (journaled) and a rejected or reverted
+  one records its outcome, before anyone acts on the account.
+  *Here.* The same recovery (`send::multisig_stale::{needs_lookup, recover_stale}`,
+  `multisig_guard::apply`) runs only inside propose, sign and submit (`multisig_guard.rs`,
+  `stale_resend` and `require_chain`), over the hashes those reads look up; `refresh_multisig`
+  takes an authority read only, so a stale version sent elsewhere shows as stale until the next
+  operation on the same calls.
+  *Port.* A refresh read that also looks up `needs_lookup`'s hashes (as `MultisigStateRead`
+  does for one intent), and `apply` for each in `refresh_multisig`.
+
 ##### Decisions to record
 
 Each may be right for mobile; none is written down. Settle each in its P-step.
@@ -791,7 +849,7 @@ Bramble's choices in `bramble-core`, then a mobile PR that takes the tag.
 
 Needed now:
 
-- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr, done), A7 (rename), A8 (refresh's next configuration and stale marking).* Deploy, propose (calls, nonce, transaction hash), collect
+- **P1 Multisig transactions.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: A6 (share an intent over Nostr, done), A7 (rename, done), A8 (refresh's next configuration, stale marking and the `SignerLinked` read; a generator line owed), A20 (a refresh's stale-intent lookups).* Deploy, propose (calls, nonce, transaction hash), collect
   co-signer signatures, check the threshold, build the execute transaction, and change signers.
   It builds on `accounts::multisig*`, 2.5b's coordination and `send/sign.rs`. Its fixtures are
   G5's (Bramble #998, `extension-multisig-transactions*.json`).
@@ -1172,6 +1230,9 @@ Foundations, which the features need, and Ledger, which needs only the first:
   (`packages/platform/starknet/src/rpc/rpc-submit.ts`) and its call checks
   (`packages/features/transactions/src/routing/verify*.ts`); neither has been read for this
   plan, so the step starts by reading them.
+  A broadcast error with no numeric code is `WriteAnswer::Indeterminate` (`judge::write`, #285),
+  as `isTransportRpcError` reads it in `runRpcBroadcast`: only a node that answered gives a code,
+  so the write may have gone. A multisig write reads its fee-expiry text only on a coded error.
   As built (exported with X2+X3, #106): the extension has one submission path. Its ERC-20
   send is `submitInvokeTransaction` with one call (`submitErc20Transfer`, `rpc/rpc.ts`), and
   every family is a starknet.js `Account` with `cairoVersion: "1"` (`krustyAccount`), so a batch
@@ -1215,11 +1276,13 @@ Foundations, which the features need, and Ledger, which needs only the first:
   router or pool, the token contracts, Bramble's `known_token_addresses`, and the allowance
   log). It is the only constructor (#96 removed `Invoke::new`, which under-warned), and the
   review card reads the signed batch's flags from `Plan::risk_flags()`. `reviewed` also reads
-  the batch's allowance changes (`allowanceChangesFromCalls`, with the lists the review read),
-  and the plan's pending record carries them (`PendingKind::Invoke`) with the amount and token
-  a builder named for the row (`ActivityAsset`): the extension files a batch's approvals and
-  then its row for any hash that may be on chain, and the pending record is where the core
-  hands a host both, before the write leaves. The host files them with
+  the batch's allowance changes (`allowanceChangesFromCalls`, with the lists the review read,
+  `Invoke::allowance_changes`); the plan's pending record carries the amount and token a
+  builder named for the row (`ActivityAsset`, `PendingKind::Invoke`): the extension files a
+  batch's approvals and then its row for any hash that may be on chain. The row is written
+  before the write leaves; the approvals wait for its answer and are filed once, under the
+  signed hash, for any answer but a node's refusal (accepted, a different hash, or lost:
+  `PlanHost::record_allowances`), and the host files them with
   `allowances::calls::record_changes`; only a transfer's row has a direction. The builder names the activity row (`with_activity_summary`, clamped
   as `clampActivitySummary`; `with_dapp_origin`, "<origin> submitted N call(s)" from the
   batch's own count and `activityOrigin`), falling back to the review line; it rides on the
@@ -1343,7 +1406,8 @@ Features, smallest and least dependent first:
   fungibility again, and hands `approve(spender, 0)` to `send::invoke::Invoke::reviewed` with
   no pinned contract, as `verifyCalls([call], trusted)` (so a token known only from the read
   still warns as an unknown contract); the activity line is the review's summary, and the
-  zero approve rides the pending record to the log, which marks the grant `revoking`. `revoke_outcomes` is the background's `revokeOutcomes`
+  zero approve reaches the log once the write may be on chain (`PlanHost::record_allowances`),
+  which marks the grant `revoking`. `revoke_outcomes` is the background's `revokeOutcomes`
   over `ActivityEntry` rows (this wallet's own rows in the revoking scope and network,
   canonical hash). The extension revokes ERC-20 allowances only; operator and NFT approvals are
   refused, not revoked. `settle_revocations` now indexes readings and outcomes once. Departures:

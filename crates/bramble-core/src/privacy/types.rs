@@ -67,6 +67,8 @@ pub enum PrivacyPurpose {
     PreflightCheck,
     IncomingState,
     PoolFee,
+    /// The pool's `get_public_key(address)`: who set up privacy for the account.
+    PoolKey,
 }
 
 /// The next thing the host must do for a read plan.
@@ -178,7 +180,8 @@ pub enum PrivacyReply {
     },
 }
 
-/// Why a read ended without a state. The UI shows each as "Unavailable" with "Try again".
+/// Why a read ended without a state. The UI shows each as "Unavailable" with "Try again",
+/// except `OtherWallet`, a final answer.
 #[uniffi::remote(Enum)]
 pub enum PrivacyFailure {
     NotConfigured,
@@ -191,6 +194,13 @@ pub enum PrivacyFailure {
     InvalidResponse,
     PoolReadFailed,
     Locked,
+    /// The pool holds another wallet's viewing key for the account: a final answer, never a
+    /// retry. The host records `PrivacyReading::OtherWallet`.
+    OtherWallet,
+    /// The pool's key for the account, or this wallet's own, could not be read after the
+    /// retries (`PRIVACY_REGISTRATION_UNCHECKED`: "Couldn't check this account's privacy setup.
+    /// Try again."). Retryable; the account is not marked as another wallet's.
+    RegistrationUnchecked,
 }
 
 /// Refusals raised synchronously by the plan API.
@@ -240,6 +250,10 @@ pub enum PrivacyReading {
     Failed,
     /// No routing for this network (the extension's `network` blocker, reported as an error).
     Unconfigured,
+    /// The pool holds another wallet's viewing key for the account (the extension's
+    /// `other-wallet` blocker): a final answer, no retry. The host records it when a read ends
+    /// `PrivacyFailure::OtherWallet`.
+    OtherWallet,
     Settled {
         registration: PrivacyRegistration,
     },
@@ -262,6 +276,9 @@ pub enum ShieldTile {
     Activate,
     /// Registered and deployed. Opens Send in Shield mode (public to private).
     Ready,
+    /// Another wallet set up privacy for the account. Opens the privacy journey, which says why
+    /// (accessible name `PRIVACY_OTHER_WALLET`); never offers activation.
+    OtherWallet,
 }
 
 /// A token row's private line (`token-row.ts` `privateBreakdownLine`).
@@ -274,6 +291,8 @@ pub enum PrivateLine {
     Discovering,
     /// A control that opens the privacy journey.
     RegisterToStart,
+    /// "Private balances are off for this account. Another wallet set up its privacy."
+    OtherWallet,
     /// `compactAmount(formatted, 2)` and the symbol.
     Amount {
         text: String,
@@ -299,6 +318,9 @@ pub enum PrivacyBlocker {
     Pending,
     Service,
     Unsupported,
+    /// The pool holds another wallet's viewing key for the account (`other-wallet`): a final
+    /// answer, no retry.
+    OtherWallet,
 }
 
 /// Where a privacy entry point leads (`privacy-ui.ts` `startJourney`).
@@ -322,9 +344,14 @@ pub enum PrivacyEntry {
 pub enum DetailSummary {
     None,
     Retry,
-    Amount { text: String },
+    Amount {
+        text: String,
+    },
     RegisterToStart,
     NotOnThisNetwork,
+    /// "Private balances are off for this account. Another wallet set up its privacy. Use that
+    /// wallet to unshield. The funds will then show here."
+    OtherWallet,
 }
 
 /// Token detail's privacy action (`token-flows.ts` `privacyActions`).
@@ -366,6 +393,8 @@ pub enum PrivacyStatus {
     Current,
     Refreshing,
     Unavailable,
+    /// "Private balances are off for this account. Another wallet set up its privacy."
+    OtherWallet,
 }
 
 /// One Home row with public and private summed (`home-tabs.ts` `unifiedHomeBalances`): the

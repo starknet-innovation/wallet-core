@@ -250,6 +250,10 @@ impl Strk20SpendSession {
                 PrivacyFailure::Locked => PrivacyError::Locked.into(),
                 PrivacyFailure::WrongChain => Strk20ProofError::WrongChain.into(),
                 PrivacyFailure::RateLimited => Strk20ProofError::RateLimited.into(),
+                PrivacyFailure::OtherWallet => Strk20ProofError::OtherWallet.into(),
+                PrivacyFailure::RegistrationUnchecked => {
+                    Strk20ProofError::RegistrationUnchecked.into()
+                }
                 _ => Strk20ProofError::ServiceUnavailable.into(),
             }),
             step => self.continue_balances(state, plan, recipient_key, now, step),

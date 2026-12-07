@@ -94,6 +94,7 @@ fn a_submitted_intent_settles_from_its_activity_row() {
                 status: TxStatus::Accepted,
                 accepted_finality: true,
                 finalized_on_l1: false,
+                seen: true,
             },
         )
     });

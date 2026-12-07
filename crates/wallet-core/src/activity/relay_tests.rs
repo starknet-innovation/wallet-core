@@ -72,6 +72,7 @@ fn the_relays_answer_settles_the_journal_into_one_transaction_row() {
         status: TxStatus::Accepted,
         accepted_finality: false,
         finalized_on_l1: false,
+        seen: true,
     };
     assert_eq!(
         log.observe(SCOPE, &felt_of("0x7a1ce5"), found),

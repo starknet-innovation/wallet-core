@@ -184,6 +184,12 @@ fn submit_writes_once_and_judges_the_answer() {
                 "data": "Max L1 gas price (1) is lower than the actual gas price: 2"}}),
             Some(MultisigFailure::FeeExpired),
         ),
+        // Without a numeric code the same text may be a proxy's: the write may have gone.
+        (
+            json!({"error": {"message": "Account validation failed",
+                "data": "Max L2 gas price (1) is lower than the actual gas price: 2"}}),
+            Some(MultisigFailure::SubmissionIndeterminate),
+        ),
         (
             json!({"error": {"code": 52, "message": "Invalid transaction nonce"}}),
             Some(MultisigFailure::NodeError),

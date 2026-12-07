@@ -1,7 +1,8 @@
 //! `DappSession`'s chain methods (`src/dapp_chain.rs`) over a real vault: add-chain answered at
 //! once, switch-chain on a card, and deployment data after the host's chain read, after the
 //! extension's `tests/background/provider/add-chain-ops.test.ts`,
-//! `transactions/chain-ops-switch.test.ts` and `portfolio/background-discovery-messages.test.ts`.
+//! `provider/background-switch-chain-grant.test.ts` and
+//! `portfolio/background-discovery-messages.test.ts`.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -185,6 +186,46 @@ fn a_switch_is_refused_once_the_site_is_disconnected_or_the_wallet_locked() {
     assert_eq!(code(&dapp.approve_switch_chain(card, NOW)[0].reply), 163);
     core.unlock(PASSWORD.into()).unwrap();
     assert_eq!(core.active_account().unwrap().unwrap().id, id);
+    assert!(dapp.pending_approvals(NOW).is_empty());
+}
+
+// "answers a switch to the network it is already on without a prompt (mc-wallet 1041)"
+#[test]
+fn a_switch_to_the_network_it_is_already_on_is_answered_without_a_card() {
+    let (_dir, _clock, core) = imported();
+    let id = account_id(&core);
+    let dapp = DappSession::new(core.clone(), TokenPreferences::new(None));
+    connect(&dapp, &core, 1);
+    // Nothing would change, so nothing is approved: the canonical id and a zero-padded spelling
+    // are both answered at once, with no card, no account hop and the grant as it was.
+    for (request_id, chain_id) in [(2, SEPOLIA), (3, "0x0534e5f5345504f4c4941")] {
+        assert_eq!(
+            ask(
+                &dapp,
+                "wallet_switchStarknetChain",
+                Some(&switch_to(chain_id)),
+                request_id
+            ),
+            ok("true")
+        );
+    }
+    assert!(dapp.pending_approvals(NOW).is_empty());
+    assert_eq!(core.active_account().unwrap().unwrap().id, id);
+    assert_eq!(
+        ask(&dapp, "wallet_getPermissions", None, 4),
+        ok(r#"["accounts"]"#)
+    );
+    // "refuses a switch when the wallet locks": locked, the site is not connected.
+    core.lock();
+    assert_eq!(
+        code(&ask(
+            &dapp,
+            "wallet_switchStarknetChain",
+            Some(&switch_to(SEPOLIA)),
+            5
+        )),
+        163
+    );
     assert!(dapp.pending_approvals(NOW).is_empty());
 }
 

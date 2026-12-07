@@ -24,6 +24,7 @@ fn entry(hash: &str, at: u64) -> Entry {
         kind: "transfer".into(),
         network_id: "SN_SEPOLIA".into(),
         not_found_count: None,
+        seen_on_chain: None,
         status: "pending".into(),
         submitted_at: at,
         summary: "Send 1.5 STRK to 0x1…0x1".into(),
@@ -37,6 +38,7 @@ fn found(status: TxStatus) -> Observation {
         status,
         accepted_finality: false,
         finalized_on_l1: false,
+        seen: true,
     }
 }
 
@@ -58,39 +60,108 @@ fn round_trip_dedup_and_cap() {
     assert!(listed.iter().all(|e| e.hash != "0xab"), "oldest dropped");
 }
 
+// `disappearedOutcome`: three misses reject only a transaction the wallet saw that is not accepted.
 #[test]
-fn status_moves_forward_and_not_found_rejects() {
+fn status_moves_forward_and_only_a_seen_transaction_disappears() {
     let storage = Memory::default();
     let mut log = ActivityLog::new(&storage);
-    let hash = Felt::from(0xabu8);
+    let misses = |log: &mut ActivityLog, hash: &Felt, n: usize| -> Vec<Option<TxStatus>> {
+        (0..n)
+            .map(|_| log.observe(SCOPE, hash, Observation::NotFound))
+            .collect()
+    };
+    let pending = Some(TxStatus::Pending);
+
+    // Seen (RECEIVED reads as a seen pending), then gone: rejected at the third miss.
+    let seen = Felt::from(0xcdu8);
+    log.record(entry("0xcd", 2));
+    assert_eq!(misses(&mut log, &seen, 1), [pending]);
+    assert_eq!(log.observe(SCOPE, &seen, found(TxStatus::Pending)), pending);
+    assert_eq!(
+        misses(&mut log, &seen, 3),
+        [pending, pending, Some(TxStatus::Rejected)]
+    );
+    assert_eq!(
+        log.observe(SCOPE, &seen, found(TxStatus::Accepted)),
+        Some(TxStatus::Rejected)
+    );
+    let row = |log: &mut ActivityLog, hash: &str| {
+        log.list(SCOPE)
+            .into_iter()
+            .find(|e| e.hash == hash)
+            .map(|e| (e.status, e.not_found_count, e.seen_on_chain))
+    };
+    assert_eq!(
+        row(&mut log, "0xcd"),
+        Some(("rejected".into(), Some(3), Some(true)))
+    );
+    // The typed row (`isActivityEntry`) keeps `seenOnChain` rather than dropping the row.
+    assert!(log
+        .scope(SCOPE)
+        .iter()
+        .any(|e| e.hash == "0xcd" && e.seen_on_chain == Some(true)));
+
+    // A row stored before the flag reads its status: pre-confirmed counts as seen.
+    let legacy = Felt::from(0x12u8);
+    log.record(Entry {
+        status: "preconfirmed".into(),
+        ..entry("0x12", 3)
+    });
+    assert_eq!(
+        misses(&mut log, &legacy, 3),
+        [
+            Some(TxStatus::Preconfirmed),
+            Some(TxStatus::Preconfirmed),
+            Some(TxStatus::Rejected)
+        ]
+    );
+    // `owesNotice`: a pre-confirmed row that turns rejected owes one notice; the seen pending
+    // row above owes none, as the Send flow reported its own failure.
+    let notice = |log: &mut ActivityLog, hash: &str| {
+        log.list(SCOPE)
+            .into_iter()
+            .find(|e| e.hash == hash)
+            .and_then(|e| e.failure_notice)
+    };
+    assert_eq!(notice(&mut log, "0x12").as_deref(), Some("pending"));
+    assert_eq!(notice(&mut log, "0xcd"), None);
+
+    // Never seen (a synthesized pending is found, not seen): stays pending and retires.
+    let unseen = Felt::from(0xefu8);
+    log.record(entry("0xef", 4));
+    let synthesized = Observation::Found {
+        status: TxStatus::Pending,
+        accepted_finality: false,
+        finalized_on_l1: false,
+        seen: false,
+    };
+    assert_eq!(log.observe(SCOPE, &unseen, synthesized), pending);
+    assert_eq!(misses(&mut log, &unseen, 4), [pending; 4]);
+    assert_eq!(
+        row(&mut log, "0xef"),
+        Some(("pending".into(), Some(4), None))
+    );
+    assert!(log.retire_expired(SCOPE, u64::MAX / 2) >= 1);
+    let retired = log.list(SCOPE).into_iter().find(|e| e.hash == "0xef");
+    assert_eq!(
+        retired.map(|e| (e.status, e.failure_notice)),
+        Some(("pending".into(), Some("pending".into())))
+    );
+
+    // Accepted is never declared gone: a later not-found is a lagging node.
+    let accepted = Felt::from(0xabu8);
     log.record(entry("0xab", 1));
     assert_eq!(
-        log.observe(SCOPE, &hash, found(TxStatus::Accepted)),
+        log.observe(SCOPE, &accepted, found(TxStatus::Accepted)),
         Some(TxStatus::Accepted)
     );
     assert_eq!(
-        log.observe(SCOPE, &hash, found(TxStatus::Pending)),
+        log.observe(SCOPE, &accepted, found(TxStatus::Pending)),
         Some(TxStatus::Accepted)
     );
-    log.record(entry("0xcd", 2));
-    let other = Felt::from(0xcdu8);
     assert_eq!(
-        log.observe(SCOPE, &other, Observation::NotFound),
-        Some(TxStatus::Pending)
-    );
-    assert_eq!(
-        log.observe(SCOPE, &other, found(TxStatus::Pending)),
-        Some(TxStatus::Pending)
-    );
-    for expected in [TxStatus::Pending, TxStatus::Pending, TxStatus::Rejected] {
-        assert_eq!(
-            log.observe(SCOPE, &other, Observation::NotFound),
-            Some(expected)
-        );
-    }
-    assert_eq!(
-        log.observe(SCOPE, &other, found(TxStatus::Accepted)),
-        Some(TxStatus::Rejected)
+        misses(&mut log, &accepted, 5),
+        [Some(TxStatus::Accepted); 5]
     );
     assert_eq!(
         log.observe(SCOPE, &Felt::from(9u8), found(TxStatus::Accepted)),
@@ -255,6 +326,56 @@ fn an_expired_unresolved_entry_is_retired_once_and_its_notice_delivered_once() {
 }
 
 #[test]
+fn an_accepted_or_preconfirmed_entry_that_fails_owes_one_notice() {
+    let storage = Memory::default();
+    let mut log = ActivityLog::new(&storage);
+    for (hash, status) in [
+        ("0xa1", "preconfirmed"),
+        ("0xa2", "accepted"),
+        ("0xa3", "pending"),
+        ("0xa4", "accepted"),
+    ] {
+        let mut e = entry(hash, 1_000);
+        e.status = status.into();
+        e.seen_on_chain = Some(true);
+        if hash == "0xa4" {
+            e.failure_notice = Some("delivered".into());
+        }
+        log.record(e);
+    }
+    let hash = |h: &str| felt::parse(h).unwrap();
+    // Preconfirmed, then gone: seen on chain, so rejected after three misses.
+    for _ in 0..NOT_FOUND_FAILURE_THRESHOLD {
+        log.observe(SCOPE, &hash("0xa1"), Observation::NotFound);
+    }
+    assert_eq!(
+        log.observe(SCOPE, &hash("0xa2"), found(TxStatus::Reverted)),
+        Some(TxStatus::Reverted)
+    );
+    // Pending to rejected is the Send flow's own failure: no notice.
+    for _ in 0..NOT_FOUND_FAILURE_THRESHOLD {
+        log.observe(SCOPE, &hash("0xa3"), Observation::NotFound);
+    }
+    // Already noticed (retired unresolved, then reverted): not owed again.
+    log.observe(SCOPE, &hash("0xa4"), found(TxStatus::Reverted));
+
+    let rows = log.list(SCOPE);
+    let status = |h: &str| rows.iter().find(|e| e.hash == h).unwrap().status.clone();
+    assert_eq!(status("0xa1"), "rejected");
+    assert_eq!(status("0xa3"), "rejected");
+    assert_eq!(status("0xa4"), "reverted");
+
+    let mut taken: Vec<_> = log
+        .take_failure_notices(SCOPE)
+        .into_iter()
+        .map(|e| e.hash)
+        .collect();
+    taken.sort();
+    assert_eq!(taken, ["0xa1", "0xa2"]);
+    assert!(log.take_failure_notices(SCOPE).is_empty(), "delivered once");
+}
+
+#[test]
 fn notices_are_drained_at_most_five_at_a_time() {
     let storage = Memory::default();
     let mut log = ActivityLog::new(&storage);
@@ -289,6 +410,7 @@ fn an_observation_reaches_every_leg_of_a_transaction() {
         kind: ActivityKind::Transfer,
         network: crate::NetworkId::Sepolia,
         not_found_count: None,
+        seen_on_chain: None,
         status: TxStatus::Accepted,
         submitted_at: 1,
         summary: format!("Received 1 {token} from 0x5"),
@@ -302,6 +424,7 @@ fn an_observation_reaches_every_leg_of_a_transaction() {
         status: TxStatus::Accepted,
         accepted_finality: true,
         finalized_on_l1: true,
+        seen: true,
     };
     assert_eq!(
         log.observe(SCOPE, &Felt::from(0xabu8), settled),

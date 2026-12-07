@@ -44,24 +44,8 @@ pub enum SignedHash {
 /// `classifyTransactionStatus` and `isTransactionNotFoundError` over one
 /// `starknet_getTransactionStatus` reply.
 pub fn signed_hash(answer: Option<Answer>) -> SignedHash {
-    let seen = match &answer {
-        Some(Answer::Result(result)) => {
-            let text = |key: &str| result.get(key).and_then(Value::as_str).unwrap_or("");
-            text("execution_status") == "REVERTED"
-                || matches!(
-                    text("finality_status"),
-                    "RECEIVED"
-                        | "CANDIDATE"
-                        | "PRE_CONFIRMED"
-                        | "ACCEPTED_ON_L2"
-                        | "ACCEPTED_ON_L1"
-                        | "REJECTED"
-                )
-        }
-        _ => false,
-    };
     match judge::status(answer) {
-        Observation::Found { status, .. } => SignedHash::Found { status, seen },
+        Observation::Found { status, seen, .. } => SignedHash::Found { status, seen },
         Observation::NotFound => SignedHash::Absent,
         Observation::Unknown => SignedHash::Unknown,
     }

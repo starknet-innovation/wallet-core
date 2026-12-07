@@ -36,18 +36,40 @@ pub fn add_chain(site: &Site<'_>, chain_id: &str) -> Result<JsValue, WalletRpcEr
     }
 }
 
+/// What a switch that passed its gates needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// Already there: nothing would change, so the page is answered `true` with no card.
+    Current,
+    /// A card the person approves, queued under [`switch_dedupe`]; the switch never happens
+    /// without the person.
+    Approve(NetworkId),
+}
+
 /// `handleSwitchChain`'s gates: the blocklist, a chain the wallet has (117), then a site the
-/// active account is granted to (locked counts as not connected). Passing, the host queues a
-/// switch card under [`switch_dedupe`]; the switch never happens without the person.
-pub fn switch_chain(site: &Site<'_>, chain_id: &str) -> Result<NetworkId, WalletRpcError> {
+/// active account is granted to (locked counts as not connected). Passing, a switch to the active
+/// network whose account the site sees is a vault account on it is [`Switch::Current`] (mc-wallet
+/// 1041); any other needs the person. `multisig` is whether that account is a presented
+/// multisig, which keeps its card: the switch could reselect the vault account behind it.
+pub fn switch_chain(
+    site: &Site<'_>,
+    chain_id: &str,
+    multisig: bool,
+) -> Result<Switch, WalletRpcError> {
     if site.blocked {
         return Err(WalletRpcError::unknown_error());
     }
     let network =
         network_for_chain_id(chain_id).ok_or_else(WalletRpcError::chain_id_not_supported)?;
-    site.granted()
-        .map(|_| network)
-        .ok_or_else(WalletRpcError::unknown_error)
+    let account = site.granted().ok_or_else(WalletRpcError::unknown_error)?;
+    let current = network_for_chain_id(site.chain_id) == Some(network)
+        && !multisig
+        && account.network_id == network.catalog_id();
+    Ok(if current {
+        Switch::Current
+    } else {
+        Switch::Approve(network)
+    })
 }
 
 /// The dedupe key a switch card is queued under: a site asking again for the same chain while its

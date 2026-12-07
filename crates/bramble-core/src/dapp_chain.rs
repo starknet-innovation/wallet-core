@@ -1,6 +1,7 @@
 //! The chain methods for `DappSession` (`dapp::chain`'s gates and results): add-chain, answered at
-//! once; switch-chain, a card the person approves; and deployment data, answered after one chain
-//! read the host makes (`DappReply::Read`, then `answer_read`).
+//! once; switch-chain, a card the person approves (answered `true` at once when the site's
+//! account is already on that network and no multisig is presented); and deployment data,
+//! answered after one chain read the host makes (`DappReply::Read`, then `answer_read`).
 //!
 //! The extension's switch changes its active network; mobile's network is the active account's,
 //! so approving selects the account the site's grant holds on the target network, else the
@@ -10,7 +11,7 @@
 use std::collections::hash_map::Entry;
 
 use starknet_wallet_core::dapp::chain::{
-    add_chain, deployment_data, deployment_data_gate, held_account_on, switch_chain,
+    add_chain, deployment_data, deployment_data_gate, held_account_on, switch_chain, Switch,
 };
 use starknet_wallet_core::dapp::{Request, WalletRpcError};
 use starknet_wallet_core::js::json::JsValue;
@@ -77,11 +78,16 @@ impl DappSession {
                 })
             }),
             Request::SwitchChain { chain_id } => {
-                let gated = self.with_site(origin, shown, false, |site, _| {
-                    Ok(switch_chain(site, chain_id))
+                let gated = self.with_site(origin, shown, false, |site, session| {
+                    // `isGrantedMultisig`: a presented multisig keeps its card.
+                    let multisig = session.is_some_and(|session| {
+                        crate::dapp_multisig::presented(self.wallet.data_dir(), session).is_some()
+                    });
+                    Ok(switch_chain(site, chain_id, multisig))
                 })?;
                 Ok(match gated {
-                    Ok(network) => {
+                    Ok(Switch::Current) => result(&JsValue::Bool(true)),
+                    Ok(Switch::Approve(network)) => {
                         self.queue(origin, Card::SwitchChain(network), request_id, Shape::True)
                     }
                     Err(refusal) => error(refusal),

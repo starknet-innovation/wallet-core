@@ -1,7 +1,7 @@
 //! A staking action through the batch review and the allowance log (`assetsFor` and
 //! `recordStakingSubmission` in `staking-action.ts`): the verified pool is pinned for the review,
-//! the stake's exact-amount approval reaches the plan's pending record, and the action names its
-//! own activity row.
+//! the stake carries its exact-amount approval (`Invoke::allowance_changes`), and the action names
+//! its own activity row.
 
 use super::calls::StakingAction;
 use super::prepare::{PrepareInput, StakingPreparation};
@@ -39,13 +39,10 @@ fn prepared(
 }
 
 fn pending(invoke: &Invoke) -> (Option<ActivityAsset>, Vec<AllowanceChange>) {
-    let PendingKind::Invoke {
-        asset, allowances, ..
-    } = invoke.pending_kind()
-    else {
+    let PendingKind::Invoke { asset, .. } = invoke.pending_kind() else {
         panic!("a staking action is an invoke");
     };
-    (asset, allowances)
+    (asset, invoke.allowance_changes().to_vec())
 }
 
 fn codes(invoke: &Invoke) -> Vec<&'static str> {
