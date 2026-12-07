@@ -34,6 +34,8 @@ pub(crate) struct Work {
     /// An Argent multisig invoke: the chain refused one signature (`MultisigAuthorityChanged`).
     pub multisig_changed: bool,
     pub fee: Option<FeeQuote>,
+    /// The node's reason for refusing the review's fee estimate (`feeRejection`), if it gave one.
+    pub fee_rejection: Option<String>,
     pub deploy_fee: Option<FeeQuote>,
     pub requires_deployment: bool,
     pub already_deployed: bool,

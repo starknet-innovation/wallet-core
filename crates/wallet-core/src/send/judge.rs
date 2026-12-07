@@ -7,6 +7,7 @@ use serde_json::Value;
 use starknet_types_core::felt::Felt;
 
 use super::fees::{FeeUnit, TransactionFee};
+use super::node_rejection::node_rejection_reason;
 use crate::felt;
 use crate::js::felt::{canonical_felt, is_stark_field_element};
 use crate::kms::NetworkId;
@@ -30,10 +31,13 @@ pub enum TxStatus {
 /// A well-formed reply to the outstanding request.
 pub enum Answer {
     Result(Value),
-    /// A JSON-RPC error: its numeric code (if any) and its lower-cased message and data text.
+    /// A JSON-RPC error: its numeric code (if any), its lower-cased message and data text, and
+    /// the node's own reason when its `message` names one of the node's limits
+    /// (`node_rejection::node_rejection_reason`; never from `data`).
     Error {
         code: Option<i64>,
         text: String,
+        reason: Option<String>,
     },
 }
 
@@ -58,9 +62,18 @@ pub fn answer_within(body: &str, id: u64, max_bytes: usize) -> Option<Answer> {
         return Some(Answer::Error {
             code,
             text: format!("{message} {data}").to_lowercase(),
+            reason: node_rejection_reason(message),
         });
     }
     value.get("result").cloned().map(Answer::Result)
+}
+
+/// The reason a JSON-RPC error reply carries, if any; `None` for a result or no answer.
+pub fn node_reason(answer: &Option<Answer>) -> Option<String> {
+    match answer {
+        Some(Answer::Error { reason, .. }) => reason.clone(),
+        _ => None,
+    }
 }
 
 /// A `starknet_chainId` reply.
@@ -140,7 +153,9 @@ pub fn class_value(answer: Option<Answer>) -> ClassValue {
 /// message says so). A load-balanced sibling a block behind answers this; it is not chain state.
 pub fn block_not_found(answer: &Option<Answer>) -> bool {
     match answer {
-        Some(Answer::Error { code, text }) => *code == Some(24) || text.contains("block not found"),
+        Some(Answer::Error { code, text, .. }) => {
+            *code == Some(24) || text.contains("block not found")
+        }
         _ => false,
     }
 }
@@ -148,7 +163,7 @@ pub fn block_not_found(answer: &Option<Answer>) -> bool {
 /// `isContractNotFoundError`: JSON-RPC 20, or a message naming it in any case.
 pub fn contract_not_found(answer: &Option<Answer>) -> bool {
     match answer {
-        Some(Answer::Error { code, text }) => {
+        Some(Answer::Error { code, text, .. }) => {
             *code == Some(20) || text.contains("contract not found")
         }
         _ => false,
@@ -412,7 +427,7 @@ pub fn status(answer: Option<Answer>) -> Observation {
                 seen,
             }
         }
-        Some(Answer::Error { code, text }) => {
+        Some(Answer::Error { code, text, .. }) => {
             if code == Some(29) || text.contains("transaction hash not found") {
                 Observation::NotFound
             } else {

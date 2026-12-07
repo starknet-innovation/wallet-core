@@ -85,6 +85,7 @@ fn a_status_reply_is_seen_only_for_a_real_finality_or_a_revert() {
     let not_found = Answer::Error {
         code: Some(29),
         text: "Transaction hash not found".into(),
+        reason: None,
     };
     assert_eq!(signed_hash(Some(not_found)), SignedHash::Absent);
     assert_eq!(signed_hash(None), SignedHash::Unknown);

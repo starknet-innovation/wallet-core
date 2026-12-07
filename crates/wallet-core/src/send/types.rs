@@ -1,6 +1,8 @@
 //! The plan's vocabulary. Every error and failure is a fixed variant: none carries a recipient,
-//! an amount, node text or key material, so nothing a user typed or a node said can reach a log
-//! through an error.
+//! an amount or key material. The one piece of node text is the node's own reason for a refusal
+//! (`node_rejection`, audit A12: a short limit or fee sentence, never contract-written `data`),
+//! carried as a `NodeError` failure's `detail` and a review's `fee_rejection` for the person to
+//! read; it is not a secret, but hosts show it and do not log it.
 
 use super::calls::{self, ReviewFlag, SendAmountError};
 use super::fees::{FeeAmount, Headroom};
@@ -39,6 +41,9 @@ pub struct TransferReview {
     pub token_symbol: String,
     pub fee: Option<FeeAmount>,
     pub fee_estimate_failed: bool,
+    /// The node's own reason for refusing the fee estimate (`node_rejection`), shown as
+    /// `network_rejection_message`; node text, never in a log.
+    pub fee_rejection: Option<String>,
     pub deployment_fee: Option<FeeAmount>,
     pub deployment_fee_estimate_failed: bool,
     pub requires_deployment: bool,
@@ -222,8 +227,9 @@ pub struct SendFailure {
     pub code: SendFailureCode,
     pub hash: Option<String>,
     /// The class label an `AccountClassUnsupported` refusal names (the extension's `{label}`,
-    /// e.g. "argent 0.3.1"), or the device's rejection code when the device ended the plan;
-    /// catalog text, never node text.
+    /// e.g. "argent 0.3.1"), the device's rejection code when the device ended the plan, the
+    /// gateway's code for `GatewayRefused`, or the node's own reason for `NodeError`
+    /// (`node_rejection`; shown through `network_rejection_message`).
     pub detail: Option<String>,
 }
 

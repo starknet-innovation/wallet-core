@@ -48,7 +48,7 @@ pub fn matches_retry(text: &str) -> bool {
 pub fn rpc_throttled(answer: Option<&crate::send::judge::Answer>) -> bool {
     matches!(
         answer,
-        Some(crate::send::judge::Answer::Error { code, text })
+        Some(crate::send::judge::Answer::Error { code, text, .. })
             if *code == Some(-32005) || matches_retry(text)
     )
 }

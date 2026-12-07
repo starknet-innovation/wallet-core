@@ -360,6 +360,7 @@ impl Plan {
                 let refused = Answer::Error {
                     code: Some(-32_005),
                     text: String::new(),
+                    reason: None,
                 };
                 return Some(self.on_reply(host, expect, Some(refused)));
             }

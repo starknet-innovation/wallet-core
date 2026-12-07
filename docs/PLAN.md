@@ -641,14 +641,23 @@ but are recorded nowhere.
   minimum`, `exceeded the maximum data length`, `max data length`, `replacement transaction
   underpriced`), whitespace collapsed, is at most 300 characters with the prefix, and carries no URL, `RPC:` or "with params";
   contract-written `data` is never read. It is shown as "The network rejected this transaction:
-  …" at fee review, at submit, and to dapps.
+  …" at fee review and at submit, and handed to a dapp's reply (which `errorForMessage` maps).
   It landed with #974 (`f12ec69d2`).
-  *Here.* `NodeError` carries no detail: `send/types.rs` states it as an invariant (the module
-  header, and `SendFailure.detail`: "catalog text, never node text"; `plan_submit.rs`).
-  *Port.* `node_rejection_reason` in `send::judge` over the JSON-RPC error's `message` with the
-  same allowlist, carried on `NodeError` and into the dapp's error; never from `data`. This
-  deliberately narrows that invariant: say so in `send/types.rs`, and keep the text out of
-  `Debug` and logs.
+  *Done* (A12): `send::node_rejection` (`node_rejection_reason` over the JSON-RPC error's
+  `message` only, read into `judge::Answer::Error`'s `reason` when the reply is parsed;
+  `network_rejection_message`, exported by `bramble-core`). The review's fee estimate keeps it as
+  `TransferReview::fee_rejection`; a refused estimate at confirm and a refused write keep it as a
+  `NodeError` failure's `detail` (a code-less error stays `SubmissionIndeterminate`, with none).
+  `send/types.rs` states the narrowed invariant: node text, not a secret, shown and never
+  logged. Pinned by Bramble #1151 (`extension-node-rejection.jsonl`, `node_rejection_parity.rs`).
+  A dapp never sees the sentence in either wallet: the extension's `errorForMessage` maps it to
+  UNKNOWN_ERROR, except that a reason containing one of its patterns ("already deployed",
+  "unsupported chain") picks that code; the core keeps UNKNOWN_ERROR there on purpose (node text
+  never chooses a dapp's error code).
+  *Owed.* A dapp invoke whose estimate the node refuses at submit, before anything is signed,
+  answers USER_REFUSED here (`dapp_invoke::settle_invoke`, `signatures_made() == 0`) where the
+  extension answers UNKNOWN_ERROR; telling a refusal from a cancel needs the plan's failure,
+  and `send/plan.rs` is at its 500-line limit.
 
 - **A13 Activity upkeep (P2, P10).**
   *Extension.* `tx-reconcile.ts:127-146`: each slow pass reads the receipt fee for up to

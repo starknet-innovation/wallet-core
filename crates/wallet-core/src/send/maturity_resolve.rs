@@ -122,7 +122,7 @@ enum Lookup {
 fn lookup(answer: Option<Answer>) -> Lookup {
     match answer {
         Some(Answer::Result(Value::Null)) | None => Lookup::Unknown,
-        Some(Answer::Error { code, ref text })
+        Some(Answer::Error { code, ref text, .. })
             if code != Some(29) && !text.contains("transaction hash not found") =>
         {
             Lookup::Unknown

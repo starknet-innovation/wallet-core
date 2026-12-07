@@ -455,6 +455,7 @@ impl SubmitPlan {
         if let Some(Answer::Error {
             code: Some(_),
             text,
+            ..
         }) = &answer
         {
             if fee_expired(text) {

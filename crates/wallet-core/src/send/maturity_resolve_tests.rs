@@ -23,6 +23,7 @@ fn not_found() -> Option<Answer> {
     Some(Answer::Error {
         code: Some(29),
         text: "transaction hash not found".into(),
+        reason: None,
     })
 }
 
@@ -168,6 +169,7 @@ fn a_write_whose_outcome_cannot_be_proven_stays_closed() {
             vec![Some(Answer::Error {
                 code: Some(-32603),
                 text: "internal".into(),
+                reason: None,
             })],
             100,
             json!("0x6"),

@@ -141,6 +141,7 @@ pub fn judge_address(body: &str, id: u64) -> StarkNameAnswer {
         Some(Answer::Error {
             code: Some(code),
             text,
+            ..
         }) => {
             if code == CONTRACT_NOT_FOUND || text.contains("contract not found") {
                 StarkNameAnswer::UnsupportedNetwork
