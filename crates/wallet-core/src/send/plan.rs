@@ -19,6 +19,7 @@ pub use super::types::{
 use super::types::{
     RpcPurpose, SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferReview,
 };
+use crate::allowances::calls::AllowanceChange;
 use crate::kms::StarkSignature;
 use crate::{felt, Felt};
 
@@ -42,6 +43,9 @@ pub trait PlanHost {
     /// Removes the pending record for `hash`: the wallet gateway refused its write before any
     /// node saw it, so it cannot land. Best effort; a host that keeps it lets it retire.
     fn drop_pending(&self, _hash: &Felt) {}
+    /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
+    /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
+    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]);
     /// Merges a status observation into the record for `hash`; its settled status, if recorded.
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus>;
     /// Whether the record for `hash` still wants the fee its receipt reports (`wantsFee`: this

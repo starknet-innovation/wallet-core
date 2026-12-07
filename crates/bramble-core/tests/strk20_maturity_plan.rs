@@ -5,10 +5,11 @@
 //! extension's `maturity.test.ts`, `maturity-resolution.test.ts` and `maturity-review-fixes.test.ts`.
 
 use serde_json::{json, Value};
+use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::maturity::{
-    Claim, MaturityHost, MaturityRecord, MaturityScope, Route, SignedSubmission,
-    PRIOR_WRITE_STRANDED, PRIOR_WRITE_UNRESOLVED, SERVICE_UNAVAILABLE,
+    Claim, MaturityRecord, MaturityScope, Route, SignedSubmission, PRIOR_WRITE_STRANDED,
+    PRIOR_WRITE_UNRESOLVED, SERVICE_UNAVAILABLE,
 };
 use starknet_wallet_core::send::maturity_store::{MaturityStore, MATURITY_FILE};
 use starknet_wallet_core::send::plan::{Invoke, Kind, PendingRecord, Plan, PlanHost, SignRefusal};
@@ -476,6 +477,9 @@ impl PlanHost for NoStore<'_> {
     fn record_pending(&self, record: PendingRecord) {
         self.0.record_pending(record);
     }
+    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {
+        self.0.record_allowances(hash, changes);
+    }
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus> {
         self.0.observe(hash, observation)
     }
@@ -488,10 +492,7 @@ impl PlanHost for NoStore<'_> {
 fn a_wallet_without_a_maturity_store_cannot_send_a_proof() {
     let (host, line) = (Host::new(), line());
     let wallet = NoStore(&host);
-    assert!(wallet
-        .maturity()
-        .map(|m: MaturityHost<'_>| m.live.clone())
-        .is_none());
+    assert!(wallet.maturity().is_none());
     let mut plan = reviewed(&wallet, &host, &line);
     let step = plan.advance(&wallet, StepReply::Confirm).unwrap();
     refused_with(&step, SERVICE_UNAVAILABLE);

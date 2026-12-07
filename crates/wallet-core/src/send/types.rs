@@ -8,7 +8,6 @@ use super::invoke::{ActivityAsset, Invoke};
 use super::judge::TxStatus;
 use super::sign::Deployment;
 use super::u256::U256;
-use crate::allowances::calls::AllowanceChange;
 use crate::kms::NetworkId;
 use crate::ledger::TransportFailure;
 use crate::Felt;
@@ -470,11 +469,6 @@ pub enum PendingKind {
         /// The payee the row names, when the batch's builder named one (an NFT's recipient,
         /// `recordSubmittedActivity`'s `counterparty`).
         counterparty: Option<Felt>,
-        /// Every allowance the batch changes. The host files them under the record's hash
-        /// (`allowances::calls::record_changes`) before it writes the row, as the extension
-        /// does for any hash that may be on chain: a row that fails to write must not lose a
-        /// grant from the list a person revokes from.
-        allowances: Vec<AllowanceChange>,
     },
     Deployment,
 }

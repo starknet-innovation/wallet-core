@@ -175,16 +175,18 @@ fn a_multicall_signs_and_submits_every_call() {
     assert_eq!(plan.signatures_made(), 1);
     let records = host.records.borrow();
     assert_eq!(records.len(), 1);
-    // The record carries what the batch grants (the approve of 1 unit of STRK), for the host to
-    // file under this hash, and no row asset: no builder named one.
-    let PendingKind::Invoke {
-        asset, allowances, ..
-    } = &records[0].kind
-    else {
+    // The record names no row asset (no builder named one); the accepted write files what the
+    // batch grants (the approve of 1 unit of STRK) under the signed hash, once.
+    let PendingKind::Invoke { asset, .. } = &records[0].kind else {
         panic!("not an invoke record");
     };
     assert_eq!(*asset, None);
-    let [granted] = &allowances[..] else {
+    let filed = host.filed.borrow();
+    let [(hash, changes)] = &filed[..] else {
+        panic!("one filing expected");
+    };
+    assert_eq!(felt::canonical(hash), signed);
+    let [granted] = &changes[..] else {
         panic!("one allowance change expected");
     };
     assert_eq!(granted.kind, ChangeKind::Set);

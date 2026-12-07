@@ -361,11 +361,9 @@ fn row(kind: PendingKind) -> (ActivityKind, Text, Text, Text, Text, bool) {
             Some(felt::canonical(&token_address)),
             true,
         ),
-        // Its `allowances` were filed in the allowance log before this row (`record_pending`).
         PendingKind::Invoke {
             asset,
             counterparty,
-            ..
         } => {
             let counterparty = counterparty.map(|payee| felt::canonical(&payee));
             match asset {
@@ -404,7 +402,6 @@ mod tests {
                 token_address: token,
             }),
             counterparty: None,
-            allowances: Vec::new(),
         };
         let address = Some(felt::canonical(&token));
         assert_eq!(
@@ -432,7 +429,6 @@ mod tests {
         let bare = PendingKind::Invoke {
             asset: None,
             counterparty: None,
-            allowances: Vec::new(),
         };
         assert_eq!(
             row(bare),
@@ -441,7 +437,6 @@ mod tests {
         let nft = PendingKind::Invoke {
             asset: None,
             counterparty: Some(Felt::from(0x7u8)),
-            allowances: Vec::new(),
         };
         assert_eq!(
             row(nft),

@@ -208,9 +208,9 @@ fn the_row_names_the_recipient_and_no_amount_or_token() {
         PendingKind::Invoke {
             asset: None,
             counterparty: Some(felt(CONTACT)),
-            allowances: Vec::new(),
         }
     );
+    assert!(invoke.allowance_changes().is_empty());
 }
 
 #[test]
