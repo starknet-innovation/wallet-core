@@ -132,6 +132,15 @@ and 1's viewing public keys, and `strk20RegistrationBlock` over scripted `get_pu
 replies read through the runtime's `readStrk20PublicKey` (`scripts/mobile-privacy-registration.ts`),
 with the `starknet_call` each sent. The replies are the generator's.
 
+The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
+(`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
+`c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
+runs each operation through the extension's background handler (prepare, then
+`wallet.strk20Execute`, or a dapp's two approvals for a staged registration) and records the entry
+`recordSubmittedActivity` wrote, and `hasPendingRegistration` over log entries. Its rows are read by
+bramble-core's `privacy/activity.rs`; its `pending` lines are not replayed, since mobile has no
+pending-registration state (a second registration is refused by the maturity wait instead).
+
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
@@ -164,6 +173,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
 | `extension-strk20-sponsored-shield.jsonl` | Bramble `898879ff5`, `quoteSponsoredShield` and `submitSponsoredShield` from `sponsored-shield.ts`, scripted gateway | `fe27f2d147faac16aadef68679870984770693382161e4011f00b44ba27926a0` |
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
+| `extension-strk20-activity.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-activity.ts`) | `16e0c91cfd37010b34003f289c954749bb0e17dbbc326073910ced2bac05f8ac` |
 | `extension-strk20-multisig.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-multisig.ts`) | `845eadd99a736d661728321c6ab34a9bbec77fd7946571770dc3496f5140b448` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |

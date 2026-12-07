@@ -3,10 +3,8 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
-use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::allowances::calls::{record_submitted, AllowanceOwner};
 use wallet_core::gasless::sponsored_shield::{self, Quote};
-use wallet_core::history::activity::ActivityKind;
 use wallet_core::privacy::{self, config::Route, prepare::Prepared};
 use wallet_core::send::maturity::MaturityScope;
 use wallet_core::send::proof_relay::{self, FeeWithdrawal, PendingRelay};
@@ -382,30 +380,7 @@ impl Strk20SponsoredShieldPlan {
         let Some(submitted_at) = self.offer.time(core.now().monotonic_ms) else {
             return;
         };
-        let mut entry = Entry {
-            account_id: self.acting.account_id.clone(),
-            hash: hash.into(),
-            network_id: network.catalog_id().into(),
-            kind: kind_text(ActivityKind::Invoke).into(),
-            status: "pending".into(),
-            summary: String::new(),
-            submitted_at,
-            origin: Some("wallet".into()),
-            fee_payer: Some("sponsor".into()),
-            amount: None,
-            token: None,
-            token_address: None,
-            counterparty: None,
-            direction: None,
-            failure_notice: None,
-            relay: None,
-            fee_paid: None,
-            finalized_on_l1: None,
-            not_found_count: None,
-            seen_on_chain: None,
-            submitted_price: None,
-            user_fee: None,
-        };
+        let mut entry = activity::sponsored(&self.acting.account_id, network, hash, submitted_at);
         activity::row(
             Operation::Shield {
                 activates: self.checked.activate,
