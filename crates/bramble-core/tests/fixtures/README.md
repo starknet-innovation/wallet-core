@@ -79,7 +79,13 @@ there); its generator,
 and facts are fake felts. Sepolia's lines use the mainnet pool on the Sepolia chain id. The invoke
 cases run for an OpenZeppelin account, then (ids `argent-*`, `braavos-*`, appended after every
 other line, which are unchanged) for an Argent 0.4.0 and a Braavos account, whose live class and
-signer reads the node answers with the wallet's key as sole signer.
+signer reads the node answers with the wallet's key as sole signer. Its last five lines, the
+`poisoning` cases (audit A1), come from Bramble `0269830d71fbe824974ac5dccac3ff788ef2be7a`
+(`fixtures/a1-strk20-poisoned-spender`, on `feature/mobile-wallet` at `88c0cf7c2`, not yet
+merged), which appends them through `scripts/mobile-strk20-invoke-poisoning.ts` and leaves every
+earlier line byte-identical: a dapp's private-invoke request read by `readStrk20ActionRequest`,
+then `poisonedStrk20ActionFlags` (the card's flag) and `refusePoisonedStrk20Actions` (the
+refusal before the proof) against one saved contact and the default tracked tokens.
 A seventh exception: `extension-strk20-prepare.jsonl` (a proof's preparation, P15 1b) comes from
 Bramble `e3556deca7b1fb4febc194b860b1cf5834a86c53` (`mobile/strk20-prepare-fixtures`, not yet
 merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prepare.ts`, runs the extension's
@@ -137,7 +143,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-primitives.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-primitives.ts`) | `d375aaebaf5f9d065b75ef29092b21902a56ceb4a66be7daec3206655c9495b4` |
 | `extension-strk20-shadow.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow.ts`) | `fb4d030acc502f4270b0096ca760b7836737b8c178e5a148dd6e10957dab7b56` |
 | `extension-strk20-jobs.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-jobs.ts`) | `1fb30930c343a7ef57189c9de0f315f3659d9decbb2826300f24c55317f80b91` |
-| `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `1c446431064a307a0844be2d4e6d87d6c880e1cdda1e54214a8464f6ed92c41c` |
+| `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `c26a38d698b28587a2196d9a5ae44dabb1172ea79bcdb1b84467668df3e24e89` |
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
 | `extension-strk20-sponsored-shield.jsonl` | Bramble `898879ff5`, `quoteSponsoredShield` and `submitSponsoredShield` from `sponsored-shield.ts`, scripted gateway | `fe27f2d147faac16aadef68679870984770693382161e4011f00b44ba27926a0` |
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |

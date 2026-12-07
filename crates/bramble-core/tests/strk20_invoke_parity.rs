@@ -4,7 +4,8 @@
 //! verified under the account's key; each `rpc` transcript driven through `send::plan::Plan` (a
 //! batch made proof-bearing by `Invoke::with_proof`), every body it sends compared with the
 //! extension's and the transaction hash with the one it got back; each `refusal` through
-//! `send::proof_invoke::check_shape`; each `maturity` case through `ProvingWait`. The plan's
+//! `send::proof_invoke::check_shape`; each `maturity` case through `ProvingWait`; each
+//! `poisoning` case through the private invoke's poisoning gate. The plan's
 //! refusals beyond the transcripts are `strk20_invoke_plan.rs`.
 //!
 //! The plan's review proves the chain first, where the extension's `estimateInvokeFee` does not,
@@ -439,4 +440,45 @@ fn every_maturity_case_is_the_proving_block_wait() {
         assert_eq!(wait.prior_accepted_block(), stored, "{name}");
     }
     assert!(capped);
+}
+
+/// Each `poisoning` line: the request the extension read, through the core's reader and its
+/// poisoning gate, against the same account, contact and tracked tokens. The card's flag and the
+/// refusal before the proof are the one gate on both sides, so they must agree with each other
+/// and with the core.
+#[cfg(feature = "testing")]
+#[test]
+fn every_poisoning_case_is_the_private_invoke_gate() {
+    use starknet_wallet_core::catalog::TokenInfo;
+    let cases = of_kind("poisoning");
+    assert_eq!(cases.len(), 5);
+    for line in cases {
+        let name = line["id"].as_str().unwrap();
+        let flagged = !line["flags"].as_array().unwrap().is_empty();
+        assert_eq!(flagged, !line["refusal"].is_null(), "{name}");
+        let trusted: Vec<String> = line["addressBook"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|address| address.as_str().unwrap().into())
+            .collect();
+        let tokens: Vec<TokenInfo> = line["tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|token| TokenInfo {
+                address: token["address"].as_str().unwrap().into(),
+                decimals: token["decimals"].as_u64().unwrap().try_into().unwrap(),
+                name: token["name"].as_str().unwrap().into(),
+                symbol: token["symbol"].as_str().unwrap().into(),
+            })
+            .collect();
+        let poisoned = bramble_core::testing::strk20_invoke_poisoned(
+            &line["params"].to_string(),
+            line["account"].as_str().unwrap(),
+            &trusted,
+            &tokens,
+        );
+        assert_eq!(poisoned, flagged, "{name}");
+    }
 }
