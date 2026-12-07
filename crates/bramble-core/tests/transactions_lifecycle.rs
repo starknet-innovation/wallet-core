@@ -403,7 +403,9 @@ fn submitted_and_on_chain_rows_share_one_log() {
         token_address: None,
     };
     let book = core.activity_book();
-    let view = book.scan_apply(id.clone(), NetworkId::Sepolia, vec![incoming], 2_000.0);
+    let merge = book.scan_apply(id.clone(), NetworkId::Sepolia, vec![incoming], 2_000.0);
+    assert!(merge.requests().is_empty(), "an incoming leg is never read");
+    let view = merge.finish(Vec::new());
     assert_eq!(view.entries.len(), 2);
     let listed = core.activity(id.clone()).unwrap();
     assert_eq!(
