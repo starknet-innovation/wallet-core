@@ -196,6 +196,10 @@ pub enum Strk20ProofError {
         "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
     )]
     OtherWallet,
+    /// The pool's key for the account, or this wallet's own, could not be read
+    /// (`PRIVACY_REGISTRATION_UNCHECKED`). Retryable; nothing was signed.
+    #[error("Couldn't check this account's privacy setup. Try again.")]
+    RegistrationUnchecked,
     #[error("The public balance cannot cover the shield and its fees")]
     InsufficientShieldBalance,
     #[error("Private balances or pool fees changed. Review the shield again.")]

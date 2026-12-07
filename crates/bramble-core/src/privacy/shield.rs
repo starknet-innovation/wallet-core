@@ -82,7 +82,7 @@ impl Shield {
         let own_key = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
-            .ok_or(Refusal::Refused)?;
+            .ok_or(Refusal::RegistrationUnchecked)?;
         let shield = Self {
             token,
             token_address,
@@ -259,7 +259,8 @@ impl ShieldChecks {
                 _ => return Err(Refusal::ServiceUnavailable),
             },
             Read::Registration => {
-                let registered = registration(body, id)?;
+                let registered =
+                    registration(body, id).map_err(|_| Refusal::RegistrationUnchecked)?;
                 let activate = registered == Felt::ZERO;
                 if self
                     .expected

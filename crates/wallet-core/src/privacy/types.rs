@@ -211,6 +211,10 @@ pub enum PrivacyFailure {
     /// The pool holds another wallet's viewing key for the account: a final answer, never a
     /// retry. The host records `PrivacyReading::OtherWallet`.
     OtherWallet,
+    /// The pool's key for the account, or this wallet's own, could not be read after the
+    /// retries (`PRIVACY_REGISTRATION_UNCHECKED`: "Couldn't check this account's privacy setup.
+    /// Try again."). Retryable; the account is not marked as another wallet's.
+    RegistrationUnchecked,
 }
 
 /// Refusals raised synchronously by the plan API.

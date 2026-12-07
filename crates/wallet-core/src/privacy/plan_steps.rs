@@ -79,7 +79,7 @@ pub(crate) fn pool_key_request(plan: &PrivacyReadPlan, id: u64) -> String {
 impl PrivacyReadPlan {
     /// `strk20RegistrationBlock`: zero is clear, this wallet's key is clear, another wallet's is
     /// the final `OtherWallet`. An unreadable key, or an own key that cannot be derived, is
-    /// `unchecked`: retried, then `ServiceUnavailable`. The viewing key lives only for the
+    /// `unchecked`: retried, then `RegistrationUnchecked`. The viewing key lives only for the
     /// comparison; only its public x-coordinate is kept.
     fn on_pool_key(
         &mut self,
@@ -88,7 +88,7 @@ impl PrivacyReadPlan {
         body: &str,
         now_ms: u64,
     ) -> PrivacyStep {
-        let unchecked = PrivacyFailure::ServiceUnavailable;
+        let unchecked = PrivacyFailure::RegistrationUnchecked;
         let registered = match call_felts(answer(body, id)).as_deref() {
             Ok([registered]) => *registered,
             _ => return self.retry_or(Read::PoolKey, unchecked),
@@ -281,7 +281,7 @@ impl PrivacyReadPlan {
     pub(crate) fn on_transport_failure(&mut self, read: Read, now_ms: u64) -> PrivacyStep {
         match read {
             Read::Chain => self.fail(PrivacyFailure::RpcUnavailable),
-            Read::PoolKey => self.retry_or(Read::PoolKey, PrivacyFailure::ServiceUnavailable),
+            Read::PoolKey => self.retry_or(Read::PoolKey, PrivacyFailure::RegistrationUnchecked),
             Read::PoolFee => self.fail(PrivacyFailure::PoolReadFailed),
             Read::Preflight | Read::Discovery if self.over_budget(now_ms) => {
                 self.fail(PrivacyFailure::BudgetExceeded)

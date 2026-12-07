@@ -239,7 +239,31 @@ fn rejects_duplicate_registration_and_releases_the_scope_on_refusal() {
         "Another wallet set up privacy for this account. Use that wallet to shield or unshield."
     );
     assert!(matches!(refusal, Strk20ProofError::OtherWallet));
-    assert!(!core.unlock_strk20_pending_write(account).unwrap());
+    assert!(!core.unlock_strk20_pending_write(account.clone()).unwrap());
+
+    // An unreadable key, or none in time, is the extension's retryable `unchecked`.
+    for reply in [Some(json!([])), None] {
+        let session = core
+            .clone()
+            .prepare_strk20_registration(account.clone())
+            .unwrap();
+        let (registration, _) = registration_read(&session);
+        let refusal = match reply {
+            Some(result) => session.advance(rpc(registration, result)),
+            None => session.advance(PrivacyReply::TransportFailure {
+                id: registration,
+                now_ms: NOW,
+            }),
+        }
+        .err()
+        .expect("refused");
+        assert_eq!(
+            refusal.to_string(),
+            "Couldn't check this account's privacy setup. Try again."
+        );
+        assert!(matches!(refusal, Strk20ProofError::RegistrationUnchecked));
+        assert!(!core.unlock_strk20_pending_write(account.clone()).unwrap());
+    }
 }
 
 #[test]

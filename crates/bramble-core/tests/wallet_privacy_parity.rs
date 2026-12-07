@@ -84,7 +84,7 @@ fn routing_matches_and_ohttp_is_never_routed() {
 /// `strk20RegistrationBlock` over the extension's scripted `get_public_key` replies, through
 /// mobile's read plan for the same account (parity account 0, whose viewing public key the core
 /// derives itself): zero and this wallet's key read on, another wallet's ends the read before any
-/// key-bearing body, and an unreadable key is retried, then refused.
+/// key-bearing body, and an unreadable key is retried, then ends `RegistrationUnchecked`.
 #[test]
 fn the_pool_key_check_matches_strk20_registration_block() {
     let rules = crate::privacy_support::rules();
@@ -94,6 +94,10 @@ fn the_pool_key_check_matches_strk20_registration_block() {
     assert_eq!(
         Strk20ProofError::OtherWallet.to_string(),
         text(&texts["otherWallet"])
+    );
+    assert_eq!(
+        Strk20ProofError::RegistrationUnchecked.to_string(),
+        text(&texts["unchecked"])
     );
     for row in registration["blocks"].as_array().unwrap() {
         // Mobile derives its own key inside the core; the only failure is a locked vault
@@ -136,12 +140,12 @@ fn the_pool_key_check_matches_strk20_registration_block() {
                 assert_eq!(run.outcome, Some(Err(PrivacyFailure::OtherWallet)), "{row}");
                 assert_eq!(posts, 0, "{row}");
             }
-            // The extension answers PRIVACY_REGISTRATION_UNCHECKED (`service`); the plan
-            // retries the read, then fails with the generic `ServiceUnavailable`.
+            // PRIVACY_REGISTRATION_UNCHECKED (`service`), after the plan's retries.
             Some("service") => {
+                assert_eq!(text(&row["block"]["error"]), text(&texts["unchecked"]));
                 assert_eq!(
                     run.outcome,
-                    Some(Err(PrivacyFailure::ServiceUnavailable)),
+                    Some(Err(PrivacyFailure::RegistrationUnchecked)),
                     "{row}"
                 );
                 assert!(run.count(PrivacyPurpose::PoolKey) > 1, "{row}");

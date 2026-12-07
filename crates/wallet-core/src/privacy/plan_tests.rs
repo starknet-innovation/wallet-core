@@ -99,7 +99,7 @@ fn a_zero_or_own_key_continues_to_the_preflight() {
 }
 
 #[test]
-fn an_unreadable_key_is_retried_then_the_service_failure() {
+fn an_unreadable_key_is_retried_then_unchecked() {
     let mut plan = plan();
     let (mut id, _) = pool_key_step(&mut plan);
     for delay_ms in [1_000, 2_000] {
@@ -123,7 +123,7 @@ fn an_unreadable_key_is_retried_then_the_service_failure() {
         plan.advance(&Host, PrivacyReply::TransportFailure { id, now_ms: 0 })
             .unwrap(),
         PrivacyStep::Failed {
-            failure: PrivacyFailure::ServiceUnavailable
+            failure: PrivacyFailure::RegistrationUnchecked
         }
     );
 }

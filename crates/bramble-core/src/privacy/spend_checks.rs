@@ -91,7 +91,7 @@ impl Spend {
         let sender_key = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
-            .ok_or(Strk20ProofError::Refused)?;
+            .ok_or(Strk20ProofError::RegistrationUnchecked)?;
         let spend = Self {
             kind,
             token_address,
@@ -230,6 +230,7 @@ impl PublicRead {
             }
             (Self::Sender(_), Ok([key])) if *key == sender_key => Ok(()),
             (Self::Sender(_), Ok([_])) => Err(Error::SenderUnregistered),
+            (Self::Sender(_), _) => Err(Strk20ProofError::RegistrationUnchecked.into()),
             (Self::Recipient(_), Ok([key]))
                 if recipient_key.is_some_and(|expected| expected != *key) =>
             {

@@ -211,7 +211,7 @@ impl Strk20CallSetPreparation {
         let expected = wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_canonical_non_zero(&key))
-            .ok_or(Strk20ProofError::Refused)?;
+            .ok_or(Strk20ProofError::RegistrationUnchecked)?;
         if foreign_registration(&registered, &expected) {
             return Err(Strk20ProofError::OtherWallet);
         }
@@ -277,7 +277,7 @@ impl Strk20CallSetPreparation {
                         }
                         running.preparation.gate_passed(host)
                     }
-                    _ => return Err(Strk20ProofError::ServiceUnavailable),
+                    _ => return Err(Strk20ProofError::RegistrationUnchecked),
                 }
             }
             (

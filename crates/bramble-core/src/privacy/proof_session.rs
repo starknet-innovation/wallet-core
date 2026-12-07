@@ -246,7 +246,7 @@ impl Strk20ProofSession {
         wallet_core::stark_public_key(&key)
             .ok()
             .and_then(|key| felt::parse_non_zero(&key))
-            .ok_or(Strk20ProofError::Refused)
+            .ok_or(Strk20ProofError::RegistrationUnchecked)
     }
 
     fn current(&self, core: &WalletCore) -> bool {
@@ -312,7 +312,7 @@ impl Strk20ProofSession {
                         return Err(Strk20ProofError::OtherWallet)
                     }
                     Ok([_]) => return Err(Strk20ProofError::AlreadyRegistered),
-                    _ => return Err(Strk20ProofError::ServiceUnavailable),
+                    _ => return Err(Strk20ProofError::RegistrationUnchecked),
                 }
                 let deadline = now.saturating_add(RPC_TIMEOUT_MS);
                 state.stage = Stage::Fee { deadline };
@@ -350,6 +350,14 @@ impl Strk20ProofSession {
                 | PrivacyReply::TransportFailure { id: CHAIN_ID, .. },
             )
             | (
+                Stage::Fee { .. },
+                PrivacyReply::Rpc { id: FEE_ID, .. }
+                | PrivacyReply::TransportFailure { id: FEE_ID, .. },
+            ) => {
+                return Err(Strk20ProofError::ServiceUnavailable);
+            }
+            // The pool's key unread in time: the extension's `unchecked`, not a service error.
+            (
                 Stage::Registration { .. },
                 PrivacyReply::Rpc {
                     id: REGISTRATION_ID,
@@ -359,14 +367,7 @@ impl Strk20ProofSession {
                     id: REGISTRATION_ID,
                     ..
                 },
-            )
-            | (
-                Stage::Fee { .. },
-                PrivacyReply::Rpc { id: FEE_ID, .. }
-                | PrivacyReply::TransportFailure { id: FEE_ID, .. },
-            ) => {
-                return Err(Strk20ProofError::ServiceUnavailable);
-            }
+            ) => return Err(Strk20ProofError::RegistrationUnchecked),
             (Stage::SponsorQuote { .. }, _) => {
                 return self.sponsor_reply(state, core, reply, now, unix_ms)
             }
