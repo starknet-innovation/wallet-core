@@ -3,12 +3,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+use wallet_core::catalog::TokenInfo;
 use wallet_core::privacy::prepare::{PrepareStep, Prepared, ProofPreparation};
 use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::privacy::{self, FeeAnswer};
-use wallet_core::send::calls::{transfer_flags, ReviewFlag};
 use wallet_core::send::maturity::MaturityScope;
-use wallet_core::send::multisig_review::is_poisoned;
 use wallet_core::send::proof_relay::{self, FeeBound, FeeWithdrawal, PendingRelay};
 use wallet_core::send::{judge, rpc_bodies};
 use wallet_core::{rpc, Felt};
@@ -28,6 +27,9 @@ use crate::dapp::strk20_invoke_request::InvokeRequest;
 use crate::send::wallet_ext::PlanAccount;
 use crate::{felt, NetworkId, WalletCore};
 
+#[path = "private_invoke_policy.rs"]
+mod policy;
+pub(crate) use policy::poisoned;
 #[path = "private_invoke_submission.rs"]
 mod submission;
 #[path = "private_invoke_transport.rs"]
@@ -51,20 +53,6 @@ pub(crate) enum InvokeStep {
     Review(Strk20InvokeFee),
     Execute(Strk20RelayRequest),
     Submitted(Felt),
-}
-
-pub(crate) fn poisoned(actions: &[ReviewedAction], sender: &Felt, trusted: &[Felt]) -> bool {
-    actions.iter().any(|action| match action {
-        ReviewedAction::Transfer { recipient, .. }
-        | ReviewedAction::OpenTransfer { recipient, .. }
-        | ReviewedAction::Withdraw { recipient, .. } => {
-            transfer_flags(recipient, sender, trusted, &[]).contains(&ReviewFlag::AddressPoisoning)
-        }
-        ReviewedAction::ShadowInvoke { calls, .. } => {
-            calls.iter().any(|call| is_poisoned(sender, call, trusted))
-        }
-        _ => false,
-    })
 }
 
 struct Terms {
@@ -103,6 +91,8 @@ pub(crate) struct PrivateInvoke {
     fee_token: Felt,
     request: InvokeRequest,
     actions: Vec<ReviewedAction>,
+    /// The tracked tokens at approval, on which a revoke is exempt from the poisoning gate.
+    tokens: Vec<TokenInfo>,
     withdrawals: Vec<FeeWithdrawal>,
     stage: Stage,
     next_id: u64,
@@ -119,6 +109,7 @@ impl PrivateInvoke {
         account: &str,
         origin: &str,
         request: InvokeRequest,
+        tokens: Vec<TokenInfo>,
     ) -> Option<Self> {
         let (acting, route, scope) = account_scope(core, account).ok()?;
         if acting.network != NetworkId::Mainnet {
@@ -151,6 +142,7 @@ impl PrivateInvoke {
             fee_token,
             request,
             actions,
+            tokens,
             withdrawals,
             stage: Stage::Start,
             next_id: 1 << 40,
@@ -420,7 +412,8 @@ impl PrivateInvoke {
 
     fn current_policy(&self, core: &WalletCore) -> Option<()> {
         let trusted = core.trusted_recipients(self.acting.network).ok()?;
-        (!poisoned(&self.actions, &self.acting.account.address, &trusted)).then_some(())
+        let sender = &self.acting.account.address;
+        (!poisoned(&self.actions, sender, &trusted, &self.tokens)).then_some(())
     }
 
     fn host<'a>(

@@ -22,6 +22,15 @@ fn chain_reply(id: u64, now: u64) -> PrivacyReply {
     }
 }
 
+/// The pool's key for the account read as zero (never registered): the read goes on.
+fn clear_key_reply(id: u64, now: u64) -> PrivacyReply {
+    PrivacyReply::Rpc {
+        id,
+        body: format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#),
+        now_ms: now,
+    }
+}
+
 fn id_of(step: &PrivacyStep) -> u64 {
     match step {
         PrivacyStep::Post { id, .. } | PrivacyStep::Rpc { id, .. } => *id,
@@ -45,7 +54,8 @@ fn a_lock_fails_the_next_derivation_even_after_a_new_unlock() {
     let (_dir, core) = wallet();
     let plan = mainnet_plan(&core);
     let chain = plan.advance(PrivacyReply::Start { now_ms: NOW }).unwrap();
-    let preflight = plan.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let key = plan.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let preflight = plan.advance(clear_key_reply(id_of(&key), NOW)).unwrap();
     assert!(matches!(
         preflight,
         PrivacyStep::Post {
@@ -107,7 +117,8 @@ fn the_ffi_plan_delegates_and_redacts_the_key_in_debug() {
             ..
         }
     ));
-    let preflight = plan.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let key = plan.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let preflight = plan.advance(clear_key_reply(id_of(&key), NOW)).unwrap();
     let PrivacyStep::Post {
         url,
         body,

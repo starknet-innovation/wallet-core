@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use bramble_core::{
-    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20Phase, Strk20ProofPurpose,
-    Strk20ProofStep, Strk20SpendError, Strk20SpendKind, Strk20SpendSession,
+    NetworkId, PrivacyPurpose, PrivacyReply, PrivacyStep, Strk20Phase, Strk20ProofError,
+    Strk20ProofPurpose, Strk20ProofStep, Strk20SpendError, Strk20SpendKind, Strk20SpendSession,
     Strk20SpendStep as Step, WalletCore,
 };
 use serde_json::{json, Value};
@@ -356,6 +356,7 @@ impl Script {
                     id,
                     match purpose {
                         PrivacyPurpose::ChainId => json!(MAINNET_CHAIN),
+                        PrivacyPurpose::PoolKey => json!([self.own_key]),
                         PrivacyPurpose::PoolFee => json!([self.pool_fee]),
                         _ => panic!("unexpected balance RPC"),
                     },
@@ -456,7 +457,7 @@ fn each_action_uses_its_exact_review_and_journals_before_handoff() {
         assert_eq!(record()[0]["transactionHash"], "0xabc");
         assert_eq!(phase(), None);
         assert_eq!(record()[0]["writeOnceSlots"], row["claimSlots"]);
-        let to = format!(" to 0x{:0>64}", "123");
+        let to = " to 0x123";
         let summary = match kind {
             Strk20SpendKind::PrivateSend => "Send 0.000000000000000005 STRK privately".into(),
             Strk20SpendKind::Unshield => format!("Unshield 0.000000000000000005 STRK{to}"),

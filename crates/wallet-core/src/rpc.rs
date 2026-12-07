@@ -66,6 +66,26 @@ pub struct Response {
     pub body: String,
 }
 
+/// `GATEWAY_CODE_PATTERN`: a wallet gateway code is `^[a-z0-9_]{1,64}$`.
+pub fn is_gateway_code(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// `gatewayErrorCode`: the code in the wallet gateway's own `{"error":"<code>"}` body, read the
+/// same way for a gasless exchange and a broadcast. `None` for any other key or code shape.
+pub fn gateway_error_code(body: &crate::js::json::JsValue) -> Option<&str> {
+    let entries = body.as_object()?;
+    if !entries.iter().all(|(key, _)| key == "error") {
+        return None;
+    }
+    body.get("error")?
+        .as_str()
+        .filter(|code| is_gateway_code(code))
+}
+
 /// A JSON-RPC 2.0 request body.
 pub fn envelope(id: u64, method: &str, params: Value) -> String {
     json!({ "id": id, "jsonrpc": "2.0", "method": method, "params": params }).to_string()
