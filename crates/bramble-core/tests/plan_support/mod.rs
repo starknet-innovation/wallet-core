@@ -13,6 +13,7 @@ use bramble_core::catalogs::accounts::{
 };
 use bramble_core::SEND_POLICY;
 use serde_json::{json, Value};
+use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::host::{Clock, Storage};
 use starknet_wallet_core::send::calls::ReviewFlag;
 use starknet_wallet_core::send::fees::FeeAmount;
@@ -67,6 +68,8 @@ pub fn network(scenario: &Value) -> NetworkId {
 pub struct Host {
     key: SecretFelt,
     pub records: RefCell<Vec<PendingRecord>>,
+    /// Every batch's allowance changes the plan filed, with the hash it filed them under.
+    pub filed: RefCell<Vec<(Felt, Vec<AllowanceChange>)>>,
     pub observed: RefCell<Vec<Observation>>,
     /// Every hash the plan asked to have signed, in order.
     pub signed: RefCell<Vec<Felt>>,
@@ -135,6 +138,7 @@ impl Host {
         Self {
             key: pair.private_key,
             records: RefCell::default(),
+            filed: RefCell::default(),
             observed: RefCell::default(),
             signed: RefCell::default(),
             session: std::cell::Cell::new(true),
@@ -159,6 +163,14 @@ impl PlanHost for Host {
     }
     fn record_pending(&self, record: PendingRecord) {
         self.records.borrow_mut().push(record);
+    }
+    fn drop_pending(&self, hash: &Felt) {
+        self.records
+            .borrow_mut()
+            .retain(|record| record.hash != *hash);
+    }
+    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {
+        self.filed.borrow_mut().push((*hash, changes.to_vec()));
     }
     fn observe(&self, _hash: &Felt, observation: Observation) -> Option<TxStatus> {
         self.observed.borrow_mut().push(observation);
@@ -285,6 +297,8 @@ pub fn reply(id: u64, recorded: &Value) -> StepReply {
         id,
         body: body.to_string(),
         now_ms: NOW,
+        status: None,
+        url: None,
     }
 }
 

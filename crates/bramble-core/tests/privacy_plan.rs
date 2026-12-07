@@ -28,6 +28,15 @@ fn chain_reply(id: u64, now: u64) -> PrivacyReply {
     }
 }
 
+/// The pool's key for the account read as zero (never registered): the read goes on.
+fn clear_key_reply(id: u64, now: u64) -> PrivacyReply {
+    PrivacyReply::Rpc {
+        id,
+        body: format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#),
+        now_ms: now,
+    }
+}
+
 fn id_of(step: &PrivacyStep) -> u64 {
     match step {
         PrivacyStep::Post { id, .. } | PrivacyStep::Rpc { id, .. } => *id,
@@ -152,8 +161,11 @@ fn a_lock_fails_the_next_derivation_even_after_a_new_unlock() {
     let chain = plan
         .advance(&host, PrivacyReply::Start { now_ms: NOW })
         .unwrap();
-    let preflight = plan
+    let key = plan
         .advance(&host, chain_reply(id_of(&chain), NOW))
+        .unwrap();
+    let preflight = plan
+        .advance(&host, clear_key_reply(id_of(&key), NOW))
         .unwrap();
     assert!(matches!(
         preflight,

@@ -6,7 +6,9 @@
 //!   restarting note discovery from page one;
 //! - a later discovery page must echo the `block_ref` pinned from the first (deviation 2) and the
 //!   read stops after `MAX_DISCOVERY_PAGES` (deviation 3);
-//! - the pool fee is retried on `-32005` or matching text.
+//! - the pool fee is retried on `-32005` or matching text;
+//! - the pool's key for the account is retried when unreadable (`unchecked`, the service
+//!   blocker); another wallet's key ends the read `OtherWallet` before any key-bearing body.
 
 use std::collections::BTreeSet;
 
@@ -19,10 +21,13 @@ use super::types::{
     DisclosedBalance, PrivacyFailure, PrivacyPurpose, PrivacyRegistration, PrivacyState,
     PrivacyStep, PrivateBalance,
 };
+use crate::accounts::advisory::foreign_registration;
 use crate::catalog::TokenInfo;
-use crate::send::judge::{answer, chain, ChainAnswer};
+use crate::send::judge::{answer, call_felts, chain, ChainAnswer};
+use crate::send::plan_probe::{selector, GET_PUBLIC_KEY};
+use crate::send::rpc_bodies;
 use crate::send::u256::U256;
-use crate::{felt, Felt, SecretFelt};
+use crate::{felt, stark_public_key, Felt, SecretFelt};
 
 /// The extension's `readRequestedTokens`, then the `balancesFrom` length cap.
 ///
@@ -53,13 +58,60 @@ pub(super) fn token_key(address: &Felt) -> Option<U256> {
 pub(crate) fn purpose(read: Read) -> PrivacyPurpose {
     match read {
         Read::Chain => PrivacyPurpose::ChainId,
+        Read::PoolKey => PrivacyPurpose::PoolKey,
         Read::Preflight => PrivacyPurpose::PreflightCheck,
         Read::Discovery => PrivacyPurpose::IncomingState,
         Read::PoolFee => PrivacyPurpose::PoolFee,
     }
 }
 
+/// The pool's `get_public_key(address)` for the plan's account, as the recovery advisory and the
+/// private actions read it.
+pub(crate) fn pool_key_request(plan: &PrivacyReadPlan, id: u64) -> String {
+    rpc_bodies::call(
+        id,
+        &plan.route.pool,
+        &selector(GET_PUBLIC_KEY),
+        &[plan.address],
+    )
+}
+
 impl PrivacyReadPlan {
+    /// `strk20RegistrationBlock`: zero is clear, this wallet's key is clear, another wallet's is
+    /// the final `OtherWallet`. An unreadable key, or an own key that cannot be derived, is
+    /// `unchecked`: retried, then `RegistrationUnchecked`. The viewing key lives only for the
+    /// comparison; only its public x-coordinate is kept.
+    fn on_pool_key(
+        &mut self,
+        host: &dyn PrivacyHost,
+        id: u64,
+        body: &str,
+        now_ms: u64,
+    ) -> PrivacyStep {
+        let unchecked = PrivacyFailure::RegistrationUnchecked;
+        let registered = match call_felts(answer(body, id)).as_deref() {
+            Ok([registered]) => *registered,
+            _ => return self.retry_or(Read::PoolKey, unchecked),
+        };
+        if registered != Felt::ZERO {
+            let Some(key) = self.viewing_key(host) else {
+                return self.fail(PrivacyFailure::Locked);
+            };
+            let own = stark_public_key(&key)
+                .ok()
+                .and_then(|own| felt::parse(&own));
+            drop(key);
+            match own {
+                Some(own) if foreign_registration(&registered, &own) => {
+                    return self.fail(PrivacyFailure::OtherWallet)
+                }
+                Some(_) => {}
+                None => return self.retry_or(Read::PoolKey, unchecked),
+            }
+        }
+        self.begin(host, Read::Preflight, now_ms)
+    }
+
     /// Asks the wallet for the key, scoped to this plan's chain and pool; `None` once locked.
     fn viewing_key(&self, host: &dyn PrivacyHost) -> Option<SecretFelt> {
         let pool = felt::canonical(&self.route.pool);
@@ -211,10 +263,11 @@ impl PrivacyReadPlan {
     ) -> PrivacyStep {
         match read {
             Read::Chain => match chain(answer(body, id), self.network) {
-                ChainAnswer::Match => self.begin(host, Read::Preflight, now_ms),
+                ChainAnswer::Match => self.begin(host, Read::PoolKey, now_ms),
                 ChainAnswer::Mismatch => self.fail(PrivacyFailure::WrongChain),
                 ChainAnswer::Unreadable => self.fail(PrivacyFailure::RpcUnavailable),
             },
+            Read::PoolKey => self.on_pool_key(host, id, body, now_ms),
             _ => match judge::pool_fee(body, id, self.limits.max_pool_fee) {
                 FeeAnswer::Fee(fee) => self.finish(fee),
                 FeeAnswer::Retryable => {
@@ -228,6 +281,7 @@ impl PrivacyReadPlan {
     pub(crate) fn on_transport_failure(&mut self, read: Read, now_ms: u64) -> PrivacyStep {
         match read {
             Read::Chain => self.fail(PrivacyFailure::RpcUnavailable),
+            Read::PoolKey => self.retry_or(Read::PoolKey, PrivacyFailure::RegistrationUnchecked),
             Read::PoolFee => self.fail(PrivacyFailure::PoolReadFailed),
             Read::Preflight | Read::Discovery if self.over_budget(now_ms) => {
                 self.fail(PrivacyFailure::BudgetExceeded)

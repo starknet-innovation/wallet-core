@@ -400,11 +400,7 @@ pub fn drive_deployment(plan: &TransferPlan, mut step: SendStep, exchanges: &[Va
             unreachable!()
         };
         step = plan
-            .advance(StepReply::Rpc {
-                id: *id,
-                body,
-                now_ms: 1_790_000_000_000,
-            })
+            .advance(StepReply::rpc(*id, body, 1_790_000_000_000))
             .unwrap();
     }
 }
@@ -444,11 +440,7 @@ pub fn propose_at(
         body["jsonrpc"] = json!("2.0");
         body["id"] = json!(id);
         step = proposal
-            .advance(StepReply::Rpc {
-                id: *id,
-                body: body.to_string(),
-                now_ms: NOW_MS,
-            })
+            .advance(StepReply::rpc(*id, body.to_string(), NOW_MS))
             .unwrap();
     }
     step
@@ -478,22 +470,14 @@ pub fn fee_refused(wallet: &Wallet, ready: &MultisigIntent, nonce: Option<&str>)
     let refusal = json!({"jsonrpc": "2.0", "id": id, "error": {"code": 55,
         "message": "Max L2 gas price (1) is lower than the actual gas price (2)"}});
     let step = submission
-        .advance(StepReply::Rpc {
-            id,
-            body: refusal.to_string(),
-            now_ms: NOW_MS,
-        })
+        .advance(StepReply::rpc(id, refusal.to_string(), NOW_MS))
         .unwrap();
     let MultisigTxStep::Rpc { id, body: sent, .. } = step else {
         panic!("{step:?}")
     };
     assert!(sent.contains("starknet_getNonce"));
     let reply = match nonce {
-        Some(nonce) => StepReply::Rpc {
-            id,
-            body: body(id, json!(nonce)),
-            now_ms: NOW_MS,
-        },
+        Some(nonce) => StepReply::rpc(id, body(id, json!(nonce)), NOW_MS),
         None => StepReply::TransportFailure { id, now_ms: NOW_MS },
     };
     submission.advance(reply).unwrap()

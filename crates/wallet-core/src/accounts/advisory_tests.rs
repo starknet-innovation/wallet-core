@@ -169,6 +169,9 @@ fn the_pool_note_needs_a_foreign_non_zero_key() {
     ));
     assert!(!registered_elsewhere(&pool(None), || panic!("not derived")));
     assert!(!registered_elsewhere(&pool(Some(vec![Felt::TWO])), || None));
+    assert!(foreign_registration(&Felt::TWO, &KEY));
+    assert!(!foreign_registration(&KEY, &KEY));
+    assert!(!foreign_registration(&Felt::ZERO, &KEY));
 }
 
 #[test]

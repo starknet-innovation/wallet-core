@@ -8,7 +8,6 @@ use super::invoke::{ActivityAsset, Invoke};
 use super::judge::TxStatus;
 use super::sign::Deployment;
 use super::u256::U256;
-use crate::allowances::calls::AllowanceChange;
 use crate::kms::NetworkId;
 use crate::ledger::TransportFailure;
 use crate::Felt;
@@ -115,10 +114,15 @@ pub enum SendStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepReply {
     Start,
+    /// A reply read in full. On a write, report any HTTP status this way, with `status` and the
+    /// `url` POSTed to: a 429, or the gateway's coded refusal from its own host, proves nothing
+    /// was sent (`judge::write_refusal`); `None` applies neither rule.
     Rpc {
         id: u64,
         body: String,
         now_ms: u64,
+        status: Option<u16>,
+        url: Option<String>,
     },
     TransportFailure {
         id: u64,
@@ -205,6 +209,9 @@ pub enum SendFailureCode {
     /// Argent multisig invoke: at the pinned block the threshold is not 1, or this wallet's
     /// member is not one of its signers, so one signature would not authorise it.
     MultisigAuthorityChanged,
+    /// The wallet gateway refused the write before forwarding it: nothing was submitted, no
+    /// pending record is kept. `detail` is its code, shown as `judge::gateway_refusal_message`.
+    GatewayRefused,
 }
 
 /// A failure, with the hash of what was signed and handed to the node: a write whose reply was
@@ -244,6 +251,8 @@ pub struct Policy {
     pub max_invoke_calls: usize,
     /// The most calldata felts one call in a batch may carry.
     pub max_call_calldata_felts: usize,
+    /// The wallet gateway's hosts, the only ones whose coded refusal counts (`write_refusal`).
+    pub gateway_hosts: &'static [&'static str],
 }
 
 /// One Argent class the wallet knows, from its catalog.
@@ -460,11 +469,6 @@ pub enum PendingKind {
         /// The payee the row names, when the batch's builder named one (an NFT's recipient,
         /// `recordSubmittedActivity`'s `counterparty`).
         counterparty: Option<Felt>,
-        /// Every allowance the batch changes. The host files them under the record's hash
-        /// (`allowances::calls::record_changes`) before it writes the row, as the extension
-        /// does for any hash that may be on chain: a row that fails to write must not lose a
-        /// grant from the list a person revokes from.
-        allowances: Vec<AllowanceChange>,
     },
     Deployment,
 }

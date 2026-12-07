@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
+use wallet_core::accounts::advisory::foreign_registration;
 use wallet_core::privacy::config::Route;
+use wallet_core::privacy::plan::PrivacyHost;
 use wallet_core::privacy::prepare::{PrepareStep, ProofPreparation};
 use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::privacy::readiness::HistoricalState;
@@ -26,7 +28,7 @@ use super::shield::{CheckedShield, Shield, ShieldChecks};
 use super::types::{PrivacyError, PrivacyReply};
 use crate::send::wallet_ext::PlanAccount;
 use crate::wallet::WalletCore;
-use crate::{felt, NetworkId};
+use crate::{felt, networks, NetworkId};
 
 // Preparation owns a separate sequence starting at one.
 const CHAIN_ID: u64 = 0;
@@ -234,6 +236,19 @@ impl Strk20ProofSession {
         }
     }
 
+    /// The viewing public key this wallet registers for the acting account in the route's pool,
+    /// scoped as the proof job scopes it. Only the public x-coordinate leaves.
+    fn own_pool_key(&self, host: &WalletProofHost<'_>) -> Result<Felt, Strk20ProofError> {
+        let chain_id = &networks::info(self.acting.network).chain_id;
+        let key = host
+            .viewing_key(chain_id, &felt::canonical(&self.route.pool))
+            .ok_or(PrivacyError::Locked)?;
+        wallet_core::stark_public_key(&key)
+            .ok()
+            .and_then(|key| felt::parse_non_zero(&key))
+            .ok_or(Strk20ProofError::RegistrationUnchecked)
+    }
+
     fn current(&self, core: &WalletCore) -> bool {
         core.session_generation() == Some(self.acting.generation)
     }
@@ -293,8 +308,11 @@ impl Strk20ProofSession {
             ) if now < *deadline => {
                 match judge::call_felts(judge::answer(body, REGISTRATION_ID)).as_deref() {
                     Ok([key]) if *key == Felt::ZERO => {}
+                    Ok([key]) if foreign_registration(key, &self.own_pool_key(&host)?) => {
+                        return Err(Strk20ProofError::OtherWallet)
+                    }
                     Ok([_]) => return Err(Strk20ProofError::AlreadyRegistered),
-                    _ => return Err(Strk20ProofError::ServiceUnavailable),
+                    _ => return Err(Strk20ProofError::RegistrationUnchecked),
                 }
                 let deadline = now.saturating_add(RPC_TIMEOUT_MS);
                 state.stage = Stage::Fee { deadline };
@@ -332,6 +350,14 @@ impl Strk20ProofSession {
                 | PrivacyReply::TransportFailure { id: CHAIN_ID, .. },
             )
             | (
+                Stage::Fee { .. },
+                PrivacyReply::Rpc { id: FEE_ID, .. }
+                | PrivacyReply::TransportFailure { id: FEE_ID, .. },
+            ) => {
+                return Err(Strk20ProofError::ServiceUnavailable);
+            }
+            // The pool's key unread in time: the extension's `unchecked`, not a service error.
+            (
                 Stage::Registration { .. },
                 PrivacyReply::Rpc {
                     id: REGISTRATION_ID,
@@ -341,14 +367,7 @@ impl Strk20ProofSession {
                     id: REGISTRATION_ID,
                     ..
                 },
-            )
-            | (
-                Stage::Fee { .. },
-                PrivacyReply::Rpc { id: FEE_ID, .. }
-                | PrivacyReply::TransportFailure { id: FEE_ID, .. },
-            ) => {
-                return Err(Strk20ProofError::ServiceUnavailable);
-            }
+            ) => return Err(Strk20ProofError::RegistrationUnchecked),
             (Stage::SponsorQuote { .. }, _) => {
                 return self.sponsor_reply(state, core, reply, now, unix_ms)
             }

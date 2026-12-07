@@ -120,22 +120,14 @@ fn accept(wallet: &Wallet, hash: String) {
     let accepted = json!({"jsonrpc": "2.0", "id": id, "result":
         {"finality_status": "ACCEPTED_ON_L2", "execution_status": "SUCCEEDED"}});
     let step = refresh
-        .advance(StepReply::Rpc {
-            id,
-            body: accepted.to_string(),
-            now_ms: 0,
-        })
+        .advance(StepReply::rpc(id, accepted.to_string(), 0))
         .unwrap();
     let SendStep::Rpc { id, .. } = step else {
         panic!("expected the receipt read");
     };
     let failed = json!({"jsonrpc": "2.0", "id": id, "error": {"code": 29, "message": "x"}});
     let step = refresh
-        .advance(StepReply::Rpc {
-            id,
-            body: failed.to_string(),
-            now_ms: 0,
-        })
+        .advance(StepReply::rpc(id, failed.to_string(), 0))
         .unwrap();
     assert!(matches!(
         step,

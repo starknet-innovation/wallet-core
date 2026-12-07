@@ -450,7 +450,18 @@ fn the_job_scopes_the_viewing_key_exactly_as_the_balance_read() {
         body: answer,
         now_ms: NOW,
     };
-    plan.advance(&read, preflight).unwrap();
+    let crate::privacy::types::PrivacyStep::Rpc { id, .. } =
+        plan.advance(&read, preflight).unwrap()
+    else {
+        panic!("expected the pool-key read");
+    };
+    // A zero pool key: the next derivation is the preflight body's.
+    let clear = PrivacyReply::Rpc {
+        id,
+        body: format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x0"]}}"#),
+        now_ms: NOW,
+    };
+    plan.advance(&read, clear).unwrap();
 
     let proving = Scopes(RefCell::default());
     let mut job =

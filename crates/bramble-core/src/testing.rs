@@ -233,3 +233,21 @@ pub fn coordination_sender_trusted(
         serde_json::from_str(contacts_json).expect("address-book entries");
     crate::coordination::is_saved_signer(&contacts, sender, network_id, signer_guids)
 }
+
+/// Whether a `wallet_strk20InvokeTransaction` request's actions (`params`, the page's JSON text)
+/// trip the poisoning gate its card and proof take, for `sender` against the `trusted` addresses
+/// and the tracked `tokens` a revoke is exempt on.
+pub fn strk20_invoke_poisoned(
+    params: &str,
+    sender: &str,
+    trusted: &[String],
+    tokens: &[wallet_core::catalog::TokenInfo],
+) -> bool {
+    let request = crate::dapp::read_page_request("wallet_strk20InvokeTransaction", Some(params));
+    let Ok(crate::dapp::PageRequest::Strk20Invoke(request)) = request else {
+        panic!("the core refused the request");
+    };
+    let felt = |text: &str| crate::felt::parse(text).expect("address is a felt");
+    let trusted: Vec<_> = trusted.iter().map(|text| felt(text)).collect();
+    crate::privacy::private_invoke::poisoned(&request.actions, &felt(sender), &trusted, tokens)
+}

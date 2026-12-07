@@ -41,9 +41,17 @@ A third exception: `extension-nfts.jsonl` (P17's generator) is from Bramble
 `dd85d9ae8d179fed0d47e3c8bf2df520918b5c8f` (`fixtures/g-nft`, on `feature/mobile-wallet` at
 `232e21510`), which adds `scripts/mobile-parity-nfts/` and changes no other code (two test-support
 headers gain a note); byte-identical to its copy there.
-A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) comes from Bramble commit
-`232e21510158f1c046885acbca882bfe941b00c9` (`feature/mobile-wallet`, 2026-11-27, merging #1074);
-its generator, `scripts/mobile-parity-multisig-import/`, landed with #1042 (`edc94db3c`).
+A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) and
+`extension-call-review.jsonl` come from Bramble commit `00ffc0a5ebff96538729e97f22fe8b459f88c9a5`
+(`fixtures/a4-spender-flag`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which
+adds three `flags` cases to `scripts/mobile-parity-calls/flags.ts` (an approve to a lookalike
+spender, an operator grant to a lookalike, and an approve of 0 to one, a revoke that raises
+nothing) and drops the multisig review's stale `divergence` note on "an approve to a contact's
+lookalike", whose refusal is #1038's (`c5aef7424`) spender sentence; it changes no other code.
+Against the copy before (`232e21510`, merging #1074) the import file changes on two lines: that
+case, now refused, and "another account class", whose stub refuses another class as the real read
+does (`576c53822`). The call review's first 32 `flags` lines and every other line are unchanged.
+The import generator, `scripts/mobile-parity-multisig-import/`, landed with #1042 (`edc94db3c`).
 A fifth exception: `extension-strk20-primitives.json`, `extension-strk20-shadow.json` and
 `extension-strk20-jobs.jsonl` (the STRK20 SDK port, #182) come from Bramble's
 `mobile/strk20-port-fixtures`, cut from `feature/mobile-wallet` at `7a7713f14` and merged there as
@@ -71,13 +79,35 @@ there); its generator,
 and facts are fake felts. Sepolia's lines use the mainnet pool on the Sepolia chain id. The invoke
 cases run for an OpenZeppelin account, then (ids `argent-*`, `braavos-*`, appended after every
 other line, which are unchanged) for an Argent 0.4.0 and a Braavos account, whose live class and
-signer reads the node answers with the wallet's key as sole signer.
+signer reads the node answers with the wallet's key as sole signer. Its last five lines, the
+`poisoning` cases (audit A1), come from Bramble `0269830d71fbe824974ac5dccac3ff788ef2be7a`
+(`fixtures/a1-strk20-poisoned-spender`, on `feature/mobile-wallet` at `88c0cf7c2`, not yet
+merged), which appends them through `scripts/mobile-strk20-invoke-poisoning.ts` and leaves every
+earlier line byte-identical: a dapp's private-invoke request read by `readStrk20ActionRequest`,
+then `poisonedStrk20ActionFlags` (the card's flag) and `refusePoisonedStrk20Actions` (the
+refusal before the proof) against one saved contact and the default tracked tokens.
 A seventh exception: `extension-strk20-prepare.jsonl` (a proof's preparation, P15 1b) comes from
 Bramble `e3556deca7b1fb4febc194b860b1cf5834a86c53` (`mobile/strk20-prepare-fixtures`, not yet
 merged into `feature/mobile-wallet`). Its generator, `scripts/mobile-strk20-prepare.ts`, runs the extension's
 `prepareWith` with the production maturity runtime against a scripted node, and replaces the
 SDK's builder and prover at the seams `prepareWith` takes, so every node reply and every build and
 prove outcome is the generator's (failures as the SDK's own error text).
+
+An eighth exception: `extension-gateway-refusal.jsonl` (audit A3, the wallet gateway's coded
+refusal of a broadcast) comes from Bramble `95c62b1523ed20c665205a2f9c1b4a56144e7991`
+(`fixtures/a3-gateway-refusal`, cut from `feature/mobile-wallet` at `88c0cf7c2`, not yet merged),
+which adds `scripts/mobile-parity-gateway-refusal.ts` and its drift test and changes no other
+code. Its 32 lines run `rpcEndpointClass`, `gatewayBroadcastRefusal`, `timedRpcFetch` and
+`withRpcWrite` (over a real starknet.js provider) against one canned answer each; every body is
+the generator's.
+
+A ninth exception: `extension-transactions-observation.json` comes from Bramble
+`87023a26c39c4e912727cdd35393356149393397` (`fixtures/a2-tx-not-found-outcome`, cut from
+`feature/mobile-wallet` at `88c0cf7c2`, not yet merged), which adds `observation.notFound` through
+`scripts/mobile-transactions-not-found.ts` and changes no other code; every other key is
+unchanged from its copy at `88c0cf7c2`. Its eight sequences run the extension's
+`reconciledOutcome` over not-found and found reports, each step's entry folding in the outcome
+before (audit A2); `transactions_not_found_parity.rs` reads them, failure notice included.
 
 The STRK20 relay transcript, generated routing, and wire fixture that embeds it come from Bramble companion commit
 `1019e110be21b992a5b0790fe8f335e94c3d4371`, on `feature/mobile-wallet`. The transcript records the
@@ -92,6 +122,24 @@ runs the extension's multisig handlers for a 2-of-3 Argent multisig whose owners
 phrase's accounts 0–2 (the shared viewing key from account 9): the key and `CallSet` wraps, held
 rows with and without a relay `plan`, co-signing, the relay's quote and execute bodies and claim
 slots over scripted node, paymaster and prover replies, and each refusal and import verdict.
+
+A tenth exception: `extension-privacy-rules.json` (A5, another wallet's registration) comes from
+Bramble `2f95092553eb48e0e5864419ca13d88f01ed02f0` (`fixtures/a5-privacy-other-wallet`, cut from
+`feature/mobile-wallet` at `88c0cf7c2`, not yet merged). Every earlier line is unchanged; it adds
+an `other-wallet` reading to the static and journey rows, an `other-wallet` discovery result to
+every journey, and a `registration` table: `isForeignStrk20Registration` over parity accounts 0
+and 1's viewing public keys, and `strk20RegistrationBlock` over scripted `get_public_key`
+replies read through the runtime's `readStrk20PublicKey` (`scripts/mobile-privacy-registration.ts`),
+with the `starknet_call` each sent. The replies are the generator's.
+
+The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
+(`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
+`c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
+runs each operation through the extension's background handler (prepare, then
+`wallet.strk20Execute`, or a dapp's two approvals for a staged registration) and records the entry
+`recordSubmittedActivity` wrote, and `hasPendingRegistration` over log entries. Its rows are read by
+bramble-core's `privacy/activity.rs`; its `pending` lines are not replayed, since mobile has no
+pending-registration state (a second registration is refused by the maturity wait instead).
 
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
@@ -116,15 +164,16 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `nostr-coordination-parity-paging.json` | `mobile-assets/write-nostr-coordination-parity.ts` | `c57293ac4507bc310ffdb1510e508f829d589615e3757597d8e52a8d20a147a5` |
 | `portfolio-parity.jsonl` | `mobile-parity-portfolio/` | `dbfb6119814faba09197ef127c1f8e4e01413579d6624a4e2c2dcfcd15cb71ce` |
 | `extension-privacy-copy.json` | `generate-mobile-privacy-vectors.ts` | `62ef74e7e64fb79e01c00a5c95350d3ddd719340c5a50ee31e181ef7dff82838` |
-| `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `771a2b7c98f8bc699b530305f6996aec2b150f96aec4bd4c5fe20358c45c20cd` |
+| `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `5c47b5332279c07ded31ea901ac459d47114792acc184a39aa79fedd59eb7b5f` |
 | `extension-privacy-wire.json` | `generate-mobile-privacy-vectors.ts` | `9ff8f46ea3f2f48e365bdc9164798843b255607662d3211b98b809cb7a553305` |
 | `extension-strk20-primitives.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-primitives.ts`) | `d375aaebaf5f9d065b75ef29092b21902a56ceb4a66be7daec3206655c9495b4` |
 | `extension-strk20-shadow.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow.ts`) | `fb4d030acc502f4270b0096ca760b7836737b8c178e5a148dd6e10957dab7b56` |
 | `extension-strk20-jobs.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-jobs.ts`) | `1fb30930c343a7ef57189c9de0f315f3659d9decbb2826300f24c55317f80b91` |
-| `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `1c446431064a307a0844be2d4e6d87d6c880e1cdda1e54214a8464f6ed92c41c` |
+| `extension-strk20-invoke.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-invoke.ts`) | `c26a38d698b28587a2196d9a5ae44dabb1172ea79bcdb1b84467668df3e24e89` |
 | `extension-strk20-prepare.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-prepare.ts`) | `06545909607120b198c80aa78cdab97d737b35d25b790eed31edfd47b3313c37` |
 | `extension-strk20-sponsored-shield.jsonl` | Bramble `898879ff5`, `quoteSponsoredShield` and `submitSponsoredShield` from `sponsored-shield.ts`, scripted gateway | `fe27f2d147faac16aadef68679870984770693382161e4011f00b44ba27926a0` |
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
+| `extension-strk20-activity.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-activity.ts`) | `16e0c91cfd37010b34003f289c954749bb0e17dbbc326073910ced2bac05f8ac` |
 | `extension-strk20-multisig.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-multisig.ts`) | `845eadd99a736d661728321c6ab34a9bbec77fd7946571770dc3496f5140b448` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |
@@ -132,7 +181,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-transactions-braavos-refusals.json` | `generate-mobile-transaction-vectors.ts` | `5c15ab334651870307d8259a6c75865f8a5e555fa53b2bf50d468879eeefa102` |
 | `extension-transactions-braavos.json` | `generate-mobile-transaction-vectors.ts` | `fe2a1bdaf2420700b70396b7214fcb706f2f6aab88fa46ee6fa17f1ed3fc9f4f` |
 | `extension-transactions-copy.json` | `generate-mobile-transaction-vectors.ts` | `0b3904f1f16c3d180b1478d8e9a60a80854d81e2a3c17f00331226dff6c5cdbc` |
-| `extension-transactions-observation.json` | `generate-mobile-transaction-vectors.ts` | `bc02c237f67d1ac646a86df25305f4be0181a8f3e44d19cf5c748bc898c01541` |
+| `extension-transactions-observation.json` | `generate-mobile-transaction-vectors.ts` | `6221b1ade3aadf9b1c5957b6da9cecb6e683fdd3c2b98050fec8571b95e6318a` |
 | `extension-transactions-presentation.json` | `generate-mobile-transaction-vectors.ts` | `b374f88f25e31cb4e4d2360e5639c6b6e5fc7516c2592563004765087d6f968a` |
 | `extension-transactions-rules.json` | `generate-mobile-transaction-vectors.ts` | `65673321490171d26684a2e133c23e821d8ac185227f220e21ca383e719af825` |
 | `extension-transactions-status.json` | `generate-mobile-transaction-vectors.ts` | `8e36ccc8e9a9752b5d2d704a43fbcb4325cf5a1b6d1bbfc01042a6f6277db671` |
@@ -146,12 +195,13 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-multisig-transactions.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `6af5ce7e64ed96da66c8cfc77b264e230395846ad9f3851b1f7fd7f9afe8c8a3` |
 | `extension-multisig-transactions-refusals.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `80b278d7f23092c70ae76306b813cb5fe13cea8e79b018d7223d9fa5a7185653` |
 | `extension-multisig-transactions-signers.json` | `generate-mobile-parity-vectors.ts` (`mobile-multisig-*.ts`) | `78ad15af9b68692724cdb1e84118591870f545db892eeaf40ff1e92fe2d9a5b3` |
-| `extension-multisig-import.jsonl` | `mobile-parity-multisig-import/` | `bbe09ac4d8b73d9a4af13681bb0eb92850773863897b825bb25acea330208ae5` |
-| `extension-call-review.jsonl` | `mobile-parity-calls/` | `c9e106c0c6433eccaad6b5503b1b44d80e09cfd1bcac64904ac9c01224055ce6` |
+| `extension-multisig-import.jsonl` | `mobile-parity-multisig-import/` | `6f73bbffaa301c60efe18261a4f029e059bfbbf0beea703e8528940cb07d1937` |
+| `extension-call-review.jsonl` | `mobile-parity-calls/` | `71970a5d200d514c83a3876b31f624784205ef4a5db105598c6a0999fc37a4f2` |
 | `vault-v13.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `d4f0cf2a62d209cd05286a6d81b372bdaf1d356ba273b41e3e8ed2437912977f` |
 | `vault-v13-imported.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `099ced8a46789f9d3cf7d3c679d5c5287876ccab618b7e7674c9ef65c774da97` |
 | `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `dfa7f7248b284bac56f1cafa261b7d6941d777bcbe6ea171ae26484d23c395a3` |
 | `extension-stark-name.jsonl` | `mobile-parity-stark-name.ts` | `6b12f77b5f9393c078019d671d13b4965cedcf24e0e0bc387ae29814b328ee79` |
+| `extension-gateway-refusal.jsonl` | `mobile-parity-gateway-refusal.ts` | `18361e028c476d35e57a01b9e72c52dcfcdc5ee2683aa3ff8e19387dbe765c40` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -168,7 +218,7 @@ pinned class and limits also in `multisig_parity.rs`), `extension-privacy-wire.j
 `accounts-parity-scan*.json` and `accounts.json` (`accounts_scan_parity.rs`; `accounts.json` and
 the scan's shapes also feed `accounts_scan_mechanism.rs`), and every
 `extension-transactions-*.json` (`transactions_*_parity.rs`; `-observation` in
-`transactions_rules_parity.rs`; `-status`'s `notices` sentences are Bramble's copy, which mobile
+`transactions_rules_parity.rs`, its `notFound` in `transactions_not_found_parity.rs`; `-status`'s `notices` sentences are Bramble's copy, which mobile
 asserts), and `portfolio-parity.jsonl` (all but `status.empty`, Bramble's
 empty-state copy, which mobile asserts, and the top-level `activity.onChain`, which no test has
 read) with `networks.json` and
@@ -182,10 +232,12 @@ read) with `networks.json` and
 (`vault_v13.rs`), and `extension-activity-detail.jsonl` (`activity_parity.rs`; its `receiptFee`
 block's `throughProvider` records the extension's starknet.js path, which no test reads), and
 `vault-v13-imported.json` (`vault_v13_imported.rs`), `extension-settings-parity.jsonl`
-(`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`),
+(`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`), `extension-gateway-refusal.jsonl`
+(`gateway_refusal_parity.rs`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
-summaries, the review flags, a multicall on the wire and the batches refused up front),
+summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
+front),
 `extension-allowances.jsonl` (`allowances_parity.rs`; its `log` and `recording` blocks
 `allowances_log_parity.rs`, its `scan` and `tracked` transcripts `allowances_scan_parity.rs`),
 `extension-swap.jsonl` (`swap_parity.rs`; an accepted build's `executed` reply is the extension's

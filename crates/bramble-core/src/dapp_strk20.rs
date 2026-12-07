@@ -11,6 +11,7 @@ use starknet_wallet_core::js::json::JsValue;
 use wallet_core::privacy::types::{DisclosedBalance, PrivacyStep as CorePrivacyStep};
 use zeroize::Zeroize;
 
+use crate::allowances::{token_infos, trusted_tokens};
 use crate::dapp::strk20_invoke_request::InvokeRequest;
 use crate::dapp_cards::DappCard;
 use crate::dapp_chain::refused;
@@ -26,6 +27,7 @@ use crate::{
     felt, NetworkId, PrivacyReadPlan, PrivacyReply, PrivacyStep, SendStep, StepReply,
     Strk20ProofSession, Strk20ProofStep, TransferPlan, TransferReview,
 };
+use wallet_core::catalog::TokenInfo;
 use wallet_core::Felt;
 
 pub(crate) enum Strk20Request {
@@ -208,9 +210,16 @@ impl DappSession {
             let Ok(trusted) = self.wallet.trusted_recipients(card.network) else {
                 return refused();
             };
-            card.address_poisoning = private_invoke::poisoned(&request.actions, &address, &trusted);
+            let tokens = self.strk20_tokens(card.network);
+            card.address_poisoning =
+                private_invoke::poisoned(&request.actions, &address, &trusted, &tokens);
         }
         self.queue(origin, Card::Strk20(card), request_id, Shape::Strk20)
+    }
+
+    /// The tracked tokens the poisoning gate exempts a revoke on (`trustedTokens`).
+    fn strk20_tokens(&self, network: NetworkId) -> Vec<TokenInfo> {
+        token_infos(&trusted_tokens(&self.tokens, network))
     }
 
     fn strk20_authorized(&self, origin: &str, card: &Strk20Card, renew: bool) -> bool {
@@ -372,10 +381,14 @@ impl DappSession {
             return finish(waiters, refused());
         }
         let work = match &card.request {
-            Strk20Request::Invoke(request) if !card.address_poisoning => {
-                PrivateInvoke::new(&self.wallet, &card.account_id, &origin, request.clone())
-                    .map(|plan| Work::Invoke(Box::new(plan)))
-            }
+            Strk20Request::Invoke(request) if !card.address_poisoning => PrivateInvoke::new(
+                &self.wallet,
+                &card.account_id,
+                &origin,
+                request.clone(),
+                self.strk20_tokens(card.network),
+            )
+            .map(|plan| Work::Invoke(Box::new(plan))),
             Strk20Request::Invoke(_) => None,
             Strk20Request::Register => self
                 .wallet

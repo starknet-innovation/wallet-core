@@ -150,10 +150,12 @@ Grep first; extend in place rather than adding a sibling.
   intent's card reads too, `WalletCore::multisig_intent_review`) and `invoke::batch_flags`; a
   queued dapp card's review, with the lookalike flag the signing refuses, is
   `invoke::verify_calls_for_card` (never add that flag by hand); the plan's card reads its flags through `Plan::risk_flags()`, and a batch's
-  activity text is `Invoke::with_activity_summary` or `with_dapp_origin`. A batch's allowance
-  changes and its row's amount and token (`ActivityAsset`) reach the host in the plan's pending
-  record (`PendingKind::Invoke`). The approve spellings are `call_decode::{APPROVE,
-  APPROVE_SET, DECREASE_ALLOWANCE}` and the approve call is `send::calls::erc20_approve`.
+  activity text is `Invoke::with_activity_summary` or `with_dapp_origin`. A batch's row amount
+  and token (`ActivityAsset`) reach the host in the plan's pending record
+  (`PendingKind::Invoke`); its allowance changes (`Invoke::allowance_changes`) reach it through
+  `PlanHost::record_allowances` once the write may be on chain. The approve spellings are
+  `call_decode::{APPROVE, APPROVE_SET, DECREASE_ALLOWANCE}` and the approve call is
+  `send::calls::erc20_approve`.
 - A proof-bearing INVOKE (SNIP-36) is `send::proof_invoke` (`Proof`, `check_shape`, `proving_block`,
   `ProvingWait`, `PriorWrite`, `Maturity`), carried by `Invoke::with_proof` and waited for in
   `send::plan_proof`; its hash is `sign::invoke_hash_with_proof`, its bodies `InvokeTx::proof`.
@@ -245,9 +247,9 @@ Grep first; extend in place rather than adding a sibling.
   (`tracked.rs`). Allowance writes and the revoke are `allowances::calls` (`AllowanceOwner`,
   `record_submitted`, `record_changes`, `approved_asset_kind`, `standing_allowance_totals`) and
   `allowances::revoke` (`RevokeTarget`, `revoke_outcomes`); a submitted batch's approvals reach
-  the log only through `record_changes`, from the plan's pending record, or `record_submitted`
-  for calls no plan carried. Bramble's numbers are `ALLOWANCE_POLICY` in
-  `bramble-core`'s `lib.rs`.
+  the log only through `record_changes`, from `PlanHost::record_allowances` once the write may
+  be on chain (never for a node's refusal), or `record_submitted` for calls no plan carried.
+  Bramble's numbers are `ALLOWANCE_POLICY` in `bramble-core`'s `lib.rs`.
 - Activity lives in `crates/wallet-core/src/history/` and `activity/`: the row type
   (`history::activity::ActivityEntry`, `ActivityKind`), the Starkscan lane (`starkscan.rs`), the
   RPC history scan (`events::HistoryScan`), the read cadence (`activity_book::ActivityBook`), row
@@ -337,8 +339,9 @@ Grep first; extend in place rather than adding a sibling.
   - a SNIP-9 outside execution in typed data (`outside_execution::review_outside_execution`,
     at `Stage::Queue` and again at `Stage::Sign`): its calls read with the hash's encoder,
     then the invoke route's review (`send::invoke::verify_calls`,
-    `multisig_review::is_poisoned`), never a second one; a queued card's lookalike payee is
-    `RiskFlag::AddressPoisoning`.
+    `multisig_review::refuse_poisoned`), never a second one; a queued card's lookalike payee is
+    `RiskFlag::AddressPoisoning`, a grant's lookalike spender or operator
+    `RiskFlag::SpenderPoisoning`.
   - the chain methods' gates and results (`chain`: `add_chain`, `switch_chain` with
     `switch_dedupe` and `held_account_on`, `deployment_data_gate` and `deployment_data`; a
     chain id's network is `network_for_chain_id`).
