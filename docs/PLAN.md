@@ -196,7 +196,7 @@ Argent multisig STRK20 keys, CallSets, resume and SNIP-36 submission (#243–#24
 relay, refresh and recovery (#251, #252, #254, #256), the multisig parity fixes and dapp lane
 (#249, #250, #255), hostile co-owner tests (#257) and the relay fixture (#258). Each tag's
 GitHub release notes list what the apps change on the bump. Mobile is on `v0.13.0` (Bramble
-#1128). `v0.15.0` (2026-12-07, #264–#287) adds #264: `PrivacyEntry` gains `Activate` and
+#1128). `v0.15.0` (2026-12-07, #264–#288) adds #264: `PrivacyEntry` gains `Activate` and
 `Shield`, returned once `CAPABILITIES` allows them, and `Strk20ProofStep::Review` gains
 `pool_fee_fri`, the fee the registration approves (#260, #261); the STRK20 activity rows the
 extension writes, for the wallet's own operations (#267) and a dapp's private invoke (#269),
@@ -204,8 +204,8 @@ replayed against Bramble #1137's fixture (#271), where a relayed private send, u
 invoke stops naming the sponsor as fee payer, as in the extension; a spend's progress and
 shortfall token (#270); the audit's fixes A1–A5 (#273–#275, #277, #280, fixtures Bramble
 #1146–#1150) and features A6–A10 (#276, #278, #279, #281–#283); approvals filed only once their
-write is accepted (#284); and a JSON-RPC error with no numeric code read as indeterminate
-(#285). For the record, `v0.12.0`'s bump asked:
+write is accepted (#284); a JSON-RPC error with no numeric code read as indeterminate (#285);
+and the node's own reason for a refusal (A12, #288). For the record, `v0.12.0`'s bump asked:
 `create_ledger_wallet` and `add_ledger_account` take `activity`, the replies to `ledger_account_activity_requests`, read
 only for a Braavos account (an empty list otherwise); `ledger_account_candidates` places a
 Braavos key at Ready's scheme and Braavos's deployment class; and a Ledger account's private
@@ -640,7 +640,7 @@ but are recorded nowhere.
   contract-written `data` is never read. It is shown as "The network rejected this transaction:
   …" at fee review and at submit, and handed to a dapp's reply (which `errorForMessage` maps).
   It landed with #974 (`f12ec69d2`).
-  *Done* (A12): `send::node_rejection` (`node_rejection_reason` over the JSON-RPC error's
+  *Done* (#288): `send::node_rejection` (`node_rejection_reason` over the JSON-RPC error's
   `message` only, read into `judge::Answer::Error`'s `reason` when the reply is parsed;
   `network_rejection_message`, exported by `bramble-core`). The review's fee estimate keeps it as
   `TransferReview::fee_rejection`; a refused estimate at confirm and a refused write keep it as a
@@ -848,7 +848,7 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 
 **Order.** A1–A5 done (#273, #274, #275, #277, #280); A6–A10, the features the apps' current
 screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
-recorded in their entries separately; next A12–A13, and the rest as product decides;
+recorded in their entries separately; A12 merged 2026-12-07 (#288); next A13, and the rest as product decides;
 A16 waits until a flag gates something mobile ships.
 Each gets its generator line before the export, as Process asks.
 
