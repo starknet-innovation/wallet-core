@@ -282,6 +282,8 @@ fn registration_holds_the_original_page_through_the_exact_fee_review() {
     let DappStrk20Step::Settled { replies } = advance_send(StepReply::Rpc {
         id,
         now_ms: 0,
+        status: None,
+        url: None,
         body: json!({"jsonrpc":"2.0","id":id,"result":{"transaction_hash":hash}}).to_string(),
     }) else {
         panic!("expected the original page's settlement");
