@@ -133,11 +133,12 @@ replies read through the runtime's `readStrk20PublicKey` (`scripts/mobile-privac
 with the `starknet_call` each sent. The replies are the generator's.
 
 An eleventh exception: `extension-node-rejection.jsonl` (audit A12, the node's own reason for a
-refusal) comes from Bramble `4f4c644ce30937cf47c5927d01c049a0d18b2bf7`
+refusal) comes from Bramble `0f13fdd743d5df8a5dea41ed50ca8cbc7b72adfd`
 (`fixtures/a12-node-rejection`, #1151, cut from `main` at `3732dcc9d`, not yet merged), which adds
 `scripts/mobile-parity-node-rejection.ts` and its drift test and changes no other code. Its 45
 lines run `nodeRejectionReason` and `networkRejectionMessage` over the error a real starknet.js
-provider throws for each canned JSON-RPC `error`, and the reply a dapp gets
+provider throws for each canned JSON-RPC `error` on a write (through `withRpcWrite`, so an error
+without a numeric code is the broadcast guard's unknown outcome), and the reply a dapp gets
 (`invokeFailureResponse`, then `toProviderPayload`); every error is the generator's.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
@@ -210,7 +211,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `dfa7f7248b284bac56f1cafa261b7d6941d777bcbe6ea171ae26484d23c395a3` |
 | `extension-stark-name.jsonl` | `mobile-parity-stark-name.ts` | `6b12f77b5f9393c078019d671d13b4965cedcf24e0e0bc387ae29814b328ee79` |
 | `extension-gateway-refusal.jsonl` | `mobile-parity-gateway-refusal.ts` | `18361e028c476d35e57a01b9e72c52dcfcdc5ee2683aa3ff8e19387dbe765c40` |
-| `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `2b64c750c85562acf37134a4ba53c9f5251129ef9afac1f662baee8bba0b329f` |
+| `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `caf1f0a53a7eda7a3a63afbc53b559c2b693e2e9deb447936695bdb87e9318c1` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |

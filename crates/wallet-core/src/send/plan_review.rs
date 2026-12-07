@@ -20,7 +20,6 @@ use crate::js::felt::{address_label, address_text};
 /// The standalone Deploy account summary (`deployment-ops.ts`).
 pub const DEPLOY_SUMMARY: &str = "Deploy account contract";
 
-/// A quote from the estimate entry at `index`, or `None` when absent or unusable.
 /// A `NodeError` failure keeps the node's reason, if it gave one, as its `detail`.
 pub(super) fn with_reason(mut step: SendStep, reason: Option<String>) -> SendStep {
     if let SendStep::Failed { failure } = &mut step {
@@ -31,6 +30,7 @@ pub(super) fn with_reason(mut step: SendStep, reason: Option<String>) -> SendSte
     step
 }
 
+/// A quote from the estimate entry at `index`, or `None` when absent or unusable.
 fn entry_quote(entries: &[Value], index: usize, margin_percent: u32) -> Option<FeeQuote> {
     fees::quote(entries.get(index)?, margin_percent)
         .ok()

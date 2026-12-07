@@ -10,9 +10,10 @@ use plan_support::node::*;
 use plan_support::*;
 use serde_json::{json, Value};
 use starknet_wallet_core::dapp::WalletRpcError;
-use starknet_wallet_core::send::judge::{answer, Answer};
+use starknet_wallet_core::send::judge::{answer, write, Answer, WriteAnswer};
 use starknet_wallet_core::send::node_rejection::network_rejection_message;
 use starknet_wallet_core::send::types::{SendFailureCode as Code, SendStep, StepReply};
+use starknet_wallet_core::Felt;
 
 // The extension reads the sentence with `errorForMessage`, so a node reason naming one of its
 // patterns picks that code. The core answers a failed invoke itself, and node text never
@@ -33,9 +34,21 @@ fn reason_and_sentence_match_the_extension() {
     for row in rows() {
         let name = row["name"].as_str().unwrap();
         let body = json!({"jsonrpc": "2.0", "id": 7, "error": row["error"]}).to_string();
-        let Some(Answer::Error { reason, .. }) = answer(&body, 7) else {
+        let Some(Answer::Error { code, reason, .. }) = answer(&body, 7) else {
             panic!("{name}: not read as an error");
         };
+        // The rows are a write's (`withRpcWrite`): an error without a numeric code is an unknown
+        // outcome, judged `Indeterminate`, so no reason reaches the failure. A fee estimate is
+        // not guarded, in either wallet, and keeps it.
+        let refused = write(
+            Some(Answer::Error {
+                code,
+                text: String::new(),
+                reason: None,
+            }),
+            &Felt::ONE,
+        ) == WriteAnswer::NodeError;
+        let reason = reason.filter(|_| refused);
         assert_eq!(reason.as_deref(), row["reason"].as_str(), "{name}");
         let sentence = reason.as_deref().map(network_rejection_message);
         assert_eq!(sentence.as_deref(), row["sentence"].as_str(), "{name}");
