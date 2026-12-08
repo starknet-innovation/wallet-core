@@ -135,6 +135,7 @@ mod row_parity;
 mod rpc_override;
 mod sepolia_dataset;
 mod settings_parity;
+mod sponsored_deploy_hold_parity;
 mod sponsored_deploy_parity;
 mod staking;
 mod staking_action_parity;

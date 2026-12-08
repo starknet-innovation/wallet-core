@@ -36,6 +36,7 @@ pub mod plan_authorize;
 mod plan_deploy;
 pub mod plan_device;
 pub mod plan_gasless;
+mod plan_host;
 pub mod plan_probe;
 mod plan_probe_multisig;
 pub(crate) mod plan_proof;
