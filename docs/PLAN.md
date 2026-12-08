@@ -567,6 +567,28 @@ but are recorded nowhere.
   *Port.* Verify and evaluate as sans-IO in `wallet-core` (the document is a body and a judge
   like the phishing feed), Bramble's keys, URL and catalog in `bramble-core`. Ed25519 is not in
   the lockfile today: a new pinned dependency needs its justification, or Krusty has to offer it.
+  *Decided 2026-12-08*: build now; `ed25519-dalek =3.0.0` with default features off
+  (`VerifyingKey::from_bytes`, then `verify_strict`). It verifies a publisher's public document
+  against bundled public keys and never signs, derives or holds a wallet key, so it is outside
+  what "Krusty owns wallet crypto" covers (the owner confirms in the PR). Mobile reads the
+  extension's own document; local overrides are not ported (no flag allows one), but a
+  snapshot's `killed` keeps the kill-beats-override order visible. A kill hides the journey's
+  entry in the app; the core refuses nothing.
+  *A16a done* (this PR): `wallet-core`'s `flags` (`contract`: the closed-world payload;
+  `verify`: `canonical_json`, `decode_base64url`, `TrustedKeys`, `verify_document`;
+  `evaluate`: `flag_bucket`, `draw_bucket`, `evaluate`, `kills`, `killed_defaults`; `client`:
+  `FlagClient` with `refresh`, `answer`, `snapshot`), unit tests with RFC 8032's vectors.
+  Corrections to the entry above: the order is size, shape, key id, signature, schema, payload,
+  channel, rollback, then the time window (rollback before expiry, so an older copy never keeps
+  its kills); a non-forced refresh waits 30 minutes from the last check, failed or not; an
+  install bucket is drawn on the first snapshot, never on a refresh. Departures: a request is
+  outstanding until answered or `HTTP_DEADLINE_MS` passes (the extension shares one in-flight
+  promise); a bucket source that fails 64 draws in a row gives no bucket (the extension draws
+  forever); JSON nested past `js::json`'s 128 levels is `malformed` before the key id is read,
+  where the extension would say `unknown-key` for an untrusted id; a lone surrogate (`\ud800`)
+  reads as U+FFFD, so such a document's canonical bytes differ and it is refused as
+  `bad-signature` where the extension says `malformed` (no field the contract accepts can hold
+  one, so both refuse it).
 
 - **A17 Sponsored account deployment (issues 431/706, PRs #768/#806; P14).**
   *Extension.* `background/accounts/sponsored-deployment.ts`: the foundation pays a new
