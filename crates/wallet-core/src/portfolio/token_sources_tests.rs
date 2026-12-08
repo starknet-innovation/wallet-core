@@ -116,3 +116,22 @@ fn added_tokens_stop_at_the_policys_cap_whoever_adds_them() {
     prefs.add(token("0x1002", "BBB", 18)).unwrap();
     assert_eq!(prefs.tracked(NetworkId::Mainnet).len(), 2 + 3);
 }
+
+#[test]
+fn a_cap_exempt_token_is_added_at_the_cap_and_never_counts() {
+    let (networks, registry) = (testing::networks(), testing::registry());
+    let catalogs = Catalogs {
+        networks: &networks,
+        registry: &registry,
+    };
+    let policy = crate::portfolio::PortfolioPolicy {
+        cap_exempt_tokens: &[(NetworkId::Mainnet, "0x1004")],
+        ..TEST_POLICY
+    };
+    let mut prefs = TokenPreferences::new(None, catalogs, policy);
+    prefs.add(token("0x1004", "DDD", 18)).unwrap();
+    for address in ["0x1001", "0x1002", "0x1003"] {
+        prefs.add(token(address, "AAA", 18)).unwrap();
+    }
+    assert!(prefs.add(token("0x1005", "EEE", 18)).is_err());
+}

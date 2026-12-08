@@ -113,6 +113,13 @@ impl TokenPreferences {
         Ok(self.prefs().add(token)?)
     }
 
+    /// `withoutToken`: removes a token and its hidden flag, and remembers the removal so held
+    /// tokens are not tracked again until it is added again. Refuses a built-in token ("Built-in
+    /// tokens can't be removed") and an unknown id ("Token not found").
+    pub fn remove(&self, token_id: String) -> Result<(), CoreError> {
+        Ok(self.prefs().remove(token_id)?)
+    }
+
     /// `visibleHomeBalances` sorted by `compareStrkFirst`, and the "N not shown" count.
     pub fn home_rows(&self, balances: Vec<TokenBalance>) -> HomeRows {
         self.prefs().home_rows(balances)

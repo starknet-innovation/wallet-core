@@ -129,6 +129,8 @@ pub const PORTFOLIO_POLICY: starknet_wallet_core::portfolio::PortfolioPolicy =
         price_network: NetworkId::Mainnet,
         // `MAX_ADDED_TOKENS_PER_NETWORK`: a private balance reads at most 64 tokens.
         max_added_tokens: 50,
+        // `isDefaultTrackedToken`: native USDC, seeded there, never counts against the cap.
+        cap_exempt_tokens: &[(NetworkId::Mainnet, catalogs::networks::NATIVE_USDC)],
     };
 
 /// Bramble's history choices, for `starknet_wallet_core::history`: `STARKSCAN_API_BASE`

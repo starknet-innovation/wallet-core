@@ -60,6 +60,7 @@ impl TokenPreferences<'_> {
         if spam && !prefs.hidden.contains(&token.id) {
             prefs.hidden.push(token.id.clone());
         }
+        self.lift_removal(&token);
         Ok(Some(AddTokenOutcome {
             token,
             hidden_as_spam: spam,
@@ -67,28 +68,38 @@ impl TokenPreferences<'_> {
     }
 
     /// `requireRoomFor`: refuses one more added token on a network already holding the policy's
-    /// `max_added_tokens`. Replacing a tracked address, or a token the network itself lists,
-    /// never counts against it.
+    /// `max_added_tokens`. Replacing a tracked address, a built-in token or one of the policy's
+    /// `cap_exempt_tokens` never counts against it (`isDefaultTrackedToken`).
     pub(super) fn require_room(&self, token: &TokenConfig) -> Result<(), Error> {
         let network = token.network;
-        let listed = network_info(self.catalogs.networks, network)
-            .map(|info| info.tokens.as_slice())
-            .unwrap_or_default();
-        let is_default = |address: &str| listed.iter().any(|t| same_felt(&t.address, address));
         let added = self
             .prefs
             .tokens
             .iter()
-            .filter(|t| t.network == network && !is_default(&t.address))
+            .filter(|t| t.network == network && self.counts_against_cap(network, &t.address))
             .count();
         let max = self.policy.max_added_tokens;
-        if !self.is_tracked(network, &token.address) && !is_default(&token.address) && added >= max
+        if !self.is_tracked(network, &token.address)
+            && self.counts_against_cap(network, &token.address)
+            && added >= max
         {
             return Err(Error::invalid(&format!(
                 "You can track up to {max} added tokens on a network. Remove one first."
             )));
         }
         Ok(())
+    }
+
+    /// `isDefaultToken`: the network's own tokens (ETH and STRK), which can never be removed.
+    pub(super) fn is_built_in(&self, network: NetworkId, address: &str) -> bool {
+        network_info(self.catalogs.networks, network)
+            .is_some_and(|info| info.tokens.iter().any(|t| same_felt(&t.address, address)))
+    }
+
+    fn counts_against_cap(&self, network: NetworkId, address: &str) -> bool {
+        let mut exempt = self.policy.cap_exempt_tokens.iter();
+        !self.is_built_in(network, address)
+            && !exempt.any(|(n, a)| *n == network && same_felt(a, address))
     }
 
     /// Whether `address` is tracked on `network`, under any id.
