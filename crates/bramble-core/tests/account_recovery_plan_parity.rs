@@ -98,6 +98,11 @@ fn reply_in(name: &str, requests: &[Value], body: &str) -> String {
         .find(|e| e["params"]["block_id"] == *block)
         .or_else(|| requests.iter().find(same))
         .unwrap_or_else(|| panic!("{name}: the extension made no {method} {selector:?}"));
+    // What is estimated and sent is the extension's, signature and validation flag included.
+    if ["starknet_estimateFee", "starknet_addInvokeTransaction"].contains(&method.as_str().unwrap())
+    {
+        assert_eq!(request["params"], exchange["params"], "{name}: {method}");
+    }
     let mut reply = exchange["reply"].clone();
     reply["jsonrpc"] = json!("2.0");
     reply["id"] = request["id"].clone();
@@ -303,17 +308,8 @@ fn the_submit_blocks_sign_and_refuse_as_the_extension_does() {
             let confirmed = plan.advance(&host, StepReply::Confirm).unwrap();
             let requests = case["submitRequests"].as_array().unwrap();
             let end = drive(name, &mut plan, &host, confirmed, requests);
-            if let Value::String(thrown) = &case["thrown"] {
-                assert_eq!(&refusal_text(&end), thrown, "{name}");
-                assert!(host.records.borrow().is_empty(), "{name}: recorded");
-                continue;
-            }
-            let SendStep::Broadcast { hash } = end else {
-                panic!("{name}: ended {end:?}");
-            };
-            assert_eq!(hash, case["response"]["transactionHash"], "{name}");
             // Every hash signed, in order: Braavos's query hash at review and again at submit,
-            // then the transaction.
+            // then the transaction. A refused submit signs no transaction.
             let signed = host.signed.borrow();
             let expected = case["signatures"].as_array().unwrap();
             assert_eq!(signed.len(), expected.len(), "{name}");
@@ -328,6 +324,15 @@ fn the_submit_blocks_sign_and_refuse_as_the_extension_does() {
                     felt::parse(want["s"].as_str().unwrap())
                 );
             }
+            if let Value::String(thrown) = &case["thrown"] {
+                assert_eq!(&refusal_text(&end), thrown, "{name}");
+                assert!(host.records.borrow().is_empty(), "{name}: recorded");
+                continue;
+            }
+            let SendStep::Broadcast { hash } = end else {
+                panic!("{name}: ended {end:?}");
+            };
+            assert_eq!(hash, case["response"]["transactionHash"], "{name}");
             let records = host.records.borrow();
             let row = &case["activityAfter"][0];
             assert_eq!(records.len(), 1, "{name}");
