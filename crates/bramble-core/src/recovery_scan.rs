@@ -13,6 +13,7 @@ use wallet_core::accounts::scan::{Scan, ScanConfig, ScanLimits, ScanStep};
 
 use crate::account_catalog::{catalog, send_authorization, AccountFamily};
 use crate::account_store::VaultPayload;
+use crate::address_import::AddressProof;
 use crate::networks::{self, NetworkId};
 use crate::privacy::config::route_for;
 use crate::recovery::{candidate, scan_shapes, RecoveryCandidate};
@@ -32,10 +33,30 @@ pub struct RecoveryScanStep {
 }
 
 /// One scan's in-memory state: the core's scan and the network it was last started on, whose
-/// configuration its responses are judged with.
+/// configuration its responses are judged with, and the address lookups that finished since it
+/// was reset (`AddressLookup`), which a write by address consumes.
 pub(crate) struct ScanState {
     scan: Scan,
     network: NetworkId,
+    proofs: Vec<AddressProof>,
+}
+
+/// The address proofs the session holds.
+pub(crate) fn proofs(state: &Option<ScanState>) -> &[AddressProof] {
+    state.as_ref().map_or(&[], |state| &state.proofs)
+}
+
+/// Holds a finished lookup's proof, starting the session's discovery state if none is.
+pub(crate) fn keep_proof(state: &mut Option<ScanState>, proof: AddressProof) {
+    let network = proof.network;
+    state
+        .get_or_insert_with(|| ScanState {
+            scan: Scan::new(),
+            network,
+            proofs: Vec::new(),
+        })
+        .proofs
+        .push(proof);
 }
 
 /// Bramble's scan on `network`. The vault holds no BIP-39 passphrase, so Ready's shapes are in.
@@ -122,6 +143,7 @@ pub(crate) fn next(
     let state = state.get_or_insert_with(|| ScanState {
         scan: Scan::new(),
         network,
+        proofs: Vec::new(),
     });
     state.network = network;
     let step = state

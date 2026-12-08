@@ -76,6 +76,7 @@ fn a_wallet_built_here_seals_the_extensions_payload() {
                 ladder: Some(ladder),
                 class_hash: (family != AccountFamily::OpenZeppelin)
                     .then(|| text(&account["classHash"]).to_string()),
+                address: None,
             }
         })
         .collect();

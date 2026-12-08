@@ -594,6 +594,32 @@ but are recorded nowhere.
   where the extension compares the strings the two nodes returned; a lookup ends `Locked` on a
   lock where the extension answers "wallet locked". Nothing writes yet: a selection still
   carries no address (A15c).
+  *A15c done* (this PR): the write. **This reverses three recorded choices (D3, 2026-12-08):**
+  `recovery.rs`'s rule that the host supplies coordinates and never an address, `vault_admit`'s
+  rule that every operated record re-derives its address, and, for the phrase's own accounts
+  only, P3's "pasted address re-proved on chain, not done" (a raw-key import at a pasted
+  address, issue 779, is still not done and still kept). `RecoverySelection.address` (new last
+  field, default `None`; canonical, never OpenZeppelin, else "invalid recovery account
+  selection") is accepted by `import_own_accounts` and `restore_recovered_accounts` only against
+  a proof the session holds from an `AddressLookup` that finished within `PROOF_FRESH_MS`
+  (60 s, a choice of ours): the extension re-reads the owner inside the write
+  (`verifyAddressSelections`), which a sans-IO core cannot, so the host runs the lookup again just
+  before writing (`address_import::proved`: no fresh proof or another class is "wallet changed
+  during the account check", another family or coordinate "recovery phrase does not control this
+  account"). Proofs live in the session's `ScanState`, so a lock, `recovery_scan_reset` or a
+  write drops them. The record keeps the pasted address and its id; its key, class
+  (`recordClassHash`) and salt stay the phrase's. On open, `vault_admit` operates an Argent or
+  Braavos phrase record at a deployment class whose key, y-coordinate, sealed key and every field
+  but address and id are what the phrase derives at its coordinate (`placed_elsewhere`); a Ready
+  record with a drifted sealed key found by address stays kept. Deployment is safe by
+  construction: `Plan::new` drops any deployment that does not reproduce the stored address. The
+  network switch projects such a record to its counterfactual on the other network (same key,
+  class, salt), as `ensureNetworkAccount` does. Replayed by `address_write_parity.rs` (the
+  `write` block: the vault written, every refusal, the projection, first run). Departures: an
+  OpenZeppelin pick with an address and a padded address are refused as "invalid recovery account
+  selection" where the extension's request reader says "invalid import own accounts request";
+  the write trusts a lookup up to 60 s old rather than re-reading. **Key custody: needs the
+  recorded second review before merge.**
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed
@@ -894,7 +920,8 @@ Wanted (2026-11-20: P3 and P4 by name, P5 with the parity decision):
   chain), a deployment salt, a wallet made from a key alone (`createKeyVault`), revealing the key
   (the extension's reveal shows it; mobile returns no key), and removal, which the extension has
   for no single account either (hiding works). A vault holding an address-picked import, whose
-  address is not what its key derives, is refused like any record that does not re-derive. The
+  address is not what its key derives, is refused like any record that does not re-derive. (A
+  phrase account found by address is A15c's, and is operated; this raw-key one still is not.) The
   record's parity has unit tests only: G4 holds no imported key, and a fixture is never written
   by hand. Before a mobile release ships the import, Bramble needs a generator that seals, with
   the extension's own store, a v13 vault holding one imported OpenZeppelin key (an imported Argent

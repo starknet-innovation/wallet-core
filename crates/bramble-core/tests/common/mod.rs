@@ -121,6 +121,7 @@ pub fn selection(family: AccountFamily, index: u32, class_hash: Option<&str>) ->
         account_index: index,
         ladder: None,
         class_hash: class_hash.map(str::to_string),
+        address: None,
     }
 }
 

@@ -14,8 +14,76 @@ use wallet_core::Felt;
 
 use crate::account_catalog::{catalog, class_entry, AccountFamily, ARGENT_SIGNER_ARRAY};
 use crate::account_store::{is_usable_account_index, VaultPayload};
+use crate::clock::ClockReading;
 use crate::kms::Ladder;
-use crate::CoreError;
+use crate::networks::NetworkId;
+use crate::{felt, CoreError};
+
+/// How long a finished lookup proves its account for a write. The extension re-reads the owner
+/// inside the write (`verifyAddressSelections`); a sans-IO core cannot, so the host runs the
+/// lookup again just before it imports, and the write accepts only a proof this recent.
+pub(crate) const PROOF_FRESH_MS: u64 = 60_000;
+
+/// A finished lookup's answer, held in the unlocked session (`recovery_scan::ScanState`) until a
+/// write uses it, the scan is reset or the wallet locks.
+#[derive(Debug, Clone)]
+pub(crate) struct AddressProof {
+    pub network: NetworkId,
+    pub address: Felt,
+    pub family: AccountFamily,
+    pub ladder: Ladder,
+    pub account_index: u32,
+    /// `recordClassHash` of the live class.
+    pub class_hash: Felt,
+    pub at: ClockReading,
+}
+
+/// `verifyAddressSelections` for one pick by address, against the session's proofs: the newest
+/// fresh proof of that address on `network` must name the pick's family (else "does not
+/// control"), its class (else "changed"), and its coordinate (else "does not control"). No fresh
+/// proof is "changed". `address` must already be canonical.
+pub(crate) fn proved(
+    proofs: &[AddressProof],
+    now: &ClockReading,
+    network: NetworkId,
+    address: &Felt,
+    pick: (AccountFamily, Ladder, u32, Option<&Felt>),
+) -> Result<(), CoreError> {
+    let (family, ladder, account_index, class_hash) = pick;
+    let refuse = |reason: &str| {
+        Err(CoreError::InvalidInput {
+            reason: reason.into(),
+        })
+    };
+    let fresh = proofs.iter().rev().find(|proof| {
+        proof.network == network
+            && proof.address == *address
+            && now
+                .elapsed_since(&proof.at.boot_id, proof.at.monotonic_ms)
+                .is_some_and(|age| age <= PROOF_FRESH_MS)
+    });
+    let Some(proof) = fresh else {
+        return refuse(refusal::STALE);
+    };
+    if proof.family != family {
+        return refuse(refusal::NO_MATCH);
+    }
+    if class_hash != Some(&proof.class_hash) {
+        return refuse(refusal::STALE);
+    }
+    if (proof.ladder, proof.account_index) != (ladder, account_index) {
+        return refuse(refusal::NO_MATCH);
+    }
+    Ok(())
+}
+
+/// A pick's address: canonical and non-zero only (the extension's request reader refuses any
+/// other spelling), never on an OpenZeppelin pick, which this wallet's scan finds itself.
+pub(crate) fn pick_address(family: AccountFamily, text: &str) -> Option<Felt> {
+    (family != AccountFamily::OpenZeppelin)
+        .then(|| felt::parse_canonical_non_zero(text))
+        .flatten()
+}
 
 /// `ADDRESS_IMPORT_REFUSALS`, the extension's texts, which the apps translate.
 pub(crate) mod refusal {
@@ -25,6 +93,8 @@ pub(crate) mod refusal {
     pub const NO_MATCH: &str = "recovery phrase does not control this account";
     pub const NON_STARK_OWNER: &str = "account signer not supported for import";
     pub const NOT_DEPLOYED: &str = "no account at this address on this network";
+    /// The account changed between the lookup and the write, or the pick names another class.
+    pub const STALE: &str = "wallet changed during the account check";
     pub const UNAVAILABLE: &str = "account lookup unavailable";
     /// The two SNF-operated sources answered differently about the account.
     pub const UNCONFIRMED: &str = "account lookup sources disagree";

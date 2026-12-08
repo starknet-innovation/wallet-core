@@ -9,7 +9,8 @@
 //! for the matched account (signer verdict, privacy pool; `accounts::advisory`) and, when a
 //! Braavos verdict needs it, the latest block. Every read is optional: a failed POST answers an
 //! empty body, which an owner read judges unreadable ("account lookup unavailable") and an
-//! advisory read leaves unlabelled. A lock between rounds ends the lookup.
+//! advisory read leaves unlabelled. A lock between rounds ends the lookup. A found account's
+//! proof stays in the session for a write by address (`address_import::proved`).
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,11 +22,11 @@ use wallet_core::Felt;
 
 use crate::account_catalog::catalog;
 use crate::address_import::{
-    find_owner_key, owner_classes, record_class_hash, refusal, verdict, OwnerFound,
+    find_owner_key, owner_classes, record_class_hash, refusal, verdict, AddressProof, OwnerFound,
 };
 use crate::networks::{self, NetworkId};
 use crate::recovery::{candidate, RecoveryCandidate};
-use crate::recovery_scan::config;
+use crate::recovery_scan::{config, keep_proof};
 use crate::rpc_request::{RpcRequest, RpcResponse};
 use crate::wallet::WalletCore;
 use crate::{felt, CoreError};
@@ -333,7 +334,7 @@ impl AddressLookup {
             block_time,
             &config.authorizations,
         );
-        let network = self.network;
+        let (network, now) = (self.network, self.wallet.now());
         let row = self.wallet.with_session(false, |session| {
             let payload = &session.payload;
             if let Some(pool) = config.privacy_pool {
@@ -355,7 +356,21 @@ impl AddressLookup {
                 network.catalog_id(),
                 felt::canonical(&found.address)
             );
-            Ok(candidate(&found, payload.holds(&id)))
+            let row = candidate(&found, payload.holds(&id));
+            // What a write by address re-checks (`address_import::proved`).
+            keep_proof(
+                &mut session.scan,
+                AddressProof {
+                    network,
+                    address: found.address,
+                    family: found.family,
+                    ladder: found.ladder,
+                    account_index: found.account_index,
+                    class_hash: found.class_hash,
+                    at: now,
+                },
+            );
+            Ok(row)
         })?;
         Ok(Stage::Done(Ok(by_address(row))))
     }

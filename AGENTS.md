@@ -124,7 +124,10 @@ Grep first; extend in place rather than adding a sibling.
   wallet's own accounts after onboarding is `WalletCore::import_own_accounts` (`own_accounts.rs`).
   Who controls a pasted address is `accounts::owner_read` (one source); the two-source proof,
   its refusal texts and the phrase's key match are `bramble-core`'s `address_import.rs`, the
-  sources `networks::owner_sources`, and the lookup the apps drive `address_lookup::AddressLookup`.
+  sources `networks::owner_sources`, and the lookup the apps drive `address_lookup::AddressLookup`,
+  whose finished proofs (`AddressProof`, in the session's `ScanState`) are the only way a pick by
+  address (`RecoverySelection.address`) is written (`address_import::proved`); `vault_admit`
+  operates such a record (`placed_elsewhere`).
 - Argent multisig accounts are `accounts::multisig` (GUIDs, normalised config, calldata, address,
   over a caller's `ArgentMultisigClass`), `accounts::multisig_records` (the extension's
   `ArgentMultisigRecord` and its validators), `accounts::multisig_read` (the pinned-block

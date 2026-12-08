@@ -443,7 +443,13 @@ impl WalletCore {
             if !session.payload.recovery_pending() {
                 return Err(invalid("no account recovery is pending"));
             }
-            let records = derive_selections(&session.payload, network, &selections)?;
+            let records = derive_selections(
+                &session.payload,
+                network,
+                &selections,
+                recovery_scan::proofs(&session.scan),
+                &self.now(),
+            )?;
             // A kept record (the only kind a vault waiting for discovery holds) keeps its id.
             if records
                 .iter()
