@@ -14,6 +14,7 @@
 pub mod avnu_route;
 pub mod call_decode;
 pub mod calls;
+pub mod escape;
 pub mod fees;
 pub mod invoke;
 pub mod judge;
