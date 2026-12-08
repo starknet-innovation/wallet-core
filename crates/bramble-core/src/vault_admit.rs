@@ -3,7 +3,12 @@
 //! other record is kept unused (`vault_wire::Kept`), never refuses the vault.
 //!
 //! A phrase record is operated when its record, public key, y-coordinate and sealed key are what
-//! the phrase derives at its coordinate. A Ready (`argentx-bip44`) record whose sealed key an
+//! the phrase derives at its coordinate. An Argent or Braavos record found by address (A15c) is
+//! operated on the same condition with its address free: the extension writes one only after
+//! proving on chain that the phrase's key there controls it, and its address is the account's
+//! deployed one, not the counterfactual its key, class and salt place (a deployment from here
+//! needs those to place it, `Plan::new`, so it is never deployed). This reverses the rule, kept
+//! until 2026-12-08 (D3), that every operated record re-derives its address. A Ready (`argentx-bip44`) record whose sealed key an
 //! earlier Krusty derived (`ready-key-drift.ts`: Krusty 2.0 and earlier kept the ETH key's
 //! leading zero bytes, about 1 phrase in 256) is operated with that sealed key, as the extension
 //! keeps signing with it, when the record is what the sealed key derives. An imported record is
@@ -14,7 +19,7 @@
 
 use wallet_core::SecretFelt;
 
-use crate::account_catalog::AccountFamily;
+use crate::account_catalog::{deployment_classes, AccountFamily};
 use crate::account_store::{record_at, KeySource, StoredAccount};
 use crate::account_validate::is_well_formed;
 use crate::kms::Ladder;
@@ -50,6 +55,34 @@ fn placed_by(record: &StoredAccount, public_key: &str) -> bool {
         record.network(),
     )
     .is_ok_and(|expected| expected == *record)
+}
+
+/// Whether `record` is what `public_key` places but for its address and id: an Argent or Braavos
+/// account found by address, at a deployment class of its family.
+fn placed_elsewhere(record: &StoredAccount, public_key: &str) -> bool {
+    let Some(public_key) = felt::parse_non_zero(public_key) else {
+        return false;
+    };
+    let family = record.family();
+    let class_hash = record.class_felt();
+    family != AccountFamily::OpenZeppelin
+        && deployment_classes(family).any(|entry| entry.class_hash == class_hash)
+        && record_at(
+            family,
+            record.key,
+            record.account_index,
+            Some(&class_hash),
+            record.salt_felt().as_ref(),
+            &public_key,
+            record.network(),
+        )
+        .is_ok_and(|expected| {
+            StoredAccount {
+                address: record.address.clone(),
+                id: record.id.clone(),
+                ..expected
+            } == *record
+        })
 }
 
 /// The sealed key, when it is canonical, a usable scalar, and places `record`.
@@ -100,7 +133,9 @@ pub(crate) fn admit(
     };
     let (pair, derived_y) =
         wallet_core::account_keypair(mnemonic, None, ladder, record.account_index)?;
-    if placed_by(record, &pair.public_key_x)
+    let placed =
+        placed_by(record, &pair.public_key_x) || placed_elsewhere(record, &pair.public_key_x);
+    if placed
         && *sealed.private_key == *pair.private_key.expose_secret_hex()
         && public_key_y == derived_y.as_ref()
     {

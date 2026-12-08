@@ -17,9 +17,10 @@ pub enum UnusableReason {
     ImportedPhrase,
     /// On a network mobile does not have (the extension's devnet).
     OtherNetwork,
-    /// A record mobile cannot re-derive from a key it holds (an address picked at import, a
-    /// class or index mobile does not derive, a key that does not match), or one past the
-    /// number of accounts mobile operates.
+    /// A record mobile cannot re-derive from a key it holds (a raw-key import at a pasted
+    /// address, a class or index mobile does not derive, a key that does not match), or one past
+    /// the number of accounts mobile operates. A phrase account found by address is operated
+    /// (`vault_admit`, A15c).
     NotDerivedHere,
 }
 
