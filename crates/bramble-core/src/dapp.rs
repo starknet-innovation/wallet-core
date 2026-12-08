@@ -9,6 +9,8 @@ use starknet_wallet_core::dapp::{
     SiteLists, WalletRpcError,
 };
 
+#[path = "strk20_batch.rs"]
+pub(crate) mod strk20_batch;
 #[path = "strk20_invoke_request.rs"]
 pub(crate) mod strk20_invoke_request;
 

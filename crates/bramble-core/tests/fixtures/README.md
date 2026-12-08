@@ -163,6 +163,17 @@ block runs `mergeReconciledHistory` over a seeded log with a stubbed status read
 the rows returned and the whole log after. The byte budget is not in it: mobile bounds its own
 file in its own bytes (`activity::retention`). Every row is the generator's.
 
+A further exception: `extension-strk20-requests.jsonl` (audit A19, a site's STRK20 requests)
+comes from Bramble `d2bd3961436c2ac4b24a7e33249df5b2e014d31f`
+(`fixtures/a19-strk20-requests`, #1158, cut from `main` at `2d6eed691`, not yet merged), which
+adds `scripts/mobile-strk20-requests.ts`, its drift test and a `shadowAccountScopes` option on
+its STRK20 test harness, and changes no other code. Each case runs the page path: the provider bridge, the background handler over the
+harness's stubbed SDK service and node, and the wire mapping (`errorForMessage`). Its `read`
+block records what each `wallet_strk20InvokeTransaction` params reads to and the error the site
+gets; its `register` and `notice` blocks, the notice a request is held on and what closing it
+answers. The stubbed relay quotes its fee in the batch's own token, which is why a deposit beside
+an invoke is a privacy leak there.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -236,6 +247,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `caf1f0a53a7eda7a3a63afbc53b559c2b693e2e9deb447936695bdb87e9318c1` |
 | `extension-activity-backfill.jsonl` | `mobile-parity-activity-backfill.ts` | `2b78ee9a654e01c76f8039ed187d6a47b47f8f6469b4d89b39b42a187e29207b` |
 | `extension-activity-upkeep.jsonl` | `mobile-parity-activity-upkeep.ts` | `bffbab4e29ed08773fa63e119d693e12b29db98507da7d3209e5a2e479f94e6a` |
+| `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -270,6 +282,7 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 (`gateway_refusal_parity.rs`), `extension-node-rejection.jsonl` (`node_rejection_parity.rs`),
 `extension-activity-backfill.jsonl` (`activity_backfill_parity.rs`),
 `extension-activity-upkeep.jsonl` (`activity_upkeep_parity.rs`),
+`extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up

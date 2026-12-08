@@ -155,6 +155,7 @@ mod strk20_prepare_parity;
 mod strk20_primitives_parity;
 mod strk20_private_spend;
 mod strk20_proof_session;
+mod strk20_requests_parity;
 mod strk20_shadow_parity;
 mod strk20_shield;
 mod strk20_support;
