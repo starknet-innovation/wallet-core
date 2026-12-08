@@ -131,6 +131,7 @@ mod privacy_parity;
 mod privacy_plan;
 mod recovery;
 mod recovery_notes;
+mod relay_signatures_parity;
 mod row_parity;
 mod rpc_override;
 mod sepolia_dataset;

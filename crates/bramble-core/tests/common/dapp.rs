@@ -28,6 +28,67 @@ pub fn sepolia_mail() -> String {
     typed_data("SN_SEPOLIA", "Mail")
 }
 
+/// starknet.js's SNIP-9 v2 `getTypedData` on Sepolia, with `calls` as `(to, entrypoint,
+/// calldata)`.
+pub fn outside_execution(calls: &[(&str, &str, Vec<String>)]) -> String {
+    let calls: Vec<serde_json::Value> = calls
+        .iter()
+        .map(|(to, entrypoint, calldata)| {
+            serde_json::json!({ "To": to, "Selector": entrypoint, "Calldata": calldata })
+        })
+        .collect();
+    serde_json::json!({
+        "types": {
+            "StarknetDomain": [
+                { "name": "name", "type": "shortstring" },
+                { "name": "version", "type": "shortstring" },
+                { "name": "chainId", "type": "shortstring" },
+                { "name": "revision", "type": "shortstring" },
+            ],
+            "OutsideExecution": [
+                { "name": "Caller", "type": "ContractAddress" },
+                { "name": "Nonce", "type": "felt" },
+                { "name": "Execute After", "type": "u128" },
+                { "name": "Execute Before", "type": "u128" },
+                { "name": "Calls", "type": "Call*" },
+            ],
+            "Call": [
+                { "name": "To", "type": "ContractAddress" },
+                { "name": "Selector", "type": "selector" },
+                { "name": "Calldata", "type": "felt*" },
+            ],
+        },
+        "primaryType": "OutsideExecution",
+        "domain": {
+            "name": "Account.execute_from_outside",
+            "version": "2",
+            "chainId": "SN_SEPOLIA",
+            "revision": "1",
+        },
+        "message": {
+            "Caller": "0x414e595f43414c4c4552",
+            "Nonce": "0x1",
+            "Execute After": "0x1",
+            "Execute Before": "0xe8d4a50fff",
+            "Calls": calls,
+        },
+    })
+    .to_string()
+}
+
+/// The relay-signature log's rows in the wallet directory `dir`, as stored; none when absent.
+pub fn relay_rows(dir: &std::path::Path) -> Vec<Value> {
+    std::fs::read(dir.join("relay-signatures.v1.json"))
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        .unwrap_or_default()
+}
+
+/// The canonical hash Krusty computes for `document` signed by `address`.
+pub fn message_hash(document: &str, address: &str) -> String {
+    let hash = kms::typed_data_message_hash(document, &felt(address)).unwrap();
+    format!("{hash:#x}")
+}
+
 pub fn sign_request(
     dapp: &DappSession,
     origin: &str,
