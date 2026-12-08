@@ -608,6 +608,14 @@ but are recorded nowhere.
   "already registered" (or another wallet's) answered 114; and the notice recorded as a
   departure in `docs/dapp-host.md`: no site learns the person's setup before they act, which
   the core already keeps by answering only on approval, denial or expiry.
+  *Done* (the batch rule): `strk20_batch` reads the batch as the extension's schema does (any
+  felt amount, a deposit, hex in either case, a `0x` entry point), then `strk20BatchRefusal`'s
+  seven rules, answered 114 with the rule's text as `data`, and `assertNoPrivacyLeak` over the
+  batch (a token deposited and withdrawn), answered 120; only then the core's own reader, whose
+  refusals are now 163. A deposit beside an invoke is 163 here where the extension's is 120: its
+  leak there is the relay fee's withdrawal in the deposited token, known only from a relay quote
+  the core does not make for a batch it does not serve. Pinned by Bramble #1158
+  (`extension-strk20-requests.jsonl`'s `read` block, `strk20_requests_parity.rs`).
 
 - **A20 A refresh looks up stale signed intents (P1).**
   *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,

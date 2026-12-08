@@ -10,12 +10,11 @@ use starknet_wallet_core::privacy::proof::{CollectPolicy, InvokeArg, ReviewedAct
 use starknet_wallet_core::send::calls::Call;
 use starknet_wallet_core::{felt, Felt};
 
-use super::{PageRequest, PROVIDER_BUDGET};
+use super::{strk20_batch, PageRequest, PROVIDER_BUDGET};
 #[cfg(feature = "mobile")]
 use crate::strk20::shadow_dapp_name;
 use crate::strk20::{invoke_calldata_item, listable_shadow_nonce};
 
-const MAX_ACTIONS: usize = 32;
 const MAX_SHADOW_CALLS: usize = 16;
 const MAX_CALLDATA: usize = 4_096;
 
@@ -66,15 +65,23 @@ pub(super) fn read(params: Option<&str>) -> Result<PageRequest, WalletRpcError> 
     {
         return Ok(PageRequest::Strk20Register);
     }
-    if actions.is_empty() || actions.len() > MAX_ACTIONS {
-        return Err(invalid());
+    // What the extension refuses gets its answer; what it accepts and the core does not serve
+    // yet (a deposit, a batch without one invoke, an amount the reviewed actions cannot hold)
+    // is unsupported, never invalid.
+    let shapes = strk20_batch::shapes(actions).ok_or_else(invalid)?;
+    if let Some(refusal) = strk20_batch::refusal(&shapes) {
+        return Err(invalid().with_data(refusal.text()));
     }
+    if strk20_batch::leaks(&shapes) {
+        return Err(WalletRpcError::privacy_leak());
+    }
+    let unsupported = WalletRpcError::unknown_error;
     let mut shadow = None;
     let actions = actions
         .iter()
         .map(|value| action(value, &mut shadow))
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(invalid)?;
+        .ok_or_else(unsupported)?;
     let invocations = actions
         .iter()
         .enumerate()
@@ -86,7 +93,7 @@ pub(super) fn read(params: Option<&str>) -> Result<PageRequest, WalletRpcError> 
         })
         .collect::<Vec<_>>();
     let [(position, invoke)] = invocations.as_slice() else {
-        return Err(invalid());
+        return Err(unsupported());
     };
     let mut tokens = BTreeSet::new();
     let mut opens = 0;
@@ -94,13 +101,13 @@ pub(super) fn read(params: Option<&str>) -> Result<PageRequest, WalletRpcError> 
         if let ReviewedAction::OpenTransfer { token, .. } = action {
             opens += 1;
             if index >= *position || (shadow.is_some() && !tokens.insert(*token)) {
-                return Err(invalid());
+                return Err(unsupported());
             }
         }
     }
     if matches!(invoke, ReviewedAction::Invoke { calldata, .. } if calldata.iter().any(|item| matches!(item, InvokeArg::OpenNoteId(index) if *index >= opens)))
     {
-        return Err(invalid());
+        return Err(unsupported());
     }
     Ok(PageRequest::Strk20Invoke(InvokeRequest { shadow, actions }))
 }
