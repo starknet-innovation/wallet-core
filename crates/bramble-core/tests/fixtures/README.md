@@ -197,15 +197,16 @@ blocks run `readAccountPortfolio` over a stubbed balance read, `curatedProbe` on
 clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`. The documents'
 custom tokens and balances are the generator's.
 
-A seventeenth exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own
-accounts after onboarding) comes from Bramble `0863922ba05064cdad270714ffc105ffcca9c9c9`
-(`fixtures/a15-own-accounts`, cut from `main` at `c53fee765`, PR not yet opened), which adds
+A seventeenth exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own accounts
+after onboarding) comes from Bramble `0863922ba05064cdad270714ffc105ffcca9c9c9`
+(`fixtures/a15-own-accounts`, cut from `main` at `c53fee765`; #1166, merged into `main` as
+`40109503b60cf7d3bb855ac98346562ce5239c2c`, byte-identical there), which adds
 `scripts/mobile-parity-own-accounts.ts`, wires it into `generate-mobile-parity-vectors.ts`, adds a
-drift test and changes no other code. Its `before` vault is written by the extension's vault
-service on the parity phrase; its `import` and `refusal` blocks drive `wallet.importOwnAccounts`
-through the background's message handler over that service (each refusal also through the
-service's `importSeedAccounts` alone), recording the answer and the vault written; its `row` block
-is `candidateState` with the row's enabled and note rules read from `recovery-account-ui.ts`. The
+drift test and changes no other code. Its `before` vault is written by the extension's vault service
+on the parity phrase; its `import` and `refusal` blocks drive `wallet.importOwnAccounts` through the
+background's message handler over that service (each refusal also through the service's
+`importSeedAccounts` alone), recording the answer and the vault written; its `row` block is
+`candidateState` with the row's enabled and note rules read from `recovery-account-ui.ts`. The
 second phrase is BIP-39's published reference phrase.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
