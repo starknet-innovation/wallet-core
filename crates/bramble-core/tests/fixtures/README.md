@@ -209,6 +209,18 @@ background's message handler over that service (each refusal also through the se
 `candidateState` with the row's enabled and note rules read from `recovery-account-ui.ts`. The
 second phrase is BIP-39's published reference phrase.
 
+An eighteenth exception: `extension-address-import.jsonl` (audit A15b and A15c, importing an
+account by its pasted address) comes from Bramble `98b92d296` (`fixtures/a15-address-import`,
+stacked on `fixtures/a15-own-accounts`, PR not yet opened), which adds
+`scripts/mobile-parity-address-import/`, wires it into `generate-mobile-parity-vectors.ts`, adds a
+drift test and changes no other code. Its `read` block runs `getAccountOwner` over a scripted node
+(every request as sent and the answer given); `sources` and `verdict` run `readOwner` with a
+stubbed reader per source; `find` and `write` drive `wallet.findOwnAccountByAddress`,
+`wallet.importOwnAccounts`, first run's `wallet.recoverAccounts` and `ensureNetworkAccount`
+through the background's message handler over the real vault service on the parity phrase, with
+the owner reader answering per address and source and the advisory probes stubbed. Every pasted
+address and the foreign owner key are made up; every phrase key is the parity phrase's.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -286,6 +298,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
 | `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `c5fb8a0c0aa908f6c6654e25c5fff9ec86a6adb5f685e2fdff6d22f52d592cc2` |
+| `extension-address-import.jsonl` | `mobile-parity-address-import/` | `5c4f57491b009501bfeea6a8903af58aecde9df51cdde2eb489c8999de44d854` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -326,6 +339,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
 `extension-own-accounts.jsonl` (`own_accounts_parity.rs`),
+`extension-address-import.jsonl` (`address_import_tests.rs` in `src/` for its `read`, `sources`
+and `verdict` blocks, `address_import_parity.rs` for `find`; the `write` block is read from A15c),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
