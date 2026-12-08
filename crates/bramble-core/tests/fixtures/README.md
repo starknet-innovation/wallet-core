@@ -199,14 +199,15 @@ custom tokens and balances are the generator's.
 
 A seventeenth exception: `extension-flags.jsonl` (audit A16, remote feature flags) comes from
 Bramble `ff0f48467a425ae2dda1c094d3889979282aeb31` (`fixtures/a16-flags`, cut from `main` at
-`c53fee765`, not yet merged), which adds `scripts/mobile-parity-flags/` (`index`, `publisher`,
-`verify`, `evaluate`, `client`), wires it into `generate-mobile-parity-vectors.ts`, adds a drift
-test and changes no other code. Its blocks run the build's catalog constants, `canonicalBytes`,
-`decodeBase64url`, `importTrustedFlagKeys`, `verifyFlagDocument`, `flagBucket`,
-`drawInstallBucket` (over a scripted `crypto.getRandomValues`), `evaluateFlags` and
-`createFeatureFlagClient` over a scripted store, clock and fetch. Every document is signed by
-one of two fixture-only Ed25519 keys whose seeds the script derives from the parity phrase and
-never writes out; the fixture holds only their public keys, and no bundled key signs anything.
+`c53fee765`; #1168, merged into `main` as `a1e6d9ba3e41514ad349390c9646d3e1f7fa801f`, byte-identical
+there), which adds `scripts/mobile-parity-flags/` (`index`, `publisher`, `verify`, `evaluate`,
+`client`), wires it into `generate-mobile-parity-vectors.ts`, adds a drift test and changes no other
+code. Its blocks run the build's catalog constants, `canonicalBytes`, `decodeBase64url`,
+`importTrustedFlagKeys`, `verifyFlagDocument`, `flagBucket`, `drawInstallBucket` (over a scripted
+`crypto.getRandomValues`), `evaluateFlags` and `createFeatureFlagClient` over a scripted store,
+clock and fetch. Every document is signed by one of two fixture-only Ed25519 keys whose seeds the
+script derives from the parity phrase and never writes out; the fixture holds only their public
+keys, and no bundled key signs anything.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
