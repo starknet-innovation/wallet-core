@@ -199,18 +199,19 @@ custom tokens and balances are the generator's.
 
 A seventeenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
 deployment) comes from Bramble `615720418d47d0c38bc2cb0a5d73e9437bc9cbd4`
-(`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`, not yet merged), which adds
-`scripts/mobile-parity-sponsored-deploy/`, wires it into `generate-mobile-parity-vectors.ts`,
-adds a drift test and changes no other code. Its `classes`, `deployments` and `data` blocks run
-`isSponsorableAccountClass`, `isSponsorableDeployment` and `sponsoredDeploymentData`; `wire`
-records the exact quote and broadcast requests, `postSponsoredRelay`'s classification of each
-scripted answer and `quoteSponsoredDeploy` and `submitSponsoredDeploy` over echo and broadcast
-variants; `refusalWindow`, `store` and `hold` run `refusalWindowEnd`, `createPendingDeployments`
-over a scripted key-value store (each operation's answer and the value stored after it) and
-`sponsoredAttemptState` with `guardDeployments`; `offer` and `submit` run
-`wallet.deploySponsorship` and `wallet.deployAccountSponsored` through the background's
-handlers over the extension's sponsored-deploy harness. Accounts are keyed by the parity
-phrase's first Sepolia public key; the relay is the harness's test URL.
+(`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`; #1164, merged into `main` as
+`b96cecc8b46f069e191cdb1819e9d6fdf44f68bd`, byte-identical there), which adds
+`scripts/mobile-parity-sponsored-deploy/`, wires it into `generate-mobile-parity-vectors.ts`, adds a
+drift test and changes no other code. Its `classes`, `deployments` and `data` blocks run
+`isSponsorableAccountClass`, `isSponsorableDeployment` and `sponsoredDeploymentData`; `wire` records
+the exact quote and broadcast requests, `postSponsoredRelay`'s classification of each scripted
+answer and `quoteSponsoredDeploy` and `submitSponsoredDeploy` over echo and broadcast variants;
+`refusalWindow`, `store` and `hold` run `refusalWindowEnd`, `createPendingDeployments` over a
+scripted key-value store (each operation's answer and the value stored after it) and
+`sponsoredAttemptState` with `guardDeployments`; `offer` and `submit` run `wallet.deploySponsorship`
+and `wallet.deployAccountSponsored` through the background's handlers over the extension's
+sponsored-deploy harness. Accounts are keyed by the parity phrase's first Sepolia public key; the
+relay is the harness's test URL.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
