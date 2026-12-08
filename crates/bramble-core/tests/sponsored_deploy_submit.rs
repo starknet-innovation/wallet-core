@@ -114,3 +114,67 @@ fn the_submission_follows_the_extension() {
     }
     assert_eq!(skipped, SKIPPED);
 }
+
+/// A refused broadcast sent nothing: a cancel while the chain is read again declines it as the
+/// extension does when the chain cannot say, so the budget's window is recorded and no hold or
+/// marker is left behind.
+#[test]
+fn a_cancel_after_a_refused_broadcast_declines_it() {
+    let case = cases("submit", 37)
+        .into_iter()
+        .find(|case| case["name"] == "broadcast refused: budget")
+        .unwrap();
+    let mut world = World::new(&case).unwrap();
+    let (plan, _) = world.reviewed_plan("undeployed");
+    let deployment = world
+        .core
+        .clone()
+        .deploy_sponsorship(plan, Some("0".into()), NOW);
+    let first = deployment.advance(SponsoredDeployReply::Start);
+    let offered = sponsorship(&world.run(&deployment, first, &Value::Null, &|_| {}));
+    assert_eq!(offered, DeploySponsorship::Available);
+    let mut step = deployment.advance(SponsoredDeployReply::Confirm { now_unix_ms: NOW });
+    let mut posts = 0;
+    let reread = loop {
+        step = match step {
+            SponsoredDeployStep::Rpc { id, .. } if posts == 0 => {
+                let body = json!({"jsonrpc": "2.0", "id": id,
+                    "error": {"code": 20, "message": "Contract not found"}});
+                deployment.advance(SponsoredDeployReply::Rpc {
+                    id,
+                    body: body.to_string(),
+                })
+            }
+            SponsoredDeployStep::Http { request } => {
+                let sent: Value = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
+                let (status, body) = if posts == 0 {
+                    let result = json!({
+                        "deployment": sent["params"]["transaction"]["deployment"],
+                        "parameters": sent["params"]["parameters"], "type": "deploy",
+                    });
+                    let body = json!({"id": "bramble-strk20", "jsonrpc": "2.0", "result": result});
+                    (200, body.to_string())
+                } else {
+                    let refusal = &case["execute"][0];
+                    let status = refusal["status"].as_u64().unwrap() as u16;
+                    (status, refusal["body"].as_str().unwrap().to_string())
+                };
+                posts += 1;
+                let outcome = bramble_core::HttpOutcome {
+                    status,
+                    retry_after: None,
+                    body: Some(body.into_bytes()),
+                    timed_out: false,
+                };
+                deployment.advance(SponsoredDeployReply::Http { outcome })
+            }
+            other => break other,
+        };
+    };
+    assert!(
+        matches!(reread, SponsoredDeployStep::Rpc { .. }),
+        "{reread:?}"
+    );
+    deployment.cancel();
+    same_entries(&world, &case["entriesAfter"], "cancelled reread");
+}

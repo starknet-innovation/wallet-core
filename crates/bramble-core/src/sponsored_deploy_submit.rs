@@ -139,11 +139,23 @@ impl SponsoredDeployment {
                 }
             }
             (stage, _) => {
-                if stage.reserved_unsent() {
-                    self.forget(core);
-                }
+                self.abandon(core, stage);
                 (Stage::Closed, failed("unexpected reply"))
             }
+        }
+    }
+
+    /// Ends `stage` without its reply (`cancel`, or a reply it did not ask for). A reservation
+    /// nothing was sent for is forgotten; a refused broadcast sent nothing either, so it is
+    /// declined as the extension declines it when the chain cannot say (`refusedBroadcast`).
+    /// Once the broadcast is out, the hold stays.
+    pub(crate) fn abandon(&self, core: &WalletCore, stage: Stage) {
+        match stage {
+            Stage::Reread { now, reason } => {
+                self.declined(core, now, &reason);
+            }
+            stage if stage.reserved_unsent() => self.forget(core),
+            _ => {}
         }
     }
 

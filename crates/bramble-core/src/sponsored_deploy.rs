@@ -314,13 +314,13 @@ impl SponsoredDeployment {
         step
     }
 
-    /// Ends the offer. A reservation nothing was sent for is forgotten; once the broadcast is
-    /// out, the hold stays.
+    /// Ends the offer. An attempt that sent nothing is forgotten (or, for a refused broadcast,
+    /// declined); once the broadcast is out, the hold stays.
     pub fn cancel(&self) {
         let mut stage = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let current = std::mem::replace(&mut *stage, Stage::Closed);
-        if let (true, Some(core)) = (current.reserved_unsent(), self.core.upgrade()) {
-            self.forget(&core);
+        if let Some(core) = self.core.upgrade() {
+            self.abandon(&core, current);
         }
     }
 }
