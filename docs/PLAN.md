@@ -423,6 +423,16 @@ but are recorded nowhere.
   held-token rules (`trackHeldCuratedTokens`, `curatedProbe`, `trackPrivatelyHeldTokens`) over
   `discovery_candidates`, never a sibling filter; curated tokens join the public read only when
   the probe is due (`portfolio-balances.ts:86-87`).
+  *Decided* 2026-12-08 (product owner). Two PRs: A11a, `TokenPreferences::remove` and
+  `removedTokens` (`portfolio::token_removal`, the built-in rule shared with `require_room`);
+  A11b, the held-token rules and the probe (`portfolio::held_tokens`, the probe in memory as
+  the extension keeps it). Departures: a removal also drops the id from `dappTokenIds`, since a
+  site's re-add would otherwise write it twice and the stored document would be refused on
+  load; the probe's candidates get a balance read of their own, since the core's balance judge
+  fails the whole read on one token; privately held tokens (`trackPrivatelyHeldTokens`) wait,
+  since the private read takes catalog tokens only and widening it changes the bindings.
+  Mobile does not seed USDC (a held one is tracked by the probe), and ETH and STRK keep no
+  `removable` field: the core's refusal is the only rule.
 
 - **A12 The node's reason for a refusal (#974/#975; P9).**
   *Extension.* `nodeRejectionReason` (`starknet/src/rpc/node-rejection.ts`) keeps the node's
@@ -590,6 +600,14 @@ but are recorded nowhere.
   *Port.* Until the batches are ported, answer them as unsupported (163), not invalid; spec
   `register` kept apart with its 114; a `Strk20Notice` card with the extension's reasons, or a
   departure recorded in `docs/dapp-host.md`.
+  *Decided* 2026-12-08 (product owner). Three PRs, all in `bramble-core`: the extension's batch
+  rule (`strk20_batch.rs`: its seven refusals in its order, 114 with the reason as `data`)
+  after a parse as lenient as its schema, then 163 with no `data` for a batch it accepts and
+  the core does not serve (a deposit, no invoke, a zero amount or one above u128, an open note
+  index past the open transfers); the spec `register` kept apart from `mc_strk20Register`, its
+  "already registered" (or another wallet's) answered 114; and the notice recorded as a
+  departure in `docs/dapp-host.md`: no site learns the person's setup before they act, which
+  the core already keeps by answering only on approval, denial or expiry.
 
 - **A20 A refresh looks up stale signed intents (P1).**
   *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,
@@ -605,6 +623,12 @@ but are recorded nowhere.
   operation on the same calls.
   *Port.* A refresh read that also looks up `needs_lookup`'s hashes (as `MultisigStateRead`
   does for one intent), and `apply` for each in `refresh_multisig`.
+  *Decided* 2026-12-08 (product owner). `multisig_refresh_read` starts a `MultisigStateRead`
+  for a refresh (no prepared nonce, never good for signing), and `refresh_multisig` takes it as
+  an optional last argument, applied after the reconcile and before `settle`, as the
+  extension's order; the host reads the authority twice. A rejected hash is judged on that
+  read's nonce, and a reverted proof-bearing intent's pool write is journaled, as the
+  extension does.
 
 ##### Decisions to record
 
@@ -664,7 +688,8 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 
 **Order.** A1–A5 done (#273, #274, #275, #277, #280); A6–A10, the features the apps' current
 screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
-recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289); next A13b–c, and the rest as product decides;
+recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293); next
+A20, A19 and A11 (decided 2026-12-08, in that order), and the rest as product decides;
 A16 waits until a flag gates something mobile ships.
 Each gets its generator line before the export, as Process asks.
 
