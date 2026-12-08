@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use wallet_core::portfolio::held_tokens::CuratedProbe;
 use wallet_core::portfolio::tokens as port;
 pub use wallet_core::portfolio::tokens::{AddTokenOutcome, HomeRows, TrackedToken};
 
@@ -45,11 +46,17 @@ pub struct AddTokenOutcome {
 #[derive(uniffi::Object)]
 pub struct TokenPreferences {
     prefs: Mutex<port::TokenPreferences<'static>>,
+    /// `curatedProbe`, one per preferences store as the extension keeps it.
+    probe: Mutex<CuratedProbe>,
 }
 
 impl TokenPreferences {
     fn prefs(&self) -> MutexGuard<'_, port::TokenPreferences<'static>> {
         self.prefs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn probe(&self) -> MutexGuard<'_, CuratedProbe> {
+        self.probe.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The tracked tokens the reviews trust on `network` (`trustedTokens`).
@@ -88,6 +95,7 @@ impl TokenPreferences {
                 networks::catalogs(),
                 super::PORTFOLIO_POLICY,
             )),
+            probe: Mutex::new(CuratedProbe::new(super::HELD_TOKEN_PROBE)),
         })
     }
 
@@ -136,6 +144,28 @@ impl TokenPreferences {
     /// Registry tokens not yet tracked on the network (`handleDetectTokens`' candidates).
     pub fn discovery_candidates(&self, network: NetworkId) -> Vec<TokenConfig> {
         self.prefs().discovery_candidates(network)
+    }
+
+    /// `curatedProbe`: whether this balance read for `scope` should also read the curated tokens
+    /// (`discovery_candidates`, in a read of their own through `balance_requests` and
+    /// `discovery_judge`). `scope` names the unlock session, network and account, so the first
+    /// read after an unlock or a switch probes; then every ten minutes, or on the person's refresh
+    /// (`forced`) at most once a minute. `now_ms` is the host's monotonic clock.
+    pub fn curated_probe_due(&self, scope: String, now_ms: u64, forced: bool) -> bool {
+        self.probe().due(&scope, now_ms, forced)
+    }
+
+    /// Records a curated read for `scope` that completed. Not after a failed read, so the next
+    /// one probes again.
+    pub fn curated_probe_ran(&self, scope: String, now_ms: u64) {
+        self.probe().ran(&scope, now_ms);
+    }
+
+    /// `trackHeldCuratedTokens`: tracks each curated candidate in `held` (the addresses
+    /// `discovery_judge` found with a balance) unless the person removed it, and returns those
+    /// tracked; save the preferences after a non-empty result. A token the cap refuses is skipped.
+    pub fn track_held(&self, network: NetworkId, held: Vec<String>) -> Vec<TokenConfig> {
+        self.prefs().track_held(network, &held)
     }
 
     /// Whether the stored file came from a newer app and must not be overwritten.

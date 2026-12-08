@@ -2,7 +2,11 @@
 //! produced (`fixtures/extension-tokens-upkeep.jsonl`, `bun run mobile:parity`). The `remove`
 //! block drives `wallet.removeToken`, `upsertToken` and `setTokenHidden` over a stored document
 //! and records the document after each step; `removedQuery` is `wasTokenRemoved`; `stored` is
-//! whether a document's `removedTokens` loads.
+//! whether a document's `removedTokens` loads. The `held` block is `readAccountPortfolio` with a
+//! probe due, replayed as mobile reads it: the candidates' balances in a read of their own
+//! (`balance_requests`, `discovery_judge`), then `track_held`; `probe` steps `curatedProbe` on an
+//! injected clock, and `heldRegistry` is the curated registry. `privateRead` and `privateHeld`
+//! are not read: privately held tokens wait (audit A11c).
 //!
 //! Read with three departures, each deliberate: mobile has no devnet, so devnet rows are dropped
 //! from every document; a removal also drops the id from `dappTokenIds`; and a document the
@@ -12,8 +16,15 @@
 use crate::portfolio_support::catalogs;
 use bramble_core::PORTFOLIO_POLICY;
 use serde_json::{json, Value};
+use starknet_wallet_core::js::felt::same_felt;
 use starknet_wallet_core::portfolio::model::network_from_code;
+use starknet_wallet_core::portfolio::registry::{is_token_config, token_spam_reasons};
+use starknet_wallet_core::portfolio::token_meta::{
+    balance_requests, discovery_judge, DiscoveryOutcome,
+};
+use starknet_wallet_core::portfolio::tokens::known_tokens;
 use starknet_wallet_core::portfolio::tokens::{with_token_id, TokenPreferences};
+use starknet_wallet_core::portfolio::wire::RpcReply;
 use starknet_wallet_core::{Error, NetworkId};
 
 fn lines(block: &str) -> Vec<Value> {
@@ -147,6 +158,107 @@ fn a_stored_removed_list_loads_only_when_well_formed() {
         } else {
             // Refused there; read as the defaults here, which carry no removals.
             assert_eq!(kept, None, "{case}");
+        }
+    }
+}
+
+fn ids<'a>(
+    tokens: impl IntoIterator<Item = &'a starknet_wallet_core::portfolio::model::TokenConfig>,
+) -> Vec<Value> {
+    tokens.into_iter().map(|t| json!(t.id)).collect()
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    let items = value.as_array().unwrap().iter();
+    items.map(|v| v.as_str().unwrap().to_string()).collect()
+}
+
+/// A `balanceOf` reply carrying `balance` (base-10, as the extension's stub answered).
+fn balance_reply(id: u64, balance: &str) -> RpcReply {
+    let low = balance.parse::<u128>().unwrap();
+    let body = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":["0x{low:x}","0x0"]}}"#);
+    RpcReply {
+        id,
+        status: 200,
+        body: Some(body),
+    }
+}
+
+#[test]
+fn held_curated_tokens_are_tracked_as_the_extension_tracks_them() {
+    for case in lines("held") {
+        let name = &case["name"];
+        let net = network(&case["networkId"]);
+        let mut prefs = load(&case["before"]);
+        let candidates = prefs.discovery_candidates(net);
+        assert_eq!(json!(ids(&candidates)), case["candidates"], "{name}");
+        let held = match case.get("balances") {
+            // The extension's one read is the tracked tokens, then the candidates.
+            Some(balances) => {
+                let tracked: Vec<_> = prefs.tracked(net).into_iter().map(|t| t.token).collect();
+                let requested = [ids(&tracked), ids(&candidates)].concat();
+                assert_eq!(json!(requested), case["requested"], "{name}");
+                let account = "0x1234".to_string();
+                balance_requests(1, account, candidates.clone()).unwrap();
+                let replies = candidates.iter().enumerate().map(|(i, t)| {
+                    let address = &t.address;
+                    let balance = balances.as_object().unwrap().iter();
+                    let found = balance.clone().find(|(a, _)| same_felt(a, address));
+                    let value = found.map_or("0", |(_, b)| b.as_str().unwrap());
+                    balance_reply(1 + i as u64, value)
+                });
+                match discovery_judge(1, candidates.clone(), replies.collect()) {
+                    DiscoveryOutcome::Found { tokens } => {
+                        tokens.into_iter().map(|b| b.token.address).collect()
+                    }
+                    other => panic!("{name}: {other:?}"),
+                }
+            }
+            None => strings(&case["held"]),
+        };
+        let want = strings(&case["held"]);
+        assert_eq!(held.len(), want.len(), "{name}");
+        assert!(
+            held.iter().zip(&want).all(|(a, b)| same_felt(a, b)),
+            "{name}"
+        );
+        let added = prefs.track_held(net, &held);
+        assert_eq!(json!(ids(&added)), case["added"], "{name}");
+        assert_eq!(stored(&prefs), expected(&case["after"]), "{name}");
+    }
+}
+
+// The probe is the mobile export's (`TokenPreferences::curated_probe_due`).
+#[cfg(feature = "testing")]
+#[test]
+fn the_probe_steps_as_the_extensions() {
+    for case in lines("probe") {
+        // Through the export, which holds Bramble's `HELD_TOKEN_PROBE`.
+        let probe = bramble_core::TokenPreferences::new(None);
+        for step in case["steps"].as_array().unwrap() {
+            let scope = step["scope"].as_str().unwrap();
+            let now = step["now"].as_u64().unwrap();
+            let due = probe.curated_probe_due(scope.into(), now, step["forced"].as_bool().unwrap());
+            assert_eq!(json!(due), step["due"], "{}: {step}", case["name"]);
+            if step["ran"] == true {
+                probe.curated_probe_ran(scope.into(), now);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_curated_registry_is_the_extensions() {
+    for case in lines("heldRegistry") {
+        let net = network(&case["networkId"]);
+        let known = known_tokens(catalogs().registry, net);
+        let want = case["tokens"].as_array().unwrap();
+        assert_eq!(known.len(), want.len());
+        for (token, row) in known.iter().zip(want) {
+            assert_eq!(json!(token.id), row["id"]);
+            assert_eq!(is_token_config(token), !row["record"].is_null());
+            let spam = !token_spam_reasons(catalogs().registry, token.clone()).is_empty();
+            assert_eq!(json!(spam), row["spam"], "{row}");
         }
     }
 }

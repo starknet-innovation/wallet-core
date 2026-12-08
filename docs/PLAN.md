@@ -443,6 +443,12 @@ but are recorded nowhere.
   stored preferences") reads here as the defaults, as every unreadable `preferences.json`
   already does, and the next write replaces it; whether an unreadable file should instead be
   kept and refused is a separate question for all of `preferences.json`, not A11's.
+  *A11b done* (this PR): `TokenPreferences::track_held` and `CuratedProbe` with `ProbeLimits`
+  (`portfolio::held_tokens`; Bramble's numbers `portfolio::HELD_TOKEN_PROBE`), exported on
+  `TokenPreferences` as `curated_probe_due`, `curated_probe_ran` and `track_held`; the host reads
+  the candidates with `balance_requests` and `discovery_judge`. Replayed by
+  `token_upkeep_parity.rs` (`held`, `probe`, `heldRegistry`); `privateRead` and `privateHeld`
+  wait for A11c.
 
 - **A12 The node's reason for a refusal (#974/#975; P9).**
   *Extension.* `nodeRejectionReason` (`starknet/src/rpc/node-rejection.ts`) keeps the node's

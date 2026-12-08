@@ -310,8 +310,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-multisig-refresh.jsonl` (`multisig_refresh_parity.rs`, its `recover` block; the
 `signers` block is not read yet),
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
-`extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`, its `remove`, `removedQuery` and
-`stored` blocks; the rest are not read yet),
+`extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
+blocks are not read, since privately held tokens wait for A11c),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
