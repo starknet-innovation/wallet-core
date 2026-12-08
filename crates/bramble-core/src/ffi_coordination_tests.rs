@@ -1,7 +1,7 @@
 //! Coordination sync flows over the helpers in `ffi_nostr_multisig_tests.rs`: the trust judgement
 //! (including a saved contact forging a snapshot), the STRK20 wraps a sync leaves for later, and
-//! the checkpoint rules (`docs/nostr-multisig.md` §4, §5). Imports over real packages are
-//! `tests/multisig_sync_import.rs`.
+//! the checkpoint rules (Bramble's `mobile/docs/nostr-multisig.md` §4, §5). Imports over real
+//! packages are `tests/multisig_sync_import.rs`.
 
 use super::*;
 

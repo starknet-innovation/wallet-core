@@ -1,7 +1,7 @@
 //! UniFFI surface for Nostr identity, contacts, shared accounts, and coordination
-//! (`docs/nostr-multisig.md` §3). Only public values cross: the coordination private key, the
-//! phrase, gift-wrap plaintext, and raw relay events stay in the core, and coordination reports
-//! counts. Every `WalletCore` method here needs an unlocked session.
+//! (Bramble's `mobile/docs/nostr-multisig.md` §3). Only public values cross: the coordination
+//! private key, the phrase, gift-wrap plaintext, and raw relay events stay in the core, and
+//! coordination reports counts. Every `WalletCore` method here needs an unlocked session.
 
 use std::sync::Arc;
 
