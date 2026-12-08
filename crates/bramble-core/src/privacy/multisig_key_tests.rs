@@ -310,6 +310,9 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
 #[path = "callsets_tests.rs"]
 mod callsets_tests;
 
+#[path = "callsets_refresh_tests.rs"]
+mod callsets_refresh_tests;
+
 #[test]
 fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
     let pair = Pair::new();

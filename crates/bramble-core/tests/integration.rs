@@ -100,6 +100,7 @@ mod multisig_parity;
 mod multisig_proposal_mechanism;
 mod multisig_proposal_parity;
 mod multisig_reconcile;
+mod multisig_refresh_parity;
 mod multisig_refusals_parity;
 mod multisig_remove_intent;
 mod multisig_share_intent;

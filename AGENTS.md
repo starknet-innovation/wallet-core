@@ -133,7 +133,9 @@ Grep first; extend in place rather than adding a sibling.
   Importing a co-signer's package (chain authority and nonce, the wallet's own review, merge,
   store checks) is `send::multisig_import::import_intent`. A refresh's reconcile (this wallet's
   accepted signer changes into the next configuration) and its config staleness are
-  `send::multisig_reconcile`, wired by `bramble-core`'s `WalletCore::refresh_multisig`. The
+  `send::multisig_reconcile`, wired by `bramble-core`'s `WalletCore::refresh_multisig`
+  (`ffi_multisig_refresh.rs`), which also settles stale signed intents from a
+  `multisig_refresh_read` (`multisig_tx_recover`). The
   `SignerLinked` read (linked keys and non-Stark signers) is `accounts::multisig_signers`,
   exported as `multisig_signer_read::MultisigSignerRead`.
 - Signer changes are `accounts::multisig_change` (change, self-call, parser, next config,
