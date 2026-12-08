@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A10, A12, A13 done; A11 and A14–A20 open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A19, A20 done (A11c deferred); A14–A18 open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -80,7 +80,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A11 and A14–A20, and the decisions owed (see
+- **The audit's open findings**: A14–A18 (A16 waits for a flag), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -443,6 +443,12 @@ but are recorded nowhere.
   stored preferences") reads here as the defaults, as every unreadable `preferences.json`
   already does, and the next write replaces it; whether an unreadable file should instead be
   kept and refused is a separate question for all of `preferences.json`, not A11's.
+  *A11b done* (this PR): `TokenPreferences::track_held` and `CuratedProbe` with `ProbeLimits`
+  (`portfolio::held_tokens`; Bramble's numbers `portfolio::HELD_TOKEN_PROBE`), exported on
+  `TokenPreferences` as `curated_probe_due`, `curated_probe_ran` and `track_held`; the host reads
+  the candidates with `balance_requests` and `discovery_judge`. Replayed by
+  `token_upkeep_parity.rs` (`held`, `probe`, `heldRegistry`); `privateRead` and `privateHeld`
+  wait for A11c.
 
 - **A12 The node's reason for a refusal (#974/#975; P9).**
   *Extension.* `nodeRejectionReason` (`starknet/src/rpc/node-rejection.ts`) keeps the node's
@@ -729,8 +735,9 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 
 **Order.** A1–A5 done (#273, #274, #275, #277, #280); A6–A10, the features the apps' current
 screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
-recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293); next
-A20, A19 and A11 (decided 2026-12-08, in that order), and the rest as product decides;
+recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293);
+A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
+A11 (#301, #302; A11c, privately held tokens, deferred); the rest as product decides;
 A16 waits until a flag gates something mobile ships.
 Each gets its generator line before the export, as Process asks.
 

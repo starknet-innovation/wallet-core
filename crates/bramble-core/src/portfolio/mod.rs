@@ -15,3 +15,12 @@ pub mod wire;
 
 /// Bramble's portfolio choices (`crate::PORTFOLIO_POLICY`).
 pub const PORTFOLIO_POLICY: wallet_core::portfolio::PortfolioPolicy = crate::PORTFOLIO_POLICY;
+
+/// Bramble's held-token probe (`held-tokens.ts`): every ten minutes, a forced refresh at most once
+/// a minute, 64 scopes.
+pub const HELD_TOKEN_PROBE: wallet_core::portfolio::held_tokens::ProbeLimits =
+    wallet_core::portfolio::held_tokens::ProbeLimits {
+        interval_ms: 10 * 60_000,
+        forced_min_ms: 60_000,
+        max_scopes: 64,
+    };

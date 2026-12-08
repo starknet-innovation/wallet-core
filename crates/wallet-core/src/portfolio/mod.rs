@@ -6,6 +6,7 @@
 //! carries no rule stays with the wallet.
 
 pub mod fiat;
+pub mod held_tokens;
 pub mod model;
 pub(crate) mod ordered;
 mod price_cache;
