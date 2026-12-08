@@ -42,308 +42,97 @@ Decisions, 2026-11-09:
 
 ## Status
 
-Every Phase 2 step has two halves: the mechanism lands here, then mobile deletes its copy and
-depends on this one. A step is done when both halves are.
-Phase 2 is done: as of 2026-11-20 both halves of every step are merged. Every port here is merged
-(#39–#50, with #51 and #52) and `0.3.0` carries them. In Bramble, G1–G3 (#918–#920) and
-M5–M13 (#921–#929) are merged into `feature/mobile-wallet`, whose `mobile/core` is now a shell
-that builds this crate's `bramble-core` at `tag = "v0.3.0"` with `features = ["mobile"]`. M7–M13
-merged into each other's stacked branches and reached `feature/mobile-wallet` through M6's merge.
-`0.4.0` adds #54 (stack scrub after Krusty and Nostr secret calls), #55 (mobile tests without
-default features), V1 (#58, the core half of the [vault switch](#vault-switch)) and K1 (#59,
-Krusty 3.1.0). M13 merged before the vault step that 2.7 placed ahead of it, so mobile at
-`v0.3.0` still wrote its own vault version 5; M14 (Bramble #980) moved it to `v0.4.0` and the
-v13 payload.
+Written 2026-12-08; the PR history behind it lives in git and in each tag's release notes.
 
-| Step | Here | Mobile (`mc-wallet`, `feature/mobile-wallet`) |
+Each Phase 2 step had two halves: the mechanism landed here, then mobile deleted its own copy and
+depended on this one. Phase 2 is done, both halves of every step: the ports (#13–#59), and in
+Bramble G1–G4 and M1–M14. Since M14 (Bramble #980), `mobile/core` is a shell that builds this
+repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
+[Phases](#phases).
+
+| Step | Here | Mobile (Bramble, `feature/mobile-wallet`) |
 | --- | --- | --- |
-| 0 Scaffold, 1 Golden suite | done | n/a |
-| 2.1 KMS, Nostr, felt | done (#13, #20) | done (Bramble #907, #909) |
-| 2.2 Vault | done (#19) | done (Bramble #911); the payload switch to v13 is the [vault switch](#vault-switch) |
-| 2.2 Accounts | done (A1 #39, F3 #40, A2 #41) | done (G3 Bramble #918, M5 #921) |
-| 2.3 Transactions | done (#22, #25, #31) | done (Bramble #916) |
-| 2.4a Shims | done (#43) | done (M6, Bramble #922) |
-| 2.4b Portfolio | done (#44) | done (M7, Bramble #923) |
-| 2.4c History and activity | done (#45) | done (M8, Bramble #924) |
-| 2.4d Privacy | done (#46) | done (G1 Bramble #919, M9 #925) |
-| 2.5a Multisig account | done (#47) | done (M10, Bramble #926) |
-| 2.5b Multisig coordination | done (#48) | done (G2 Bramble #920, M11 #927) |
-| 2.6 Catalogs | done (#49) | done (M12, Bramble #928) |
-| 2.7 Swap | done (#50), behind the `mobile` feature | done (M13, Bramble #929), at `v0.3.0`: `mobile/core` is a shell over this crate |
-| Vault switch | done (V1 #58) | G4 done (Bramble #947); M14 done (Bramble #980): mobile pins `v0.4.0` |
-| [Mobile parity](#mobile-parity) | P6 done (#65), P2 done (#68); P1 done (P1a #70, P1b #71, P1c #72) and exported (X1 #111); P3 done (#80), P4 done (#78), P5 done (#83), each with its fixture copied (G7, #109) | M15 (Bramble #1007–#1010) took `v0.6.0` and shipped P2, P4–P6 and P10; M16 (#1019) shipped P3's screens. M18 (#1049) shipped P1's screens |
-| [Parity](#parity) P7–P16 | P7 done for reading (#87, #92): every v13 and v14 collection is read, every vault the extension opens opens here, and what mobile does not operate is kept unused and listed; new vaults are written at 14 and a v13 vault is raised on unlock (#116, `v0.8.0`). P9 done (#84, #91, #104) and exported with P12's revoke (X2+X3 #106). P10 done (#86). P11 exported (X4 #107), P13 exported (X5 #110). P14 done and exported (#108, #117, `v0.8.0`). Fixtures for P3–P5, P7 and P9–P14 copied (G7, #109, #117). P8's core done and exported (#101, #123, #126, #132, #135, #138, `v0.9.0`); its Bluetooth framing (#159), golden transcripts (#162), multisig co-signing and gasless on the device (#163, #164) merged since; P15 spiked (#102), and PR 1's engine slice merged unexported (#168); D3 amended 2026-11-26 to port the SDK's client to Rust (#182), (S1–S7, the fixtures and a hardening pass: #184, #187, #189, #192, #194, #195, #201, #204, #205, merged through #186) with the engine slice deleted (#195), a proof submitted through the send plan as a SNIP-36 invoke (#223), and pre-proof preparation (#232); P16's core done (host contract in `docs/dapp-host.md`): D2 settled 2026-11-25 (an in-app browser); request reading, add-chain and watch-asset, grants, the queue, connecting a site and its export (`DappSession`), the blocklist, phishing feed and site warnings merged (#122, #128, #129, #130, #134, #136, #139, #140, #141), then typed-data review and signing (#156, #158, #160, #161), withdrawing a gone page's cards (#166) and the browser's site check (#170), then the chain methods, `wallet_watchAsset`, `wallet_addInvokeTransaction`, the sign card's decoded rows, the live class read before signing typed data and Ledger typed data (#176, #179, #181, #183, #188, #200); see "P16 progress" under P16 in [Parity](#parity) and [Road to parity](#road-to-parity). P8's Braavos Ledger account merged (#212, #221). P17's core and export merged (#213–#218, #222), then the gallery merge (#231) and the NFT `wallet_watchAsset` approval (#234). P15's mobile exports followed: registration and self-paid shield (#233, #235), private send and unshield (#237), proof facts bound to the pool (#238), STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), Argent multisig STRK20 (#243–#258), the activate/shield entry and registration fee (#264), the STRK20 activity rows (#267, #269, #271) and a spend's progress (#270). Tagged `v0.12.0` (2026-11-30), `v0.13.0` and `v0.14.0` (2026-12-02), `v0.15.0` (2026-12-07) | Mobile pins `v0.13.0` (Bramble #1128, after #1100 `v0.12.0`, #1032 `v0.7.0`, #1048 `v0.9.0`, #1056 and #1068 `v0.10.0`, #1074 `v0.11.0`). P7's kept accounts (#1009) and P10 (#1008) shipped; so did the screens for P12 (M19, #1050), P11 (M20, #1051), P13 (M21, #1052) and P14 (#1053), and P16's in-app browser with connect, the typed-data sign card and the blocked-site check (#1064, #1069, #1070). P8's screens merged (#1072, on `v0.10.0`: connect, pick and sign over Bluetooth), then the OS check and Braavos Ledger import (#1101, on `v0.12.0`). P16's invoke, switch-chain and watch-asset cards merged (#1091, on `v0.11.0`). P17's screens merged as a debug preview pending 3.1.1 (#1100). P15: the multisig create flow and intent card (#1115, #1117) and the relay fixtures (#1092, #1118) merged; the STRK20 journeys merged (#1121–#1123, 2026-12-04), and mobile took `v0.13.0` (#1128) |
+| Phases 0–2 and the [vault switch](#vault-switch) | done | done (G1–G4, M1–M14) |
+| [Mobile parity](#mobile-parity) P1–P6 | done and exported | shipped (M15, M16, M18) |
+| [Parity](#parity) P7–P14 | done and exported | shipped (P7's kept accounts, P10, the screens for P11–P14) |
+| P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
+| P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
+| P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
+| P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A10, A12, A13 done; A11 and A14–A20 open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
-`v0.1.0` is tagged at `35abc8b` (GitHub release only) and was what M2 and M3 pinned. `v0.2.0`
-renamed the package to `starknet-wallet-core` and carries #25, which removed
-`PlanHost::discard`. `v0.2.1` was what mobile pinned through M4: it makes `send::plan_probe`'s
-selectors, `selector` and `braavos_signers` public, which mobile's `recovery_advisory.rs` used.
-`v0.2.2` is the first crates.io publish (#38, #27) and adds, since `v0.2.1`, the vault's refusal
-of a DEK the file's slots do not wrap (#36) and vault transition tests from the Quint specs (#34,
-#35). Mobile went from `v0.2.1` to `v0.3.0` at M5; M5–M13 each merged pinned to that tag.
-`v0.3.0` is a GitHub release only: its crates.io run was cancelled before approval, so crates.io
-goes from `0.2.2` to `0.4.0`. `v0.4.0` breaks three things, none migrated because mobile has no
-users: the vault is the extension's v13 payload and older vaults are refused (#58),
-`importWallet` takes no BIP-39 passphrase (#58), and Ready (Argent X) legacy keys change for about
-0.4% of phrases (#59; 3,949 of 1,000,000 random phrases measured).
-`v0.5.0` carries #61–#96 (#74 was closed unmerged): Mobile parity P2–P6, and the core halves
-of P1, P7 and P9–P13, which are not exported; new vaults are still schema 13. Mobile adopts
-three changes with the bump: `RelayStep` gains `NextPage` (#77), which each app's relay loop
-must handle; `explorerFallbackAllowed` moves from `TokenPreferences` to the wallet and takes the
-preferences (#78), so an RPC override turns the fallback off; and `AccountRecord` gains
-`hidden` and `imported` (#65, #80) with no defaults. `ActivityEntry`'s new fields default to
-nil.
-`v0.6.0` carries #98: mobile opens every vault the extension opens (P7). It only adds to the
-bindings (`unusableAccounts`, `UnusableAccount`, `UnusableReason`, and
-`AccountRecord.preFixReadyKey`, false by default), but the new public field breaks a Rust struct
-literal, hence the minor bump. `starknet-wallet-core` is unchanged since `0.5.0`.
-`v0.7.0` carries #100–#113: Krusty 3.2.0, whose selector and signature check replace the
-stand-in `StarkPrimitives` (K2, #105); the exports X1 (multisig transactions, #111), X2+X3 (the
-call batch, the revoke and the allowance listing, #106), X4 (swap, #107) and X5 (staking, #110);
-P9's fee affordability (#104), P14's gasless core, not exported (#108), and P8's device protocol
-(#101); the G7 fixtures (#109); and what mobile needs to take Bramble `main` at v0.10.11 (#112,
-#113). Mobile adopts, with the bump: `DetailSummary::NotOnThisNetwork` in each app's exhaustive
-switch, `homePrivateRow` for Home's retry row, and addresses spelled as the extension's
-`addressLabel` (padded, then 6…4), so `TransferReview.recipient` and `accountPreviewLabel` change.
-Invokes are capped at 56 calls.
-`v0.8.0` carries #115–#119: X1's settle (`refresh_activity`, `activity` and
-`take_activity_notices` accept a multisig id, #115), P7's migration (new vaults at 14, a v13
-vault raised to 14 on unlock, #116; the extension reads 14 since v0.10.11, released 2026-11-24)
-and P14's export (`TransferPlan::gasless_offers`, `GaslessFee`, the sponsored and gasless rows,
-#117). It only adds to the bindings: `ActivityEntry`'s `feePayer`, `relay` and `userFee` default
-to nil. One behaviour change: the first unlock of a v13 vault rewrites it at 14.
-`v0.9.0` carries #122–#154: P8's core and exports (device signing for sends and deploys, Ledger
-records, a vault with no phrase and Ledger-only wallets, the key picker, a Ledger deployer for an
-Argent multisig: #123, #124, #126, #132, #135, #138, and the review fixes in #148), P16's request
-reading, origin grants, approval queue, the connect slice exported as `DappSession` and its
-follow-ups (#122, #128–#130, #134, #136, #139, #140, #144), the blocklist, phishing feed and site
-warnings, checked by `DappSession` with the feed's refresh exported (#141, #152), the multisig
-intent card's review for co-signing (`WalletCore::multisig_intent_review`, `MultisigIntent.sender`,
-#146), the revoke refusal text, `AllowanceView.unlimited` and `allowance_entries_per_scope()`
-(#143), no explorer link on a relay row before it has a transaction (#145), a lookalike spender
-refused as a payee is (#147), a stake's pool named by a second source (#131), and an unlock that
-never installs a stale vault over newer state (#125). Mobile adopts, with the bump:
-`sign_hash_for_account` is gone from the FFI (#127; Bramble #1045 drops the bridge tests' calls),
-and `SendStep::Device` and `DeviceRetry` join each app's exhaustive switch before any Ledger screen
-exists. `LedgerKey` carries its scheme and `ledger_account_candidates` takes none (#148), and
-`DappSession::approve_connect` no longer takes a network (#144), and `pending_approvals`,
-`approve_connect` and `deny_connect` take `now_ms` (#152); nothing in the apps calls any of them
-yet. `AllowanceView`'s initialiser gains `unlimited`, and the apps' hand-copied revoke sentences,
-unlimited floor and retention cap give way to the core's (#143). A browser on `v0.9.0` must call
-`refresh_phishing_feed` at start and on a timer; until then only the bundled list blocks.
-`v0.10.0` carries #155–#171: P8's Bluetooth framing (`LedgerBleExchange`, `ledger_ble_link`,
-#159), golden transcripts (#162), a Ledger co-signer signing a multisig intent on its device
-(`WalletCore::sign_multisig_intent_on_device`, `MultisigDeviceSigning`, #163) and gasless on the
-device (#164); P16's SNIP-12 typed data reviewed and signed at approval, a SNIP-9 outside
-execution in it reviewed as an invoke's calls are (`approve_sign_typed_data`, `DappCard`, #156,
-#158, #160, #161), `withdraw` for a gone page's cards (#166) and `is_blocked_site` for the
-browser's navigation (#170); P15's engine slice, not exported (#168); and the coordination sync
-importing every trusted package (#167, #171). Mobile adopts, with the bump: the sync is a
-multi-step plan, `coordination_sync_open(plan, tokens)` then `coordination_sync_import(plan,
-read)` while it answers `CoordinationSyncStep::Read`, in place of `coordination_sync_finish`, and
-`CoordinationSyncOutcome` drops `trusted` and `held` and gains `intent_ids`;
-`DappSession::new` takes `TokenPreferences`, `deny_connect` becomes `deny` (any card), and
-`DappApproval` gains `card`; `GaslessSubmitStep::Device` and `DeviceRetry`, and
-`RiskFlagCode::AddressPoisoning`, join each app's exhaustive switch.
-`v0.11.0` carries #172–#202: the rest of P16's core (add-chain, switch-chain and deployment data,
-#176; watch-asset and `dappTokenIds`, #179; a site's call batch through a confirmed plan, #181;
-the sign card's decoded rows, #183; the live class read before typed data, so Ready and Braavos
-accounts sign, #188; Ledger typed data on the device, #200; the host contract,
-`docs/dapp-host.md`, #202), P8's device OS gate (`LedgerOsGate`, #199), the M18 follow-ups (an
-intent's signer change, #172; re-proposing a stale intent, #177; removing one, #190; importing a
-co-signer's signature, #193), and the module-layer guardrail (#196, #197). Mobile adopts, with the
-bump: `approve_sign_typed_data` returns a `DappSignStep` (`Read`, `Device`, `DeviceRetry`,
-`Settled`) in place of `[DappSettled]`; `DappCard::SignTypedData` gains `domain`, `message` and
-`outside_execution`; and `DappCard`'s `Invoke`, `SwitchChain` and `WatchAsset` and
-`DappReply::Read` join each app's exhaustive switch. Nothing in the apps calls `DappSession`'s
-review cards yet. `MultisigIntent` gains `change` and `next_config`.
+**Releases.** Every tag is a GitHub release, and from `v0.2.2` onward it is also on crates.io,
+except `v0.3.0`, whose crates.io run was cancelled, so crates.io goes from `0.2.2` to `0.4.0`.
+From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
+that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
+The latest tag is `v0.15.0` (2026-12-07, #264–#289), and `main` has had A13b–c (#293, #294) since.
+Breaking changes that mobile took without a migration, because it had no users yet: `v0.4.0`'s
+v13 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys
+changing for about 0.4% of phrases under Krusty 3 (#58, #59).
 
 ### Next PRs
 
-Generators (G*) and adoption work (M*) are PRs in Bramble (`starknet-innovation/mc-wallet`)
-against `feature/mobile-wallet`, where `mobile/core` and the generators live (`main` has neither).
-The rest are PRs here. Phase 2's PRs (M1–M14, G1–G4, A1, A2, F1–F3, V1, K1 and the ports) are
-all merged; each is described under its step in [Phases](#phases).
+Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bramble`) against
+`feature/mobile-wallet`; the rest are PRs here. Each feature goes in this order: generator,
+mechanism, export and tag, then the mobile PR.
 
-#83–#87 and #89–#93 (2026-11-21) landed the core halves of P5, P7 and P9–P13 at the product
-owner's request: several steps ahead of mobile, where [Process](#process) says one, each on unit
-tests ported from the extension's own, with its generator owed. M15 (Bramble #1007–#1010,
-2026-11-22) takes `v0.6.0` and ships P2, P4–P6 and P10 on both apps; P3's screens were left out,
-then shipped as M16 (Bramble #1019). Since `v0.7.0`, `main` adds X1's settle (#115), P7's
-migration (#116) and P14's export (#117), all in `v0.8.0`. Since `v0.8.0`, `main` adds P8's core
-and exports (#123, #126, #132, #135, #138), and P16's connect slice and blocklist (#139, #140,
-#141). Since `v0.9.0`, `main` adds P8's Bluetooth framing and device follow-ups (#159, #162–#164),
-P16's typed-data signing, `withdraw` and the browser's site check (#156, #158, #160, #161, #166,
-#170), P15's engine slice, unexported (#168), and the coordination sync's import (#167, #171), all
-in `v0.10.0`. Since `v0.10.0`, `main` adds the rest of P16's core: the chain methods,
-watch-asset, invoke, sign rows, the live class read, Ledger typed data and the host contract
-(#176, #179, #181, #183, #188, #200, #202, with fixtures in #175); P8's device OS gate (#199); the
-M18 follow-ups (#172, #177, #190, #193); and the module-layer guardrail (#196, #197); see P8, P15
-and P16 in [Parity](#parity). Since `v0.11.0`, `main` adds P15's Rust port of the SDK's client (D3,
-amended 2026-11-26: S1–S7, their fixtures and a hardening pass, #184, #187, #189, #192, #194,
-#195, #201, #204, #205, merged through #186; the live smoke harness, #208, with Stage B submitting through the plan, #226) and a proof submitted
-through the send plan as a SNIP-36 invoke (#223), followed by pre-proof preparation (#232); a Braavos Ledger account
-(#212, with its Speculos transcript, #221); P17's core and export (#213–#218, #222); G7c's
-multisig import cases (#219); and the sign card's rows compared to the extension's (#220).
-`v0.12.0` (2026-11-30, through #236) carries them, with the STRK20 maturity store (#229), the NFT
-gallery and watch approval (#227, #230, #231, #234), and mobile's STRK20 registration and
-self-paid shield (#233, #235). `v0.13.0` (2026-12-02, #237–#246) adds private send and unshield
-(#237), proof facts bound to the pool (#238), Ledger signing details and cancellation (#239),
-STRK20 dapp approvals, sponsored shields, shadow accounts and private invokes (#240–#242), and
-Argent multisig STRK20 keys, CallSets, resume and SNIP-36 submission (#243–#246). `v0.14.0`
-(2026-12-02, #248–#259) adds multisig STRK20 private send and unshield with the relay fee frozen,
-relay, refresh and recovery (#251, #252, #254, #256), the multisig parity fixes and dapp lane
-(#249, #250, #255), hostile co-owner tests (#257) and the relay fixture (#258). Each tag's
-GitHub release notes list what the apps change on the bump. Mobile is on `v0.13.0` (Bramble
-#1128). `v0.15.0` (2026-12-07, #264–#289) adds #264: `PrivacyEntry` gains `Activate` and
-`Shield`, returned once `CAPABILITIES` allows them, and `Strk20ProofStep::Review` gains
-`pool_fee_fri`, the fee the registration approves (#260, #261); the STRK20 activity rows the
-extension writes, for the wallet's own operations (#267) and a dapp's private invoke (#269),
-replayed against Bramble #1137's fixture (#271), where a relayed private send, unshield or dapp
-invoke stops naming the sponsor as fee payer, as in the extension; a spend's progress and
-shortfall token (#270); the audit's fixes A1–A5 (#273–#275, #277, #280, fixtures Bramble
-#1146–#1150) and features A6–A10 (#276, #278, #279, #281–#283); approvals filed only once their
-write is accepted (#284); a JSON-RPC error with no numeric code read as indeterminate (#285);
-the node's own reason for a refusal (A12, #288); and a settled row's receipt fee backfilled on
-the slow pass (A13a, #289). For the record, `v0.12.0`'s bump asked:
-`create_ledger_wallet` and `add_ledger_account` take `activity`, the replies to `ledger_account_activity_requests`, read
-only for a Braavos account (an empty list otherwise); `ledger_account_candidates` places a
-Braavos key at Ready's scheme and Braavos's deployment class; and a Ledger account's private
-balances are refused as "Private balances are not available for Ledger accounts". The NFT
-exports only add.
+- **The audit's open findings**: A11 and A14–A20, and the decisions owed (see
+  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
+- **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
+  authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
+- **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
+  `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
+  from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,
+  as `SendFailureCode` does. `.locked` there reads "The wallet is locked", not the extension's "The
+  wallet is locked or unavailable. Unlock it and try again."
+- **M-QR**: scanning a QR code to fill the recipient, on both apps (see "QR scan for recipients"
+  under [Parity](#parity)). Nothing needed here.
+- **Extension Krusty 3** (Bramble `main`, before Phase 3): `main` pins
+  `@starknetfoundation/krusty-kms-wasm` `3.1.0` (checked 2026-11-25). Before Phase 3, confirm it
+  shipped the [migration](https://github.com/starknet-innovation/krusty-kms/blob/v3.0.0/docs/migration-3.0.md)
+  that keeps the old key for any existing account whose public key differs. Its users have funds,
+  and Krusty 0.11's derivation differs from 3.x for affected phrases.
 
 #### Road to parity
 
-Written 2026-11-23, against #990's table; updated 2026-12-03. With M15–M21 and gasless merged
-(Bramble #1049–#1053), mobile shipped 24 of the extension's 29 user-facing rows on 2026-11-27.
-Of the 5 left then:
+Parity means every row the extension ships, per #990's table, on both apps, each proved against
+the extension by its generator. Phase 3 (the extension takes this crate) starts after that, and
+needs Extension Krusty 3 first. As of 2026-12-08, what decides the pace is the audit's open
+findings, P15's `CAPABILITIES` and NFT legal review (3.1.1). The settled decisions behind the
+remaining steps:
 
-- screens merged on `feature/mobile-wallet`: Ledger (P8: screens #1072, then the OS check and
-  Braavos Ledger import #1101 on `v0.12.0`; no core follow-up left, see P8 in
-  [Parity](#parity)), and dapp connect and anti-phishing (P16: the browser, connect and sign
-  card #1064, #1069, #1070, then the invoke, switch-chain and watch-asset cards #1091; the host
-  contract is `docs/dapp-host.md`);
-- core exported, app journeys in progress: STRK20 (P15). The Rust port of the SDK's client (D3,
-  amended 2026-11-26, #182) and every action the extension has are exported through `v0.15.0`:
-  registration, self-paid and sponsored shield, private send and unshield, dapp approvals,
-  shadow accounts and private invokes, and Argent multisig STRK20 (#233–#258), with the
-  activate/shield entry and registration fee after it (#264), the spend's progress and shortfall
-  token (#270), and the extension's STRK20 activity rows, replayed against Bramble #1137's
-  fixture (#262: #267, #269, #271). The apps' journeys merged (Bramble #1121–#1123,
-  2026-12-04); `CAPABILITIES` is still false here, and turning it on is its own change. Left in the core: the typed-data relay route
-  (refused for now) and the authorized live relay smoke;
-- screens as a debug preview, waiting on legal (3.1.1): NFTs (P17, added 2026-11-26: the
-  extension shipped them in v0.10.10, so #990's "parked" row was wrong; core and export
-  #213–#218, #222, the gallery #231 and the watch approval #234; G-NFT merged as Bramble #1077;
-  screens Bramble #1100). See P17 in [Parity](#parity).
-
-The porting is mostly done, but the audit of 2026-12-04 found five gaps to fix first and fourteen
-missing features (see [Parity audit, 2026-12-04](#parity-audit-2026-12-04)); beyond them, what
-decides the pace is P15's app journeys and the NFT legal review:
-
-- **krusty-kms#257** (a selector from an entrypoint name and Stark signature verification).
-  Closed: Krusty 3.2.0 shipped it and K2 (#105) took it, which unblocked P1, P9 and every
-  feature that submits calls.
 - **D1 Ledger transport** (P8). *Decided* 2026-11-23 (product owner): Bluetooth first on both
   apps (Nano X, Stax, Flex), Android USB (Nano S Plus) as a follow-up, since iOS cannot reach a
   Ledger over USB at all; Ledger-only wallets (no phrase) at full parity. *Amended* 2026-11-26
   (product owner, after a spike): the core owns Ledger's Bluetooth framing from the start
-  (`ledger::ble`, exported as `LedgerBleExchange` and `ledger_ble_link`) and each app keeps only a thin CoreBluetooth or
-  `BluetoothGatt` shim, in place of Ledger's mobile SDK. That SDK (Device Management Kit 1.0.0,
-  its BLE kit 0.1.0) publishes binaries whose source repository is not public; on Android it
-  forced minSdk 30, compileSdk 37 and Kotlin 2.4 and added 133 modules (about 11 MB of debug dex)
-  with Ledger's servers compiled in, and on iOS it needs a Kotlin/Native toolchain. Whatever
-  carries the APDUs sees every blind-signed hash, so it stays small and reviewed from source.
-- **D2 Dapp transport** (P16): an in-app browser that injects the extension's provider, or
-  WalletConnect, or both. *Decided* 2026-11-25: an in-app browser, as the P16 spike recommends
-  (see "P16 spike findings" under P16 in [Parity](#parity)), since every Starknet dapp already speaks
-  to an injected wallet through `get-starknet` and the extension's provider and approval rules
-  carry over unchanged; WalletConnect later, for a desktop dapp signing with a phone, once it is
-  known which Starknet dapps would find Bramble through it. The core half is the same for both.
+  (`ledger::ble`, exported as `LedgerBleExchange` and `ledger_ble_link`) and each app keeps only a
+  thin CoreBluetooth or `BluetoothGatt` shim, in place of Ledger's mobile SDK. That SDK (Device
+  Management Kit 1.0.0, its BLE kit 0.1.0) publishes binaries whose source repository is not
+  public. On Android it forced minSdk 30, compileSdk 37 and Kotlin 2.4 and added 133 modules
+  (about 11 MB of debug dex) with Ledger's servers compiled in; on iOS it needs a Kotlin/Native
+  toolchain. Whatever carries the APDUs sees every blind-signed hash, so it stays small and
+  reviewed from source.
+- **D2 Dapp transport** (P16). *Decided* 2026-11-25: an in-app browser that injects the
+  extension's provider, as the P16 spike recommends (see "P16 spike findings" under P16 in
+  [Parity](#parity)), since every Starknet dapp already speaks to an injected wallet through
+  `get-starknet` and the extension's provider and approval rules carry over unchanged.
+  WalletConnect comes later, for a desktop dapp signing with a phone, once it is known which
+  Starknet dapps would find Bramble through it. The core half is the same for both. The host
+  contract is `docs/dapp-host.md`.
 - **D3 STRK20 client** (P15). No phone makes a proof: the SDK the extension vendors
-  (`starkware-libs/starknet-privacy`, TypeScript over starknet.js, `ohttp-ts` and zod, no
-  WebAssembly, about 340 KB of source, still at `PRIVACY-0.14.3` release candidates) sends the
-  actions to StarkWare's proving service (`starknet_proveTransaction`, optionally through an
-  OHTTP relay), and the extension proves remotely too. The question was how mobile runs the
-  SDK's client side, which holds keys. *Decided* 2026-11-23 (product owner): embed the pinned SDK
-  for now, port it to Rust later. *Amended* 2026-11-26 (product owner, on #182): port the SDK's
-  client to Rust now. The one blocker the spike left open, whether the client path needs
-  Stark-curve ECDH (which Krusty does not export), does not apply: ECDH is used only by on-chain
-  discovery and the SDK's test pool, and Bramble discovers through the indexer. The port removes
-  the WebView runtime on both apps, the FFI exception for the viewing key (it never crosses
-  UniFFI to a foreign engine) and the hostile-engine boundary. Its standing cost is following
-  upstream: the port is pinned to the extension's SDK pin and re-reviewed on every bump. See
-  "P15 port" under P15 in [Parity](#parity). Confirmed 2026-11-27 (product owner).
-
-Generators (G*) and adoption (M*) are Bramble PRs against `feature/mobile-wallet`; X* are export
-PRs here, each tagged before its M*. Each feature follows the usual order: generator, mechanism,
-export and tag, then the mobile PR. Numbers after G7 and M16 are placeholders, assigned when a
-step starts.
-
-**Wave 0: unblocked now.**
-
-| PR | Repo | Needs | What it is |
-| --- | --- | --- | --- |
-| M15d | Bramble | — | done (#1010): custom RPC screens, Starknet names, the last of M15 |
-| G7a | Bramble | — | done (Bramble #1013, #1016; copied in #109): fixtures for what mobile already ships on unit tests alone: an imported-key v13 vault (P3), the RPC override rules (P4), Stark-name normalisation, calldata and judging (P5), and the CSV, filter and counterparty summary over one feed (P10). Also regenerates G6's `extension-activity-detail.jsonl` now that Bramble #1002 is closed (the extension stores a receipt fee; `throughProvider` should stop showing the gap), and adds G5's import over a partial intent now that #1003 is closed |
-| G7b | Bramble | — | done (#1033, as G7i; copied in #116): G4 at v13 with every collection filled, and at v14 with an `accountProvenance`, sealed by the extension's own store (P7) |
-| M16 | Bramble | G7a | done (#1019): P3's screens (private-key import) |
-| M17 | Bramble | — | done (#1027): analytics consent and diagnostics screens; nothing here |
-| Extension Krusty 3 | Bramble, `main` | — | `main` pins `@starknetfoundation/krusty-kms-wasm` `3.1.0` (checked 2026-11-25); confirm the migration below shipped with it before Phase 3. It had pinned `@starknetfoundation/krusty-kms-wasm` `0.11.0`, which predates the fix (Krusty 3.0 changed the derivation; 2.0.0 and earlier kept the leading zero bytes), so its keys and mobile's parted for affected phrases. Its users have funds, so it follows Krusty's [migration guide](https://github.com/starknet-innovation/krusty-kms/blob/v3.0.0/docs/migration-3.0.md): keep the old key for any existing account whose public key differs. Needed before Phase 3, where the extension takes this crate's Krusty |
-| P7 migrate | here | v0.10.11 on the extension's `main`, G7b | done (#116, `v0.8.0`): `NEW_VAULT_SCHEMA` to 14 and raising a v13 vault on unlock, as the extension's migration does. v0.10.11, which reads 14, was released 2026-11-24 |
-| D2 | — | — | done: decided 2026-11-25, an in-app browser. Spiked 2026-11-25 (see "P16 spike findings" under P16 in [Parity](#parity)): an in-app browser on `WKWebView` and Android `WebView` with `androidx.webkit`, injecting the extension's `starknet_bramble` at document start in the main frame only, each request bound natively to the main frame's committed `https` origin; the core takes the extension's gate order, queue, grants and blocklist sans-IO |
-| M-QR | Bramble | — | QR scan for recipients on both apps (see "QR scan for recipients" under [Parity](#parity)): VisionKit on iOS, Play services' code scanner on Android; a scan fills the recipient and stops at review. Nothing here |
-| P15 spike | here | — | done 2026-11-23: see "P15 spike findings" under P15 in [Parity](#parity). The account key stays in Rust (the SDK only asks for a `CallSet` signature the core can compute and sign); the viewing key crosses into the runtime and on to StarkWare's prover and discovery service, as in the extension; a hidden WebView on both apps runs the pinned bundle unchanged behind a native fetch bridge; no StarkWare Rust client exists or is announced; the core's first P15 PR (the `PrivacyEngine` trait, `CallSet` signing, result judging) can start now. Its runtime and trait are superseded by D3's amendment (2026-11-26): the SDK's client is ported to Rust (#182), and the trait is deleted (#195) |
-
-**Wave 1: krusty-kms#257 shipped (Krusty 3.2.0).** In order; each export is one PR here and one tag.
-
-| PR | Repo | Needs | What it is |
-| --- | --- | --- | --- |
-| K2 | here | — | done (#105): Krusty 3.2.0; its selector and Stark signature verification replace `StarkPrimitives` |
-| G7c | Bramble | — | done (Bramble #1035, `mobile/g7g-multisig-import`, which Bramble calls G7g): the call summaries beyond an ERC-20 transfer (`extension-call-review.jsonl`'s `decode` block, copied in #109) and the multisig import cases (`extension-multisig-import.jsonl`, copied later and read by `multisig_import_parity.rs`, its departures listed there) |
-| X1 P1 | here | — | done (#111, `v0.7.0`): deploy, propose, co-sign, submit, change signers and import, with the extension's stale-intent and resend guards; settling a submitted intent through `refresh_activity` by multisig id followed (#115) |
-| M18 | Bramble | X1 | done (#1049, through the `v0.9.0` bump #1048): multisig transaction screens on both apps: propose, sign, submit, change signers; its core gaps are under "Mobile follow-ups" below |
-| P9 rest | here | — | done (#104) |
-| G7d | Bramble | — | done (copied in #109): a multicall and the refused batches through `submitInvokeTransaction`, and `verifyCalls` over batches that raise each flag (P9): `extension-call-review.jsonl`'s `submit`, `refusal` and `flags` blocks, read by `calls_review_parity.rs` |
-| X2 P9 | here | — | done with X3 (#106, `v0.7.0`): no UniFFI call signs arbitrary calls on its own; `ffi_surface.rs` fails if any export takes a call |
-| G7e, X3, M19 | both | — | G7e and X3 done (#106, #109); M19, the allowance manager and revoke screens, done (Bramble #1050) |
-| G7f, X4, M20 | both | — | G7f and X4 done (#107, #109); M20, the swap screens, done (Bramble #1051) |
-| G7g, X5, M21 | both | — | X5 done (#110, Mainnet only, `STAKING_POLICY`); M21, the staking screens, done (Bramble #1052); G7g done (`extension-staking.jsonl`, copied in #109, read by `staking_parity.rs` and `staking_action_parity.rs`) |
-| P14 | here, then both | — | done (#108, #117, `v0.8.0`): the gateway's outside execution checked against the reviewed calls (Krusty's SNIP-12 hash agrees with starknet.js), the paymaster's bodies and judges, the ceiling's fee-to-token conversion (`GASLESS_POLICY`), `TransferPlan::gasless_offers`, and the sponsored and gasless rows; fixtures from G7h (Bramble #1034); the screens shipped (Bramble #1053) |
-
-**Mobile follow-ups from M18–M21 and gasless.** Written 2026-11-25. Building the screens on
-`v0.8.0` (Bramble #1047–#1053, drafts stacked into `feature/mobile-wallet`), the apps worked
-around gaps in the core. The next mobile PR (the pin bump past `v0.8.0`) deletes the workarounds
-these close. All of it is merged: #1048 pinned `v0.9.0` (carrying #143, #145 and #147), #1056
-took up what `v0.9.0` adds, then #1068 and #1074 moved mobile to `v0.10.0` and `v0.11.0`.
-
-| Gap | From | State | What it is |
-| --- | --- | --- | --- |
-| Revoke refusal text | M19 (#1050) | done (#143) | `RevokeError` exports `Display` (Swift `description`, Kotlin `toString()`), so every refusal carries its own sentence; the apps drop `RevokeFlowModel.refusal` |
-| `MultisigTxFailure` text | M18 (#1049) | kept as a code | Like `SendFailureCode`, a code the host maps to copy generated from the extension (`SendCopy`). Six variants already map to `SendCopy`; the other five are hand-copied in `MultisigTxText.failure` and belong in Bramble's generator (`scripts/mobile-send-copy.ts`), from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`. `.locked` there reads "The wallet is locked", not the extension's "The wallet is locked or unavailable. Unlock it and try again." |
-| Unlimited and the retention cap | M19 (#1050) | done (#143) | `AllowanceView.unlimited` (the core's `is_unlimited`) and `allowance_entries_per_scope()`; the apps drop `AllowanceCopy.isUnlimited`, `unlimitedFloor` and `entriesPerScope` |
-| Lookalike spender | Bramble #1038 | done (#147, `v0.9.0`), ahead of #1038 | `refuse_poisoned` refuses a grant whose spender or operator mimics a trusted address (`CallReviewError::PoisonedSpender`, `review.flag.spenderPoisoning` verbatim), not a revoke. Merged ahead of #1038, which merged 2026-12-01 (`c5aef7424`) with a reworded sentence ("The approved address closely mimics…") and a queue-time card flag; both are in #273 (A4 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). `v0.8.0` refused no spender at all, so a lookalike's revoke was never refused |
-| Relay row link | gasless (#1053) | done (#145) | a row signed for the relay (`relay` set) has no `explorer_url` until the relay answers with a transaction hash (`relay-rows.ts`) |
-| Gasless selector felt | Bramble #1039 | done before (`v0.8.0`) | the rebuild already takes a felt entrypoint as its own selector (`gasless::typed_data::selector_of`, test `a_felt_entrypoint_is_its_own_selector_in_the_rebuild`). Nothing to port; #1039 merged 2026-11-27, so G7h owes a felt-entrypoint line |
-| Intent signer change | M18 (#1049) | done (#172) | `MultisigIntent.change` and `next_config` port `configReviewFor` (`multisig-intent-review.ts`): when the intent is exactly one call and the record's stored config (`held_config`: `currentConfig`, else `deployment`) is its snapshot (threshold and signer GUIDs in order), `review_config_change` over that config gives the change and the next config; otherwise none. `multisig_intent_review`'s pin reads the same helper. The apps drop any local decode of a stored intent's call |
-| Update network fee | M18 (#1049) | done (#177) | `MultisigProposalRequest::Repropose { intent_id }` proposes a stale intent's own stored calls again (`openUpdatedIntent`) through `propose_multisig_transaction`: the host names the intent, never calls; the calls are normalised and reviewed afresh, and the resend guard (`AlreadySent`, `ResendUnconfirmed`) applies as to any proposal. `multisig_fee_replacement` ports `feeReplacementIntentFor` (same multisig, snapshot, nonce and calls; collecting or ready; most signatures) for the card's "Continue" label and to open the existing version instead of proposing twice (`multisig_tx_refresh.rs`) |
-| Import a co-signer's signature | M18 (#1049) | done (#193) | `import_multisig_signature` ports `importSignature`: a pasted signature (`public_key`, `r`, `s`, canonical felts) joins a collecting intent once the chain still holds its snapshot and nonce. `SigningIntent::with_signature` (`persistSignature`: a snapshot member's signature over the recomputed hash, a signer once, below the threshold) is now the one rule a local, Ledger or pasted signature passes before the store validates again. It touches the signing path, so it had an independent review: no high or medium findings; its low notes are fixed (tests, the `ffi_surface` signature allowlist) or are behaviour that already existed (the lock check is not tied to the session, and stale-marking comes before the lock check, as in `sign_multisig_intent`) |
-| Sync imports packages | M18 (#1049) | done (#167, #171) | Not intended: `CoordinationSyncOutcome.imported` is still 0 at `v0.8.0` ("until intent import lands"), but import landed with X1. The extension's sync imports every trusted package it opens (`importSharedIntent` in `multisig-coordination-ops.ts`: STRK20 key and authorization first, removed intents kept out, `FINAL_IMPORT_REFUSALS`, one wrap never stopping the sync), so co-signers need not paste to receive; sending is `share_multisig_intent` (A6 in [Parity audit, 2026-12-04](#parity-audit-2026-12-04)), with the paste kept for an intent over 32 KiB, as the extension offers. Each import needs a fresh `MultisigStateRead`, so the sync becomes a multi-step plan |
-| Remove an intent | M18 (#1049) | done (#190) | `remove_multisig_intent(intent_id)` ports `removeIntent` (the intent card's "Delete", `wallet.removeArgentMultisigIntent`): it records the removal in `coordination.json` first (`removedIntents`, `recordRemovedIntent`: 100 ids per multisig, 20 multisigs, newest first), then drops the intent, so a coordination sync keeps a removed intent out whatever event id a relay serves it under (`isRemovedIntent`). Unlike the extension, an intent whose submission is under way is refused, since the submission would store it again |
-
-**Wave 2: when its decision is made.** Each can run beside Wave 1.
-
-| PR | Repo | Needs | What it is |
-| --- | --- | --- | --- |
-| P8 Ledger | here, then both | D1 (settled) | as the extension's v1: blind signing only. The Starknet app's version, public-key and `signHash` commands with the extension's minimum app version and its status-word catalogue (`ledger-protocol/`, 1,096; `background/ledger/`, 847), as sans-IO APDU bytes here; a signing step in `Plan` that hands the hash to the host's device and takes a signature back, verified against the record's stored `publicKeyX` before anything is broadcast, and never falls back to a key (`account-hash-signer.ts`); Ledger records made operable; and a vault with no phrase opened and created, for Ledger-only onboarding. The apps link to the device over Bluetooth with the core's framing (`ledger::ble`: the GATT identifiers per model, the MTU handshake, frames out and the reply in, refusing a wrong tag, a sequence gap or an overrun) and a thin CoreBluetooth or `BluetoothGatt` shim each that only scans, pairs, writes and listens (D1, amended 2026-11-26). Bluetooth first; Android USB a follow-up. The generator records APDU transcripts against the Starknet Ledger app under Ledger's Speculos emulator (Bramble #1061, copied in #162), so no test needs a device. Core done in `v0.9.0`, the OS gate in `v0.11.0` (#199); then a Braavos Ledger account (#212, #221); no core follow-up left (see P8 in [Parity](#parity)). Screens: Bramble #1072, merged on `v0.10.0`; the OS check and Braavos import, #1101, on `v0.12.0` |
-| P16 Dapp connect | here, then both | D2 (settled), X2 | core done here, the STRK20 methods waiting on P15 and a declare refused by decision; in Bramble the browser, bridge, connect and sign card are merged (#1064, #1069, #1070), then the invoke, switch-chain and watch-asset cards (#1091) (see "P16 progress" under P16 in [Parity](#parity), and [`docs/dapp-host.md`](dapp-host.md) for the host contract). request validation, grants (the vault's `originGrants`, and the per-account revocation P7 left, `withoutOriginAccess`), the approval queue and its review budget, typed-data review and signing (SNIP-12), add-chain and watch-asset, the blocklist and phishing feed as a sans-IO body and judge (`background/provider/`, 2,453; `background/approvals/`, 4,169; `permissions/`, 905). The core takes a request (origin, method, params) and returns a review, a grant or a refusal, whatever carried it. Mobile builds the transport: for a browser, a WebView whose bridge binds every request to the top frame's origin as the platform reports it and refuses frames it cannot attribute. P9's poisoned-payee refusal must not reach the site before the person acts |
-| P15 STRK20 | here, then both | D3 (amended 2026-11-26), the P15 spike | The Rust SDK client (`ProofJob`, S1–S7 through #186), SNIP-36 submission (#223), and pre-proof preparation (#232) are in place. Mobile exports registration, self-paid and sponsored shield, private send and unshield, dapp approvals, shadow accounts and private invokes (#233–#242), and Argent multisig STRK20 (#243–#258, `v0.14.0`) through `bramble-core`; `privacy_entry` tells activation from shield and the registration review carries its fee (#264). The activity rows match the extension's fixture (#262). The app journeys merged (Bramble #1121–#1123); `CAPABILITIES` and the deployed relay smoke remain. See "P15 port" under P15 in [Parity](#parity). |
-| P17 NFTs | here, then both | legal on 3.1.1 before the screens ship | Discovery, ownership, metadata, transfers, watched NFTs and the gallery are merged (#213–#218, #222, #230, #231). NFT `wallet_watchAsset` is implemented in `DappSession` (#234). `v0.12.0` carries it; the screens are a debug preview (Bramble #1100) until legal clears 3.1.1. See P17 in [Parity](#parity). |
-
-Done means #990's every shipped row on both apps, each proved against the extension by its
-generator. Phase 3 (the extension takes this crate) starts after that, and needs Extension Krusty
-3 first.
+  (`starkware-libs/starknet-privacy`) sends the actions to StarkWare's proving service
+  (`starknet_proveTransaction`, optionally through an OHTTP relay), and the extension proves
+  remotely too. *Decided* 2026-11-23 (product owner): embed the pinned SDK for now. *Amended*
+  2026-11-26 (product owner, on #182): port the SDK's client to Rust now; confirmed 2026-11-27.
+  Stark-curve ECDH, which Krusty does not export, is used only by on-chain discovery and the
+  SDK's test pool, and Bramble discovers through the indexer. The port removes the WebView
+  runtime on both apps, the FFI exception for the viewing key (it never crosses UniFFI to a
+  foreign engine) and the hostile-engine boundary. Its standing cost is following upstream: the
+  port is pinned to the extension's SDK pin and re-reviewed on every bump. See "P15 port" under
+  P15 in [Parity](#parity).
+- **krusty-kms#257** (a selector from an entrypoint name, and Stark signature verification):
+  closed; Krusty 3.2.0 shipped it and K2 (#105) took it.
 
 #### Parity audit, 2026-12-04
 
@@ -1184,7 +973,7 @@ Foundations, which the features need, and Ledger, which needs only the first:
 - **P8 Ledger.** *[Audit](#parity-audit-2026-12-04) 2026-12-04: current; one decision (the extension's own stale transport handle, #994).* Straight after the vault step: the extension ships it to every user (#990's
   "trusted testers" is wrong), so a Ledger user cannot use mobile at all until this lands. The
   device protocol and session as sans-IO APDU exchanges: `packages/platform/ledger-protocol/`
-  (1,096) and `background/ledger/` (847). The transport is the app's (the extension's is
+  (1,323 at the audit; 1,096 when P8 was planned) and `background/ledger/` (847). The transport is the app's (the extension's is
   `ledger-browser`: Web Bluetooth, WebUSB, WebHID), and how a phone reaches the device is an
   Open question to answer while P7 is in flight. Needs P7, for the vault's Ledger accounts; its
   golden transcripts come from Ledger's Speculos emulator, so no test needs a device.

@@ -1,6 +1,6 @@
 //! Flow tests for the Nostr and multisig surface: joins over recorded RPC bodies, the trust
 //! judgement (including a saved contact forging a snapshot), and the checkpoint rules the review
-//! fixed (`docs/nostr-multisig.md` §4, §5).
+//! fixed (Bramble's `mobile/docs/nostr-multisig.md` §4, §5).
 
 use super::*;
 use crate::ffi_coordination::{CoordinationSyncOutcome, CoordinationSyncStep};
