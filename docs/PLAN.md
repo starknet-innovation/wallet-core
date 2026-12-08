@@ -50,7 +50,7 @@ Bramble G1–G4 and M1–M14. Since M14 (Bramble #980), `mobile/core` is a shell
 repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 [Phases](#phases).
 
-| Step | Here | Mobile (Bramble, `feature/mobile-wallet`) |
+| Step | Here | Mobile (Bramble) |
 | --- | --- | --- |
 | Phases 0–2 and the [vault switch](#vault-switch) | done | done (G1–G4, M1–M14) |
 | [Mobile parity](#mobile-parity) P1–P6 | done and exported | shipped (M15, M16, M18) |
@@ -62,8 +62,10 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | [Parity audit](#parity-audit-2026-12-04) | A1–A10, A12, A13 done; A11 and A14–A20 open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
-**Releases.** Every tag is a GitHub release, and from `v0.2.2` onward it is also on crates.io,
-except `v0.3.0`, whose crates.io run was cancelled, so crates.io goes from `0.2.2` to `0.4.0`.
+**Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
+`publish-crates.yml` runs for `v0.4.0` through `v0.15.0` are waiting for the `crates-io`
+environment's reviewer (checked 2026-12-08), and the runs for `v0.3.0` and `v0.9.0` were cancelled.
+Mobile pins a git tag, so it does not depend on crates.io.
 From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
 that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
 The latest tag is `v0.15.0` (2026-12-07, #264–#289), and `main` has had A13b–c (#293, #294) since.
@@ -74,7 +76,8 @@ changing for about 0.4% of phrases under Krusty 3 (#58, #59).
 ### Next PRs
 
 Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bramble`) against
-`feature/mobile-wallet`; the rest are PRs here. Each feature goes in this order: generator,
+`main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
+here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
 - **The audit's open findings**: A11 and A14–A20, and the decisions owed (see
