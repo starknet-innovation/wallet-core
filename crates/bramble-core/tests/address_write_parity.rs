@@ -13,13 +13,13 @@
 //! every `InvalidInput` reason is.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
-use crate::address_import_parity::{base, drive, spelled};
+use crate::address_import_parity::{answer, base, drive, spelled};
 use crate::common;
 use crate::own_accounts_parity::{on_disk, selections};
 
 use std::sync::Arc;
 
-use bramble_core::{AccountRecord, AddressLookup, CoreError, NetworkId, WalletCore};
+use bramble_core::{AccountRecord, AddressLookup, CoreError, NetworkId, RpcRequest, WalletCore};
 use common::{PASSWORD, PHRASE};
 use serde_json::{json, Value};
 
@@ -195,6 +195,14 @@ fn a_pick_by_address_needs_a_fresh_proof_and_survives_a_relock() {
         .unwrap_err();
     assert_eq!(reason(error), "wallet changed during the account check");
     assert_eq!(on_disk(&dir), written);
+    // A proof belongs to the session it was found in: a lock and unlock drop it.
+    reprove(&core, row).unwrap();
+    core.lock();
+    core.unlock(PASSWORD.into()).unwrap();
+    let error = core
+        .import_own_accounts(NetworkId::Mainnet, picks.clone())
+        .unwrap_err();
+    assert_eq!(reason(error), "wallet changed during the account check");
     // Fresh: written; a lock and unlock admit the records found by address again (vault_admit).
     reprove(&core, row).unwrap();
     core.import_own_accounts(NetworkId::Mainnet, picks).unwrap();
@@ -217,4 +225,47 @@ fn a_pick_by_address_needs_a_fresh_proof_and_survives_a_relock() {
         );
     }
     assert_eq!(accounts_of(&on_disk(&dir)), before);
+}
+
+/// A proof's age counts from the moment both sources agreed on the owner, not from the advisory
+/// rounds the host may hold back after it.
+#[test]
+fn a_proof_ages_from_the_owner_agreement() {
+    let rows = writes();
+    let row = &rows[0];
+    let (_dir, clock, core) = common::core();
+    core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
+    core.restore_recovered_accounts(NetworkId::Mainnet, vec![common::oz(0)])
+        .unwrap();
+    let picks = selections(&row["selections"]);
+    let mut delayed = false;
+    for pick in row["selections"].as_array().unwrap() {
+        let Some(address) = pick["address"].as_str() else {
+            continue;
+        };
+        let reading = reading_at(&row["chain"], address);
+        let lookup = AddressLookup::new(core.clone(), NetworkId::Mainnet, address.into()).unwrap();
+        let mut done = None;
+        while done.is_none() {
+            let requests = lookup.requests();
+            let owner_round = !requests.witness.is_empty();
+            let reply = |sent: &[RpcRequest]| {
+                sent.iter()
+                    .map(|request| answer(request, &reading, false, "0x0"))
+                    .collect::<Vec<_>>()
+            };
+            done = lookup
+                .submit(reply(&requests.primary), reply(&requests.witness))
+                .unwrap();
+            // The first lookup's owner agreed; its advisory rounds arrive a minute later.
+            if !delayed && done.is_none() && owner_round && lookup.requests().witness.is_empty() {
+                clock.advance(60_001);
+                delayed = true;
+            }
+        }
+    }
+    let error = core
+        .import_own_accounts(NetworkId::Mainnet, picks)
+        .unwrap_err();
+    assert_eq!(reason(error), "wallet changed during the account check");
 }

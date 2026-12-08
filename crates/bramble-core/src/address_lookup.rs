@@ -24,6 +24,7 @@ use crate::account_catalog::catalog;
 use crate::address_import::{
     find_owner_key, owner_classes, record_class_hash, refusal, verdict, AddressProof, OwnerFound,
 };
+use crate::clock::ClockReading;
 use crate::networks::{self, NetworkId};
 use crate::recovery::{candidate, RecoveryCandidate};
 use crate::recovery_scan::{config, keep_proof};
@@ -48,12 +49,19 @@ enum Stage {
     /// The matched account and its owner key, while its advisory reads (`ids`) are out.
     Advisory {
         found: Found,
-        owner: Felt,
+        owner: Agreed,
         ids: Vec<(u64, Read)>,
         gathered: Gathered,
         block: Option<u64>,
     },
     Done(Result<RecoveryCandidate, String>),
+}
+
+/// The owner key both sources agreed on, and when: a proof's age counts from the agreement, not
+/// from the advisory rounds after it.
+struct Agreed {
+    owner: Felt,
+    at: ClockReading,
 }
 
 /// One lookup of one pasted address on one network, bound to the session it was started in.
@@ -171,9 +179,7 @@ impl AddressLookup {
         primary: Vec<RpcResponse>,
         witness: Vec<RpcResponse>,
     ) -> Result<Option<RecoveryCandidate>, CoreError> {
-        if self.wallet.lock_epoch.load(Ordering::SeqCst) != self.generation {
-            return Err(CoreError::Locked);
-        }
+        self.same_session()?;
         let requests = self.requests();
         let mut stage = self.stage();
         let next = match std::mem::replace(&mut *stage, Stage::Done(Err(String::new()))) {
@@ -233,13 +239,26 @@ fn feed(
 }
 
 impl AddressLookup {
+    /// Refuses once the wallet has locked since the lookup began; checked under the session
+    /// hold, so a lock and unlock between `submit`'s entry and here never proves an address
+    /// for another session's phrase.
+    fn same_session(&self) -> Result<(), CoreError> {
+        if self.wallet.lock_epoch.load(Ordering::SeqCst) == self.generation {
+            Ok(())
+        } else {
+            Err(CoreError::Locked)
+        }
+    }
+
     fn stage(&self) -> MutexGuard<'_, Stage> {
         self.stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The agreed owner against this phrase's keys, then the advisory reads for the match.
     fn matched(&self, owner: &OwnerFound) -> Result<Stage, CoreError> {
+        let at = self.wallet.now();
         let coordinate = self.wallet.with_session(false, |session| {
+            self.same_session()?;
             find_owner_key(&session.payload, owner.family, &owner.owner)
         })?;
         let Some((ladder, account_index)) = coordinate else {
@@ -268,12 +287,16 @@ impl AddressLookup {
             ..Gathered::default()
         };
         let ids = (1..).zip(reads).collect::<Vec<_>>();
+        let owner = Agreed {
+            owner: owner.owner,
+            at,
+        };
         if ids.is_empty() {
-            return self.finish(found, owner.owner, &gathered, None);
+            return self.finish(found, &owner, &gathered, None);
         }
         Ok(Stage::Advisory {
             found,
-            owner: owner.owner,
+            owner,
             ids,
             gathered,
             block: None,
@@ -283,7 +306,7 @@ impl AddressLookup {
     fn advised(
         &self,
         found: Found,
-        owner: Felt,
+        owner: Agreed,
         ids: Vec<(u64, Read)>,
         gathered: &mut Gathered,
         block: Option<u64>,
@@ -297,7 +320,7 @@ impl AddressLookup {
         };
         if let Some(id) = block {
             let time = advisory::judge_block(body(id), id);
-            return self.finish(found, owner, gathered, time);
+            return self.finish(found, &owner, gathered, time);
         }
         for (id, read) in &ids {
             gathered
@@ -305,7 +328,7 @@ impl AddressLookup {
                 .insert(*read, advisory::judge_call(body(*id), *id));
         }
         let config = config(self.network)?;
-        if advisory::needs_block(found.family, gathered, &owner, &config.authorizations) {
+        if advisory::needs_block(found.family, gathered, &owner.owner, &config.authorizations) {
             let id = ids.len() as u64 + 1;
             return Ok(Stage::Advisory {
                 found,
@@ -315,14 +338,14 @@ impl AddressLookup {
                 block: Some(id),
             });
         }
-        self.finish(found, owner, gathered, None)
+        self.finish(found, &owner, gathered, None)
     }
 
     /// Settles the advisory verdicts and words the row, as `findAccountByAddress` returns it.
     fn finish(
         &self,
         mut found: Found,
-        owner: Felt,
+        owner: &Agreed,
         gathered: &Gathered,
         block_time: Option<u64>,
     ) -> Result<Stage, CoreError> {
@@ -330,12 +353,13 @@ impl AddressLookup {
         found.restriction = advisory::restriction(
             found.family,
             gathered,
-            &owner,
+            &owner.owner,
             block_time,
             &config.authorizations,
         );
-        let (network, now) = (self.network, self.wallet.now());
+        let network = self.network;
         let row = self.wallet.with_session(false, |session| {
+            self.same_session()?;
             let payload = &session.payload;
             if let Some(pool) = config.privacy_pool {
                 found.privacy_elsewhere = advisory::registered_elsewhere(gathered, || {
@@ -367,7 +391,7 @@ impl AddressLookup {
                     ladder: found.ladder,
                     account_index: found.account_index,
                     class_hash: found.class_hash,
-                    at: now,
+                    at: owner.at.clone(),
                 },
             );
             Ok(row)

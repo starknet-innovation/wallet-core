@@ -50,7 +50,12 @@ pub(crate) fn base() -> (tempfile::TempDir, Arc<WalletCore>) {
 
 /// One request's answer from a node holding `reading` at the pasted address, with the advisory
 /// stubs' `guardian` and pool key.
-fn answer(request: &RpcRequest, reading: &Value, guardian: bool, pool_key: &str) -> RpcResponse {
+pub(crate) fn answer(
+    request: &RpcRequest,
+    reading: &Value,
+    guardian: bool,
+    pool_key: &str,
+) -> RpcResponse {
     let sent: Value = serde_json::from_str(&request.body).unwrap();
     let owner = reading["ownerPublicKey"].clone();
     let result = match sent["method"].as_str().unwrap() {
