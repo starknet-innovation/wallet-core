@@ -70,8 +70,10 @@ fn config(network: NetworkId) -> Result<ScanConfig, CoreError> {
     })
 }
 
-/// The core's step, worded for the discovery screen.
-fn worded(step: ScanStep) -> RecoveryScanStep {
+/// The core's step, worded for the discovery screen. A candidate the vault already holds (any
+/// record, kept ones included, as the extension's `existingIds` is every vault account) is
+/// marked `already_added`.
+fn worded(step: ScanStep, payload: &VaultPayload, network: NetworkId) -> RecoveryScanStep {
     let status = if !step.requests.is_empty() && step.checked == 0 {
         "Searching every account type…".to_string()
     } else if step.complete {
@@ -84,7 +86,18 @@ fn worded(step: ScanStep) -> RecoveryScanStep {
     };
     RecoveryScanStep {
         requests: step.requests,
-        candidates: step.candidates.iter().map(candidate).collect(),
+        candidates: step
+            .candidates
+            .iter()
+            .map(|found| {
+                let id = format!(
+                    "{}:{}",
+                    network.catalog_id(),
+                    felt::canonical(&found.address)
+                );
+                candidate(found, payload.holds(&id))
+            })
+            .collect(),
         checked: step.checked,
         complete: step.complete,
         status,
@@ -92,13 +105,19 @@ fn worded(step: ScanStep) -> RecoveryScanStep {
 }
 
 /// Starts (or restarts) the next batch: the next four indices, or one manual index. Another
-/// phrase or network starts a new scan.
+/// phrase or network starts a new scan. Runs at first run and after onboarding alike ("Find my
+/// other accounts", `discoverOwnAccounts`); a wallet with no phrase has nothing to scan.
 pub(crate) fn next(
     state: &mut Option<ScanState>,
     payload: &VaultPayload,
     network: NetworkId,
     manual_index: Option<u32>,
 ) -> Result<RecoveryScanStep, CoreError> {
+    if payload.mnemonic.is_none() {
+        return Err(CoreError::InvalidInput {
+            reason: "this wallet has no recovery phrase to scan".into(),
+        });
+    }
     let config = config(network)?;
     let state = state.get_or_insert_with(|| ScanState {
         scan: Scan::new(),
@@ -108,7 +127,7 @@ pub(crate) fn next(
     let step = state
         .scan
         .next(payload.phrase()?, None, &config, manual_index)?;
-    Ok(worded(step))
+    Ok(worded(step, payload, network))
 }
 
 /// Judges the host's responses. Returns the second round's requests after the class-hash round,
@@ -125,7 +144,7 @@ pub(crate) fn submit(
     let step = state
         .scan
         .submit(payload.phrase()?, None, &config, responses)?;
-    Ok(worded(step))
+    Ok(worded(step, payload, state.network))
 }
 
 #[cfg(test)]

@@ -536,9 +536,13 @@ but are recorded nowhere.
   rotated owner; issue 398) is found by pasted address and admitted after a two-source owner
   proof (`background/onboarding/address-import.ts:135,205`, `account-owner-proof.ts`,
   `starknet/src/transactions/account-owner.ts`); the extension's comment puts it at about half
-  of real Ready and Braavos accounts. (2) `discoverOwnAccounts`/`importOwnAccounts` scan for
-  more of the wallet's own accounts at any time. (3) `importSeedAccounts` adds a second
-  phrase's accounts with provenance `imported` (`vault/src/service/recovery.ts:150-180`).
+  of real Ready and Braavos accounts; it is offered at first run
+  (`findRecoveryAccountByAddress`) as well as in Settings (`findOwnAccountByAddress`). (2)
+  `discoverOwnAccounts`/`importOwnAccounts` scan for more of the wallet's own accounts at any
+  time. (3) `importSeedAccounts` adds a second phrase's accounts with provenance `imported`
+  (`importSeedVaultAccounts`, `vault/src/service/recovery.ts:150-190`), and (2) writes through
+  the same function with the founding phrase, so the wallet's own added accounts are `imported`
+  too.
   *Here.* `recovery.rs` takes coordinates only, never an address; `recovery_scan_next` refuses
   unless no account exists (`recovery_pending`); a second phrase's records are read and kept
   unoperated (`VaultPayload::kept`).
@@ -550,6 +554,25 @@ but are recorded nowhere.
   choices: P3's "a pasted address re-proved on chain" (deliberately not done; the same proof
   serves the extension's raw-key import, issue 779, `account-owner-proof.ts:2-4`) and
   `recovery.rs`'s rule that the host supplies coordinates, never an address.
+  *Decided* 2026-12-08 (product owner): D1, an own-phrase addition is recorded `imported`, as the
+  extension does. D2, a second phrase stays a recorded departure: its records stay kept
+  (`UnusableReason::ImportedPhrase`), since operating them is a key-custody change. D3, the
+  address route is built (A15b, A15c). D4, the owner proof's witness is the Foundation-direct
+  node per network. D5, the host calls `recovery_scan_reset` on entering the screen; the core
+  does not restart a finished scan on its own, a small departure from Sherlock 218.
+  *A15a done* (this PR): `recovery_scan_next` no longer requires `recovery_pending` (a wallet
+  with no phrase is refused "this wallet has no recovery phrase to scan", the extension's
+  text), and marks each row the vault already holds, kept records included, `already_added`
+  ("Already in this wallet", never selectable or auto-selected, no privacy note: the
+  find-accounts screen's `existingIds`, which is every vault account). `WalletCore::
+  import_own_accounts` (`own_accounts.rs`) re-derives the coordinates through
+  `recovery::derive_selections`, refuses a held id ("account already exists"), records each
+  `imported`, makes the first active and ends the scan, in one write. Replayed by
+  `own_accounts_parity.rs` (`extension-own-accounts.jsonl`): the vault written, every refusal
+  (the core's reasons are the extension's texts in lower case; the handler's parse error for 0
+  or 41 selections has no counterpart, so those compare with the vault service's), the rows.
+  The extension has no "still finding your accounts" state; mobile refuses this import there
+  ("finish finding your accounts first") and restores through `restore_recovered_accounts`.
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed

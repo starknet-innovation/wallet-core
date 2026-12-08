@@ -120,6 +120,7 @@ mod nfts_watched_parity;
 mod node_rejection_parity;
 mod nostr_coordination_parity;
 mod nostr_multisig_parity;
+mod own_accounts_parity;
 mod parity;
 mod policy;
 mod portfolio_parity;
