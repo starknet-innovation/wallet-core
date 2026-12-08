@@ -241,4 +241,5 @@ impl From<GaslessCode> for GaslessError {
 #[cfg(test)]
 mod tests;
 
+pub mod sponsored_deploy;
 pub mod sponsored_shield;

@@ -575,11 +575,25 @@ but are recorded nowhere.
   gateway quotes it; each attempt holds `pending-deployments` so no route deploys twice, and is
   never offered again once accepted or lost. Nothing is signed; no fee is recorded as the
   person's.
-  Both networks are on in the extension (`privacy/src/sponsored-deploy.ts:109-112`).
+  Both networks are on in the extension
+  (`packages/features/privacy/src/paymaster/sponsored-deploy.ts:109-112`). The hold guards the
+  four deploy-capable `RuntimeRpc` submissions (`guardDeployments`), not the gasless
+  deploy-and-invoke.
   *Here.* Gasless deploy-and-invoke only (P14); the sponsored row shape is already read
   (`FeePayer::Sponsor`, `history/activity_rules.rs`). The sponsor quote of the sponsored shield
   (`sponsored_shield.rs`) and the paymaster bodies in `gasless/` are the nearest reuse.
   *Port.* The offer rule, quote, hold and the deployment row, or a departure in P14.
+  *Decided* 2026-12-08 (product owner): port it, both networks on, in three PRs. A17a, the wire
+  (`gasless::sponsored_deploy`: the sponsored classes, the deployment data, both requests, the
+  answer's classification and the quote and broadcast judges); A17b, the attempt store and its
+  hold over the plan's deploy routes; A17c, the offer and submission export. Evidence:
+  `extension-sponsored-deploy.jsonl` (Bramble `fixtures/a17-sponsored-deploy`).
+  *A17a done* (this PR): `gasless::sponsored_deploy` (`SponsoredClass`, `ConstructorShape`,
+  `sponsorable`, `deployment_data` over `gasless::request`'s deployment body, `Relay`'s
+  `quote_request` and `execute_request`, `classify`, `judge_quote`, `judge_execute`), replayed
+  by `sponsored_deploy_parity.rs` (`classes`, `deployments`, `data`, `wire`). A broadcast's hash
+  is held as a felt, so a relay's padded spelling comes back canonical where the extension hands
+  the relay's text on; the value is the same.
 
 - **A18 Relay rows for a site's outside execution (#766; P16).**
   *Extension.* When `wallet_signTypedData` signs a SNIP-9 outside execution

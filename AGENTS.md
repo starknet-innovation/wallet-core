@@ -103,6 +103,10 @@ Grep first; extend in place rather than adding a sibling.
 - JSON-RPC bodies and reply judging live in `rpc.rs` and `send/{rpc_bodies,judge}.rs` (the node's
   own reason for a refusal, the only node text the plan keeps, is `send::node_rejection`); v3
   transaction hashes in `send/sign.rs`; fee bounds in `send/fees.rs`; u256 in `send/u256.rs`.
+- Sponsored account deployment (audit A17) is `gasless::sponsored_deploy`: the sponsored classes
+  (`SponsoredClass`, `sponsorable`), the deployment data, both relay requests (`Relay`), the
+  answer's classification and the quote and broadcast judges; its deployment body is
+  `gasless::request`'s, shared with the gasless deploy-and-invoke.
 - Starknet ID names (name → address: grammar, `useEncoded`, the `domain_to_address` body and its
   judge) are `stark_name`; Bramble's naming contracts and exports are `bramble-core`'s
   `stark_name.rs`.
