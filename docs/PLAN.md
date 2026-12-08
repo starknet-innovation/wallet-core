@@ -530,6 +530,30 @@ but are recorded nowhere.
   *Port.* Two `Plan` kinds through `send::invoke::Invoke::reviewed` (escape trigger and finish,
   2FA removal), Argent's escape state read beside `advisory`'s 2FA read, and a signability read
   for Home; or a departure if mobile only refuses.
+  *Corrections* (2026-12-08): Home's verdict is `account-signability.ts:55-160` (the recovery
+  state is `:116-160`). "Two `Plan` kinds through `Invoke::reviewed`" cannot work as written:
+  `invoke::check` refuses a call to the account itself, and the probe refuses a guardian and an
+  active 2FA signer; the core's Braavos invoke estimate also skips validation, where the
+  recovery's must be validated.
+  *Decided* 2026-12-08 (product owner): port both flows and Home's read. The host picks the Ready
+  step from the Home verdict (ready: complete, else start) and the plan refuses "The recovery
+  step changed" if the live step differs at review or submit; Confirm acknowledges the escape the
+  review showed, and submit refuses if its kind or `ready_at` moved; the review shows
+  `min(floor(spend × 3/2), cap)` and submit is held to the reviewed headroom and the cap; one new
+  `SendFailureCode::RecoveryRefused` with a closed reason id in `detail`; Ledger refused before any
+  read; undeployed Braavos included in the Home verdict. This reverses the absolute guardian and
+  2FA refusals for exactly three fixed self-calls, and so takes the recorded key-custody second
+  review (Process).
+  *Done (A14a, Home's read)*: `send::escape` (the view selectors, `escape_state`,
+  `guardian_backup`, `braavos_delay`, the accounts' defaults), `advisory::Read`'s escape, period,
+  backup and delay reads, and `accounts::signability::SignabilityRead` (the class at `latest`, the
+  restriction over `advisory::restriction` in the extension's read order, then a guardian's escape,
+  period and backup or a 2FA signer's delay), exported as `WalletCore::account_signability`
+  (`AccountSignabilityRead`, passive). A failed deployment or restriction read signs, a failed
+  recovery read drops only the recovery state, as there. The core reads the class once where the
+  extension reads it twice, and reuses the restriction's `get_deferred_remove_signers`. Pinned by
+  `extension-account-recovery.jsonl`'s `escape` and `signability` blocks
+  (`account_recovery_parity.rs`).
 
 - **A15 Adding accounts after onboarding (accounts).**
   *Extension.* (1) An account the phrase alone does not reproduce (a guardian, another salt, a

@@ -1,6 +1,7 @@
 //! Every integration test, as one binary: one link of bramble-core instead of one per file.
 //! Run one file's tests with `cargo test -p bramble-core --test integration <file>::`.
 
+mod account_recovery_parity;
 mod accounts_support;
 mod allowances_support;
 #[cfg(feature = "testing")]

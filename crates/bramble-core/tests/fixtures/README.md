@@ -197,6 +197,17 @@ blocks run `readAccountPortfolio` over a stubbed balance read, `curatedProbe` on
 clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`. The documents'
 custom tokens and balances are the generator's.
 
+A seventeenth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
+Braavos 2FA, and Home's signability read) comes from Bramble `8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a`
+(`fixtures/a14-account-recovery`, cut from `main` at `c53fee765`, not yet merged), which adds
+`scripts/mobile-parity-account-recovery/`, wires it into `generate-mobile-parity-vectors.ts`,
+adds a drift test and changes no other code. Its `escape` block runs `readEscapeState` over each
+escape shape; `argentReview`, `argentSubmit`, `braavosReview` and `braavosSubmit` drive the
+background's own review and submit handlers (the hashes signed, the writes, the activity rows);
+`signability` drives `wallet.accountSignability`. Every read is the production one over a canned
+node, each request recorded with the reply fed; a request whose fetch failed is named in
+`transport`. The guardian, 2FA signer, escape times, delays and clocks are the generator's.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -273,6 +284,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-multisig-refresh.jsonl` | `mobile-parity-multisig-refresh/` | `5642986e165f138bbb80a13d4ace3a555d03c38a0f048e4abaafc49417eb4e1b` |
 | `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
+| `extension-account-recovery.jsonl` | `mobile-parity-account-recovery/` | `ce72c30ba1333e7d3ae38be83bcf6e77ff11e72cbfc4c703b34dadf22d5248d9` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -312,6 +324,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
+`extension-account-recovery.jsonl` (`account_recovery_parity.rs`, its `escape` and `signability`
+blocks; the review and submit blocks wait for the recovery plan),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up

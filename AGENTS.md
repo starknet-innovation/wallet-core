@@ -214,6 +214,10 @@ Grep first; extend in place rather than adding a sibling.
   `ffi_nft_watched.rs` (the list in `nfts.v1.json`; `watch_nft` takes a finished
   `NftOwnershipRead`, never an `owned` flag) and `ffi_nft_send.rs` (`prepare_nft_transfer`,
   `NftTransfer::plan` into `TransferPlan`). Images only: the HTML animation never crosses.
+- A Ready account's guardian escape and a Braavos 2FA-removal delay (selectors, `escape_state`,
+  `guardian_backup`, `braavos_delay`) are `send::escape`; Home's read-only verdict is
+  `accounts::signability::SignabilityRead`, exported as `WalletCore::account_signability`
+  (`account_signability.rs`).
 - Native staking lives in `crates/wallet-core/src/staking/`: the pinned chain read
   (`read::StakingRead`, decoders and `verify_staking_pool` in `decode`), Starkscan's directory
   and positions (`directory`, `positions`, the shared `coverage` rule), the rows (`view`), the
