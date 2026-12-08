@@ -80,7 +80,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A14–A18 (A16 waits for a flag), and the decisions owed (see
+- **The audit's open findings**: A14, A15, A17 and A18 (A16 done: core and export; the apps' wiring is Bramble's), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -574,7 +574,7 @@ but are recorded nowhere.
   extension's own document; local overrides are not ported (no flag allows one), but a
   snapshot's `killed` keeps the kill-beats-override order visible. A kill hides the journey's
   entry in the app; the core refuses nothing.
-  *A16a done* (this PR): `wallet-core`'s `flags` (`contract`: the closed-world payload;
+  *A16a done* (`parity/a16a-flags`): `wallet-core`'s `flags` (`contract`: the closed-world payload;
   `verify`: `canonical_json`, `decode_base64url`, `TrustedKeys`, `verify_document`;
   `evaluate`: `flag_bucket`, `draw_bucket`, `evaluate`, `kills`, `killed_defaults`; `client`:
   `FlagClient` with `refresh`, `answer`, `snapshot`), unit tests with RFC 8032's vectors.
@@ -589,6 +589,18 @@ but are recorded nowhere.
   reads as U+FFFD, so such a document's canonical bytes differ and it is refused as
   `bad-signature` where the extension says `malformed` (no field the contract accepts can hold
   one, so both refuse it).
+  *A16b done* (this PR): `bramble-core`'s `flags.rs` (`BUNDLED_FLAGS`, `TRUSTED_FLAG_KEYS`,
+  `FEATURE_FLAG_URL`, `FLAG_POLICY`) and, behind `mobile`, `ffi_flags.rs`: `FeatureFlags`
+  (`new(data_dir)`, `refresh(now_ms, force)`, `answer(outcome, now_ms)`,
+  `snapshot(chain, version, now_ms)` into `FeatureFlagSnapshot { flags, killed, sequence,
+  source }`), state in `feature-flags.json` and `feature-flag-bucket.json`. Replayed by
+  `flags_parity.rs` against Bramble's `extension-flags.jsonl` (every line; the lone-surrogate
+  document compared as refused only). The apps refresh on foreground and every 30 minutes
+  while in the foreground (forced); the core throttles. Mobile reads the shared
+  `production.json` and passes no version: any version-gated rule then never turns a flag on
+  here, so a kill-only flag under one reads off on mobile. A document of mobile's own would
+  need a publisher change; the URL is one constant. Kill-only `swap.enabled` is the one flag,
+  and nothing in the apps reads it yet (as in the extension).
 
 - **A17 Sponsored account deployment (issues 431/706, PRs #768/#806; P14).**
   *Extension.* `background/accounts/sponsored-deployment.ts`: the foundation pays a new
@@ -760,7 +772,7 @@ screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279)
 recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293);
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
 A11 (#301, #302; A11c, privately held tokens, deferred); the rest as product decides;
-A16 waits until a flag gates something mobile ships.
+A16 was decided 2026-12-08 and built (`flags`, `FeatureFlags`).
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity
