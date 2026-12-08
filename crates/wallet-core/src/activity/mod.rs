@@ -9,6 +9,7 @@ pub mod detail;
 pub mod feed;
 pub mod observation;
 pub mod relay;
+pub mod relay_signatures;
 pub mod retention;
 pub mod store;
 
