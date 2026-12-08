@@ -446,6 +446,7 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
         step = submit.advance(tx_reply(rpc_id, result)).unwrap();
     }
 
+    super::callsets_refresh_tests::a_refresh_journals_a_proof_found_on_chain(pair, &id);
     let restarted = new_core(&pair.dirs[0]);
     restarted.unlock(PASSWORD.into()).unwrap();
     let read = restarted.multisig_intent_read(id.clone(), NOW).unwrap();
@@ -479,7 +480,7 @@ fn tx_reply(id: u64, value: Value) -> crate::StepReply {
     )
 }
 
-fn finish_state(read: &crate::MultisigStateRead, guids: &[String], nonce: &str) {
+pub(super) fn finish_state(read: &crate::MultisigStateRead, guids: &[String], nonce: &str) {
     let mut signers = vec![json!(format!("0x{:x}", guids.len()))];
     signers.extend(guids.iter().map(|guid| json!(guid)));
     for result in [

@@ -1,7 +1,7 @@
 //! UniFFI surface for Nostr identity, contacts, shared accounts, and coordination
-//! (`docs/nostr-multisig.md` §3). Only public values cross: the coordination private key, the
-//! phrase, gift-wrap plaintext, and raw relay events stay in the core, and coordination reports
-//! counts. Every `WalletCore` method here needs an unlocked session.
+//! (Bramble's `mobile/docs/nostr-multisig.md` §3). Only public values cross: the coordination
+//! private key, the phrase, gift-wrap plaintext, and raw relay events stay in the core, and
+//! coordination reports counts. Every `WalletCore` method here needs an unlocked session.
 
 use std::sync::Arc;
 
@@ -15,10 +15,8 @@ use crate::multisig_store::{self, Deployment, Observed, PublicConfig, Record};
 use crate::multisig_tx_ops::refused;
 use crate::networks::NetworkId;
 use crate::nostr_relay;
-use crate::{felt, multisig_constants, multisig_guard, nostr, CoreError, WalletCore};
+use crate::{felt, multisig_constants, nostr, CoreError, WalletCore};
 use wallet_core::accounts::multisig_signers::SignerDiscovery;
-use wallet_core::send::multisig_intent::ConfigSnapshot;
-use wallet_core::send::multisig_reconcile::matches_chain;
 
 /// `MULTISIG_LIMITS` plus the registry cap.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -99,7 +97,7 @@ pub fn multisig_limits() -> MultisigLimits {
     }
 }
 
-fn not_found() -> CoreError {
+pub(crate) fn not_found() -> CoreError {
     CoreError::InvalidInput {
         reason: "shared account not found".into(),
     }
@@ -184,7 +182,7 @@ impl WalletCore {
     /// An `Available` read's keys (`discoverArgentSigners`): `currentConfig` when every GUID
     /// resolves to a key the account linked (`signers`), a local key or a same-network contact's,
     /// a non-Stark signer never resolving; else the GUIDs kept as `observed`.
-    fn resolve_joined(
+    pub(crate) fn resolve_joined(
         &self,
         read: &MultisigAuthorityRead,
         id: &str,
@@ -350,67 +348,6 @@ impl WalletCore {
         // Under the session, as `rename_multisig`: the hold orders every write to the file.
         self.with_session(false, |_| {
             multisig_store::upsert_joined(self.data_dir(), record, observed)
-        })?;
-        self.view_by_id(&id)
-    }
-
-    /// The extension's `refreshMultisig` for a saved account, after a finished authority read of
-    /// it. Only an `Available` read changes anything: this wallet's own accepted signer changes
-    /// that lead to the chain's authority are taken up (`reconcileArgentCurrentConfig`); a
-    /// deployment the chain matches becomes `currentConfig`, and an account with no keys is
-    /// resolved as `add_multisig` resolves one; submitted intents settle from their activity rows;
-    /// and open intents frozen on another authority are stored stale (`Config`), so no card
-    /// offers Sign on them. A signer change nobody here proposed keeps the stored keys.
-    /// `signers` (a finished `MultisigSignerRead` of the same read) helps only an account with no
-    /// keys yet, as `enrichArgentAddressOnlyWatch` uses discovery; its `unsupported_signers` is
-    /// the extension's `unsupported-signers` report whatever the account holds.
-    pub fn refresh_multisig(
-        &self,
-        read: Arc<MultisigAuthorityRead>,
-        signers: Option<Arc<MultisigSignerRead>>,
-    ) -> Result<MultisigRecord, CoreError> {
-        self.require_unlocked()?;
-        let dir = self.data_dir();
-        let id = multisig_store::record_id(read.network(), &read.address())?;
-        let record = multisig_store::load(dir)?
-            .records
-            .into_iter()
-            .find(|record| record.id == id)
-            .ok_or_else(not_found)?;
-        let (Some(MultisigAuthorityStatus::Available), Some((threshold, guids))) =
-            (read.status(), read.authority())
-        else {
-            return self.view_by_id(&id);
-        };
-        let class = multisig_constants::argent_multisig_class();
-        let chain = ConfigSnapshot::new(class, threshold, &guids);
-        // Resolved before the hold, which it takes itself; only a record with no configuration
-        // needs it, and the reconcile cannot give one a configuration.
-        let joined = match multisig_store::stored_config(&record) {
-            None => Some(self.resolve_joined(&read, &id, signers.as_deref())?),
-            Some(_) => None,
-        };
-        // Under the session, as every write to the file: the hold orders them.
-        self.with_session(false, |_| {
-            let record = multisig_guard::reconcile(dir, &record, &chain)?;
-            match (multisig_store::stored_config(&record), joined) {
-                (Some(stored), _) if record.current_config.is_none() => {
-                    if matches_chain(&stored, &chain) {
-                        // A lost compare-and-set race is fine: the extension ignores it too.
-                        let _ = multisig_store::advance_config(dir, &id, &stored, stored.clone())?;
-                    }
-                }
-                (None, Some((current_config, observed))) => {
-                    let joined = Record {
-                        current_config,
-                        ..record
-                    };
-                    multisig_store::upsert_joined(dir, joined, observed)?;
-                }
-                _ => {}
-            }
-            multisig_guard::settle(dir, &id)?;
-            multisig_guard::mark_config_stale(dir, &id, &chain)
         })?;
         self.view_by_id(&id)
     }

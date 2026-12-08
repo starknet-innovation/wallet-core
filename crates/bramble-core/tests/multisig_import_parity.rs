@@ -36,13 +36,8 @@ const WALLET_LEVEL: &[(&str, &str)] = &[
     ),
 ];
 
-/// Where the core answers differently, with its answer: "another account class", which both
-/// refuse before any snapshot is compared, the extension naming the pinned class and the core's
-/// authority read answering that the config is unavailable.
-const DIVERGENCES: &[(&str, &str)] = &[(
-    "another account class",
-    "Argent multisig config unavailable",
-)];
+/// The extension's `divergence` lines, with the core's answer: none left.
+const DIVERGENCES: &[(&str, &str)] = &[];
 
 /// Where the extension shows what its read threw, the core has its fixed fallback sentence
 /// (`ImportError::AuthorityUnavailable`): the host's error text never reaches it.

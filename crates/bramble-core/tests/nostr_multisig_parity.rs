@@ -1,4 +1,4 @@
-//! Nostr and multisig parity with the extension (`docs/nostr-multisig.md` §6.2).
+//! Nostr and multisig parity with the extension (Bramble's `mobile/docs/nostr-multisig.md` §6.2).
 //! `tests/fixtures/nostr-multisig-parity.json` is written by `bun run mobile:parity` through the
 //! extension's own modules and re-checked by `tests/conformance/mobile-nostr-parity.test.ts`.
 //! `tests/regression/rust-gift-wrap.json` goes the other way: this suite writes it when

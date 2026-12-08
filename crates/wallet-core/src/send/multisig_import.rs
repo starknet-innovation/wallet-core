@@ -19,7 +19,7 @@ use super::call_decode::Known;
 use super::multisig_intent::{ConfigSnapshot, IntentPackage, SigningIntent};
 use super::multisig_review::{review_calls, CallReviewError};
 use crate::accounts::multisig::ArgentMultisigClass;
-use crate::accounts::multisig_read::MultisigAuthorityRead;
+use crate::accounts::multisig_read::{MultisigAuthorityRead, MultisigAuthorityStatus};
 use crate::accounts::multisig_records::{authority, stored_config, PublicConfig, Record};
 use crate::felt;
 use crate::js::felt::same_felt;
@@ -38,6 +38,9 @@ pub enum ImportError {
     /// The authority read did not end `Available`. The extension shows whatever its read threw;
     /// this is its fixed fallback sentence (`currentArgentIntentContext`'s catch).
     AuthorityUnavailable,
+    /// The chain's class at the address is not the pinned multisig class, or not a felt (the
+    /// read ended `UnsupportedClass`): `getConfig`'s refusal, which the extension shows.
+    UnsupportedClass,
     /// The chain's authority is not the intent's snapshot (`sameConfig`).
     ConfigChanged,
     /// The chain's nonce is not the prepared one (`NONCE_NOT_CURRENT`).
@@ -58,6 +61,7 @@ impl ImportError {
             Self::UnknownAccount => "Argent multisig not found",
             Self::ReadForAnotherAccount => "Argent multisig authority read is for another account",
             Self::AuthorityUnavailable => "Argent multisig config unavailable",
+            Self::UnsupportedClass => "Account is not the pinned Argent Multisig 0.2 class",
             Self::ConfigChanged => "Argent multisig intent is stale after a configuration change",
             Self::NonceNotCurrent => "Argent multisig intent nonce is no longer current",
             Self::Review(error) => error.message(),
@@ -171,7 +175,13 @@ pub fn require_current(
     {
         return Err(ImportError::ReadForAnotherAccount);
     }
-    let (threshold, signer_guids) = read.authority().ok_or(ImportError::AuthorityUnavailable)?;
+    let (threshold, signer_guids) = match read.authority() {
+        Some(authority) => authority,
+        None if read.status() == Some(MultisigAuthorityStatus::UnsupportedClass) => {
+            return Err(ImportError::UnsupportedClass)
+        }
+        None => return Err(ImportError::AuthorityUnavailable),
+    };
     if ConfigSnapshot::new(class, threshold, &signer_guids) != intent.config_snapshot {
         return Err(ImportError::ConfigChanged);
     }

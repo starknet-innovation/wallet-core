@@ -258,6 +258,16 @@ pub(crate) fn observe(
     record: &Record,
     intent: &SigningIntent,
 ) -> Result<(), CoreError> {
+    let _file = maturity::lock_file();
+    observe_held(wallet, record, intent)
+}
+
+/// [`observe`] for a caller already holding the maturity file lock.
+pub(crate) fn observe_held(
+    wallet: &WalletCore,
+    record: &Record,
+    intent: &SigningIntent,
+) -> Result<(), CoreError> {
     if intent.prepared.proof_facts.is_none() {
         return Ok(());
     }
@@ -271,7 +281,6 @@ pub(crate) fn observe(
     let hash =
         felt::parse_canonical_non_zero(&intent.prepared.transaction_hash).ok_or_else(invalid)?;
     let scope = MaturityScope::of(route.network, &account, route.pool).ok_or_else(invalid)?;
-    let _file = maturity::lock_file();
     let maturity = maturity::MaturityAccess::new(wallet);
     let host = maturity.host();
     let store = MaturityStore::new(host.storage);

@@ -225,7 +225,7 @@ fn an_import_needs_an_available_read_of_its_own_account() {
 }
 
 #[test]
-fn every_read_end_but_available_is_authority_unavailable() {
+fn every_read_end_but_available_is_refused() {
     let ready = ready();
     let package = lying(&ready);
     let (_, _, nonce) = chain(&ready);
@@ -246,24 +246,27 @@ fn every_read_end_but_available_is_authority_unavailable() {
         }
         read
     };
-    for (read, status) in [
+    for (read, status, refusal) in [
         (
             ended(Value::Null, None),
             MultisigAuthorityStatus::Undeployed,
+            ImportError::AuthorityUnavailable,
         ),
         (
             ended(json!("0x1"), None),
             MultisigAuthorityStatus::UnsupportedClass,
+            ImportError::UnsupportedClass,
         ),
         (
             ended(json!(class().class_hash()), Some(json!([]))),
             MultisigAuthorityStatus::InvalidConfig,
+            ImportError::AuthorityUnavailable,
         ),
     ] {
         assert_eq!(read.status(), Some(status));
         assert_eq!(
             import_stored(&package, &account(), None, &read, &nonce),
-            Err(ImportError::AuthorityUnavailable),
+            Err(refusal),
             "{status:?}"
         );
     }

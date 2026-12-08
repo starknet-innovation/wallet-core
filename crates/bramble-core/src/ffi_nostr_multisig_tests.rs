@@ -1,6 +1,6 @@
 //! Flow tests for the Nostr and multisig surface: joins over recorded RPC bodies, the trust
 //! judgement (including a saved contact forging a snapshot), and the checkpoint rules the review
-//! fixed (`docs/nostr-multisig.md` §4, §5).
+//! fixed (Bramble's `mobile/docs/nostr-multisig.md` §4, §5).
 
 use super::*;
 use crate::ffi_coordination::{CoordinationSyncOutcome, CoordinationSyncStep};
@@ -464,7 +464,7 @@ fn a_non_stark_signer_is_reported_and_stays_watch_only() {
         .add_multisig(read.clone(), Some(signers.clone()))
         .unwrap();
     assert!(!joined.has_current_config);
-    let refreshed = core.refresh_multisig(read, Some(signers)).unwrap();
+    let refreshed = core.refresh_multisig(read, Some(signers), None).unwrap();
     assert!(!refreshed.has_current_config);
 }
 

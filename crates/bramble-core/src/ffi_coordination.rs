@@ -1,6 +1,7 @@
-//! UniFFI surface for Nostr coordination (`docs/nostr-multisig.md` §3.4): relay selection, and one
-//! "Check for updates" as a sans-IO plan the host drives with its WebSockets and RPC. Gift-wrap
-//! plaintext and raw events stay in the core; only counts and intent ids come back.
+//! UniFFI surface for Nostr coordination (Bramble's `mobile/docs/nostr-multisig.md` §3.4): relay
+//! selection, and one "Check for updates" as a sans-IO plan the host drives with its WebSockets
+//! and RPC. Gift-wrap plaintext and raw events stay in the core; only counts and intent ids come
+//! back.
 //!
 //! Sharing a stored intent (`share_multisig_intent`, the extension's
 //! `wallet.shareArgentMultisigIntent`) is the other direction: the core picks the recipients and
