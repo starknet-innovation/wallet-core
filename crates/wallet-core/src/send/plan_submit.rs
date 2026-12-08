@@ -13,6 +13,7 @@ use super::judge::{self, Answer, ChainAnswer, EstimateAnswer, Observation, Write
 use super::plan::{
     DeploymentFor, Expect, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal,
 };
+use super::plan_deploy::refusal_code;
 use super::plan_device::{InvokeWrite, SignFor};
 use super::plan_probe::{Outcome, Probe};
 use super::plan_review::with_reason;
@@ -27,16 +28,6 @@ use crate::kms::StarkSignature;
 pub(super) enum Settled {
     Bounds(Bounds),
     Refused(Code),
-}
-
-pub(super) fn refusal_code(refusal: FeeRefusal) -> Code {
-    match refusal {
-        FeeRefusal::BoundsOutOfRange => Code::BoundsOutOfRange,
-        FeeRefusal::UnrecognisedUnit => Code::UnrecognisedFeeUnit,
-        // A malformed estimate throws a non-RPC error in starknet.js, which `withRpcWrite`
-        // reports as a preparation failure.
-        FeeRefusal::Malformed => Code::PreparationUnavailable,
-    }
 }
 
 /// `settledResourceBounds` / `checkedDeploymentBounds`: the entry's bounds, only when the spend
