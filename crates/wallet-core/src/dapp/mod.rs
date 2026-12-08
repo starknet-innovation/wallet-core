@@ -40,7 +40,10 @@ pub use error::WalletRpcError;
 pub use grants::OriginGrant;
 pub use invoke::InvokeLimits;
 pub use origin_history::OriginHistory;
-pub use outside_execution::{review_outside_execution, OutsideExecutionReview, Stage};
+pub use outside_execution::{
+    outside_execution_terms, review_outside_execution, OutsideExecutionReview,
+    OutsideExecutionTerms, Stage, OUTSIDE_EXECUTION_DOMAIN,
+};
 pub use phishing_feed::{FeedHealth, FeedPolicy, PhishingFeed};
 pub use queue::{ApprovalId, ApprovalQueue, QueueLimits};
 pub use request::{read_request, Method, Request, RequestPolicy};

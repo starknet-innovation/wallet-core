@@ -56,6 +56,70 @@ const V2: Shape = Shape {
     revision: Revision::One,
 };
 
+/// `OUTSIDE_EXECUTION_DOMAIN`: the SNIP-9 domain name both revisions sign under. A message under
+/// any other domain hashes differently from what the account checks, so its nonce says nothing.
+pub const OUTSIDE_EXECUTION_DOMAIN: &str = "Account.execute_from_outside";
+
+/// `OutsideExecutionTerms`: what one signed outside execution commits to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideExecutionTerms {
+    pub call_count: usize,
+    /// `ANY_CALLER` is the shortstring felt for "any relayer".
+    pub caller: Felt,
+    /// Unix seconds; `None` when the bound is past `Number.MAX_SAFE_INTEGER`, too large to be a
+    /// real deadline.
+    pub execute_before: Option<u64>,
+    /// The felt the account marks used when the execution runs.
+    pub nonce: Felt,
+    /// [`Revision::Zero`] for the v1 layout (`calls`), [`Revision::One`] for v2 (`Calls`).
+    pub revision: Revision,
+}
+
+/// Each term's field name and canonical type, per layout: nonce, caller, deadline.
+const V1_TERMS: [(&str, &str); 3] = [
+    ("nonce", "felt"),
+    ("caller", "felt"),
+    ("execute_before", "felt"),
+];
+const V2_TERMS: [(&str, &str); 3] = [
+    ("Nonce", "felt"),
+    ("Caller", "ContractAddress"),
+    ("Execute Before", "u128"),
+];
+
+/// `outsideExecutionTerms`: the terms of a well-formed outside execution under the SNIP-9
+/// domain, read with the hash's encoder, or `None` for any other message, a malformed one, or
+/// one whose calls cannot be read exactly.
+pub fn outside_execution_terms(value: &JsValue) -> Option<OutsideExecutionTerms> {
+    let calls = outside_execution_calls(value).ok()??;
+    let is_object = |value: &&JsValue| matches!(value, JsValue::Object(_));
+    let domain = value.get("domain").filter(is_object)?;
+    let message = value.get("message").filter(is_object)?;
+    if domain.get("name").and_then(JsValue::as_str) != Some(OUTSIDE_EXECUTION_DOMAIN) {
+        return None;
+    }
+    // `outside_execution_calls` settled the layout: exactly one of `calls` and `Calls` is a list.
+    let (terms, shape) = match message.get(V1.calls) {
+        Some(JsValue::Array(_)) => (V1_TERMS, &V1),
+        _ => (V2_TERMS, &V2),
+    };
+    let [nonce, caller, before] =
+        terms.map(|(name, ty)| felt_as(message.get(name)?, ty, shape.revision));
+    let before = before?;
+    Some(OutsideExecutionTerms {
+        call_count: calls.len(),
+        caller: caller?,
+        execute_before: (before <= Felt::from(MAX_SAFE_INTEGER))
+            .then(|| u64::try_from(before).ok())
+            .flatten(),
+        nonce: nonce?,
+        revision: shape.revision,
+    })
+}
+
+/// `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
 /// Where the review runs: when the card is queued, or again just before the key is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
