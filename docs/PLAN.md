@@ -824,6 +824,12 @@ but are recorded nowhere.
   leak there is the relay fee's withdrawal in the deposited token, known only from a relay quote
   the core does not make for a batch it does not serve. Pinned by Bramble #1158
   (`extension-strk20-requests.jsonl`'s `read` block, `strk20_requests_parity.rs`).
+  *Done* (the spec `register`): `PageRequest::Strk20Register { spec }` tells a
+  `wallet_strk20InvokeTransaction` of one `register` action from `mc_strk20Register`; the spec
+  one on an account already registered, here or by another wallet, is answered 114 with no
+  `data` (`STRK20_ALREADY_REGISTERED`), where `mc_strk20Register` keeps 163 for another wallet's
+  registration. Its card is the ordinary register card, the answer coming after approval (the
+  notice's departure below). Pinned by `dapp_strk20.rs` over the `register` block's answers.
 
 - **A20 A refresh looks up stale signed intents (P1).**
   *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,

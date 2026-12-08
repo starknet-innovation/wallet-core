@@ -63,7 +63,7 @@ pub(super) fn read(params: Option<&str>) -> Result<PageRequest, WalletRpcError> 
         .ok_or_else(invalid)?;
     if matches!(actions, [action] if only(action, &["type"]) && action.get("type").and_then(JsValue::as_str) == Some("register"))
     {
-        return Ok(PageRequest::Strk20Register);
+        return Ok(PageRequest::Strk20Register { spec: true });
     }
     // What the extension refuses gets its answer; what it accepts and the core does not serve
     // yet (a deposit, a batch without one invoke, an amount the reviewed actions cannot hold)

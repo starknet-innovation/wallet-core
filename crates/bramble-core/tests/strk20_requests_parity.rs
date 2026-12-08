@@ -91,7 +91,7 @@ fn the_reader_answers_what_the_extension_refuses_and_admits() {
         } else if REGISTER.contains(&name) {
             assert_eq!(line["request"], "register", "{name}");
             assert!(
-                matches!(answer, Ok(PageRequest::Strk20Register)),
+                matches!(answer, Ok(PageRequest::Strk20Register { spec: true })),
                 "{name}: {answer:?}"
             );
         } else if let Some((_, why)) = DEPARTURES.iter().find(|(n, _)| *n == name) {

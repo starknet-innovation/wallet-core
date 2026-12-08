@@ -341,3 +341,57 @@ fn expiry_and_account_changes_stop_strk20_work() {
 
 #[path = "dapp_strk20/shadow.rs"]
 mod shadow;
+
+/// Drives an approved registration card to its registry read and answers it with `key`.
+fn registered_answer(dapp: &DappSession, card: &str, key: &str) -> DappReply {
+    let mut step = dapp.approve_strk20(card.into(), NOW);
+    loop {
+        step = match step {
+            DappStrk20Step::Prepare {
+                step: Strk20ProofStep::Rpc { id, purpose, .. },
+                ..
+            } => {
+                let answer = match purpose {
+                    Strk20ProofPurpose::ChainId => json!(MAINNET_CHAIN),
+                    Strk20ProofPurpose::Maturity => json!(7010),
+                    Strk20ProofPurpose::Readiness => json!("0x123"),
+                    Strk20ProofPurpose::Registration => json!([key]),
+                    _ => panic!("unexpected proof RPC"),
+                };
+                rpc(dapp, card, id, answer)
+            }
+            DappStrk20Step::Settled { mut replies } => return replies.remove(0).reply,
+            _ => panic!("expected the registry read, then the answer"),
+        }
+    }
+}
+
+/// The spec `register` (`wallet_strk20InvokeTransaction` with one `register` action) on an
+/// account already registered, here or by another wallet, is the extension's
+/// `STRK20_ALREADY_REGISTERED`: 114 with no data. `mc_strk20Register` keeps 163 for another
+/// wallet's registration (A19; `extension-strk20-requests.jsonl`'s `register` block).
+#[test]
+fn the_spec_register_on_a_registered_account_is_an_invalid_request() {
+    let (own, _) = bramble_core::testing::strk20_viewing_public_key(
+        crate::wallet_privacy_support::PHRASE,
+        starknet_wallet_core::accounts::Ladder::Account,
+        0,
+        NetworkId::Mainnet,
+    )
+    .unwrap();
+    let spec = Some(r#"{"actions":[{"type":"register"}]}"#);
+    for (method, params, key, expected) in [
+        ("wallet_strk20InvokeTransaction", spec, own.as_str(), 114),
+        ("wallet_strk20InvokeTransaction", spec, "0x1", 114),
+        ("mc_strk20Register", None, "0x1", 163),
+    ] {
+        let (_dir, wallet) = wallet();
+        let dapp = connected(&wallet);
+        let card = request(&dapp, method, params, 7);
+        let reply = registered_answer(&dapp, &card, key);
+        assert_eq!(code(&reply), expected, "{method} {key}");
+        if let DappReply::Error { data, .. } = &reply {
+            assert_eq!(data, &None, "{method} {key}");
+        }
+    }
+}
