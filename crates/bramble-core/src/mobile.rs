@@ -60,6 +60,7 @@ mod ffi_nft_read;
 mod ffi_nft_send;
 mod ffi_nft_watched;
 mod ffi_nostr_multisig;
+mod ffi_relay_signatures;
 mod ffi_staking;
 mod ffi_staking_action;
 mod files;
@@ -253,6 +254,9 @@ pub use wallet::{AccountInfo, RecoveryPhrase, SecurityStatus, WalletCore, Wallet
 pub use wallet_accounts::AccountRecord;
 
 // Portfolio and activity (mobile/docs/portfolio-activity.md).
+pub use ffi_relay_signatures::{
+    RelayRefreshStep, RelaySignatureRefresh, RelaySignatureRow, RelaySignatureStatus,
+};
 pub use history::activity::{
     activity_csv, activity_csv_file_name, activity_fee_text, activity_value_text, ActivityEntry,
     ActivityOrigin, FailureNotice, FeePayer, RelayExecution, SubmittedPrice, TransactionFee,
