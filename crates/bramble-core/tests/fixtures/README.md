@@ -199,17 +199,18 @@ custom tokens and balances are the generator's.
 
 A seventeenth exception: `extension-relay-signatures.jsonl` (audit A18, outside executions signed
 for relay) comes from Bramble `0e9c04682942ee28688e22befd487b6ee09a70f8`
-(`fixtures/a18-relay-signatures`, cut from `main` at `c53fee765`, not yet merged), which adds
+(`fixtures/a18-relay-signatures`, cut from `main` at `c53fee765`; #1163, merged into `main` as
+`ba40d57085d35fd19035ef56d5db38175373e995`, byte-identical there), which adds
 `scripts/mobile-parity-relay-{signatures,status}.ts`, wires them into
-`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `terms`
-block is `outsideExecutionTerms` over starknet.js's `outsideExecution.getTypedData` documents and
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `terms` block
+is `outsideExecutionTerms` over starknet.js's `outsideExecution.getTypedData` documents and
 hand-changed ones; `record` drives `recordRelaySignature` (with each account family),
-`updateStatuses` and `list` over `createRelaySignatureLog` and a memory store on an injected
-clock, with the stored array after each step; `refresh` runs `refreshRelaySignatures` over a
-seeded log and a provider stub that logs each read in order (a `node` throw is starknet.js's
-`RpcError`, a `transport` throw a failed POST); `rows` is each record's words from the side
-panel's catalog and formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and
-replies are the generator's.
+`updateStatuses` and `list` over `createRelaySignatureLog` and a memory store on an injected clock,
+with the stored array after each step; `refresh` runs `refreshRelaySignatures` over a seeded log and
+a provider stub that logs each read in order (a `node` throw is starknet.js's `RpcError`, a
+`transport` throw a failed POST); `rows` is each record's words from the side panel's catalog and
+formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and replies are the
+generator's.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
