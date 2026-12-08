@@ -199,7 +199,8 @@ fn held_curated_tokens_are_tracked_as_the_extension_tracks_them() {
                 let requested = [ids(&tracked), ids(&candidates)].concat();
                 assert_eq!(json!(requested), case["requested"], "{name}");
                 let account = "0x1234".to_string();
-                balance_requests(1, account, candidates.clone()).unwrap();
+                let requests = balance_requests(1, account, candidates.clone()).unwrap();
+                assert_eq!(requests.len(), candidates.len(), "{name}");
                 let replies = candidates.iter().enumerate().map(|(i, t)| {
                     let address = &t.address;
                     let balance = balances.as_object().unwrap().iter();
@@ -256,7 +257,11 @@ fn the_curated_registry_is_the_extensions() {
         assert_eq!(known.len(), want.len());
         for (token, row) in known.iter().zip(want) {
             assert_eq!(json!(token.id), row["id"]);
-            assert_eq!(is_token_config(token), !row["record"].is_null());
+            // The record the extension builds is the registry entry itself.
+            let record = json!({ "address": token.address, "decimals": token.decimals,
+                                 "name": token.name, "networkId": row["record"]["networkId"],
+                                 "symbol": token.symbol });
+            assert!(is_token_config(token) && row["record"] == record, "{row}");
             let spam = !token_spam_reasons(catalogs().registry, token.clone()).is_empty();
             assert_eq!(json!(spam), row["spam"], "{row}");
         }
