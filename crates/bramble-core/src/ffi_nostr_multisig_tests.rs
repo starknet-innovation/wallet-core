@@ -464,7 +464,7 @@ fn a_non_stark_signer_is_reported_and_stays_watch_only() {
         .add_multisig(read.clone(), Some(signers.clone()))
         .unwrap();
     assert!(!joined.has_current_config);
-    let refreshed = core.refresh_multisig(read, Some(signers)).unwrap();
+    let refreshed = core.refresh_multisig(read, Some(signers), None).unwrap();
     assert!(!refreshed.has_current_config);
 }
 

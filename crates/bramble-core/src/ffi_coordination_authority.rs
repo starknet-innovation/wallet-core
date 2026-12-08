@@ -28,7 +28,7 @@ pub(super) fn proof_observation_read(
         IntentLookups {
             intent_id: intent.id.clone(),
             now_ms: now.saturating_mul(1000),
-            prepared_nonce: intent.prepared.nonce.clone(),
+            prepared_nonce: Some(intent.prepared.nonce.clone()),
             own: Some(hash),
             stale: vec![hash],
             lookups: None,

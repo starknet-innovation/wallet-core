@@ -155,12 +155,16 @@ enum Nonce {
 /// What a read made for one stored intent asks after the nonce (`WalletCore::
 /// multisig_intent_read`): the signed hashes the extension's `currentArgentIntentContext` looks
 /// up. When the nonce moved past the intent, its own hash (`nonceMismatch`); when it is still the
-/// intent's, the hashes of its calls' stale versions (`refuseSigningResend`).
+/// intent's, the hashes of its calls' stale versions (`refuseSigningResend`). A refresh's read
+/// (`WalletCore::multisig_refresh_read`) has no prepared nonce and always asks for `stale`, the
+/// account's stale intents that recovery reads (`recoverStaleIntentsFor`).
 pub(crate) struct IntentLookups {
+    /// The intent's id; for a refresh's read, the multisig's.
     pub intent_id: String,
     /// When the host started the read: the time a row journaled from it is filed at.
     pub now_ms: u64,
-    pub prepared_nonce: String,
+    /// The intent's prepared nonce; `None` for a refresh's read.
+    pub prepared_nonce: Option<String>,
     /// The intent's own hash, when it is fully signed (only then can it have been sent).
     pub own: Option<Felt>,
     /// Its calls' stale versions that recovery reads (`needs_lookup`).
@@ -182,13 +186,14 @@ impl State {
         };
         let intent = self.intent.as_mut()?;
         if intent.lookups.is_none() {
-            let hashes = if !same_felt(&felt::canonical(&nonce), &intent.prepared_nonce) {
-                match intent.own {
-                    Some(own) if nonce_moved_past(&nonce, &intent.prepared_nonce) => vec![own],
-                    _ => Vec::new(),
+            let hashes = match &intent.prepared_nonce {
+                Some(prepared) if !same_felt(&felt::canonical(&nonce), prepared) => {
+                    match intent.own {
+                        Some(own) if nonce_moved_past(&nonce, prepared) => vec![own],
+                        _ => Vec::new(),
+                    }
                 }
-            } else {
-                intent.stale.clone()
+                _ => intent.stale.clone(),
             };
             intent.lookups = Some(HashLookups::new(LOOKUP_ID, hashes));
         }
@@ -256,12 +261,27 @@ impl MultisigStateRead {
         }
     }
 
-    /// The intent this read was made for and what its lookups found (`None` for a plain read).
+    /// The intent this read was made for and what its lookups found (`None` for a plain read
+    /// and for a refresh's, which no sign or submit can take).
     pub(crate) fn intent(&self) -> Option<(String, u64, HashLookups)> {
         let mut state = self.state();
+        state.intent.as_ref()?.prepared_nonce.as_ref()?;
         let lookups = state.lookups().cloned()?;
         let intent = state.intent.as_ref()?;
         Some((intent.intent_id.clone(), intent.now_ms, lookups))
+    }
+
+    /// A finished refresh's read: the multisig it was made for, when the host started it, the
+    /// nonce, and what its lookups found. `None` for any other read, or before it finished.
+    pub(crate) fn refreshed(&self) -> Option<(String, u64, Felt, HashLookups)> {
+        let (_, nonce) = self.finished()?;
+        let mut state = self.state();
+        let lookups = state.lookups().cloned()?;
+        let intent = state
+            .intent
+            .as_ref()
+            .filter(|intent| intent.prepared_nonce.is_none())?;
+        Some((intent.intent_id.clone(), intent.now_ms, nonce, lookups))
     }
 }
 

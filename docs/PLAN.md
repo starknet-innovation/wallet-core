@@ -837,6 +837,18 @@ but are recorded nowhere.
   extension's order; the host reads the authority twice. A rejected hash is judged on that
   read's nonce, and a reverted proof-bearing intent's pool write is journaled, as the
   extension does.
+  *Done*: `WalletCore::multisig_refresh_read` starts a `MultisigStateRead` with no prepared
+  nonce, which looks up every `needs_lookup` intent of the account in id order, as the
+  extension's registry lists them, and which no sign or submit takes; `refresh_multisig` takes
+  it as an optional last argument (`stale`, default none, so a host that passes nothing refreshes
+  as before), after the reconcile and before `settle`, under the maturity file lock then the
+  session (`multisig_tx_recover::recover_on_refresh`). Each intent goes through `recover_stale`
+  and `multisig_guard::apply`; a proof-bearing version found accepted or reverted is journaled in
+  the maturity store first (`observe_held`), a failure there never stopping the rest, as
+  `journalPoolWrite`. A rejected hash is judged on the read's nonce, where the extension reads it
+  again. A read for another multisig or for an intent is refused; an unfinished one recovers
+  nothing. The host reads the authority twice. Pinned by Bramble #1157
+  (`extension-multisig-refresh.jsonl`'s `recover` block, `multisig_refresh_parity.rs`).
 
 ##### Decisions to record
 

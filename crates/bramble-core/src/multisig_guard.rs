@@ -402,7 +402,7 @@ impl WalletCore {
         let lookups = IntentLookups {
             intent_id: intent.id.clone(),
             now_ms,
-            prepared_nonce: intent.prepared.nonce.clone(),
+            prepared_nonce: Some(intent.prepared.nonce.clone()),
             own: felt::parse(&intent.prepared.transaction_hash).filter(|_| full),
             // The intent itself among them, when it is a stale version: found, it was sent.
             stale: lookups_for(&intents, &intent.account_id, &intent.prepared.calls),

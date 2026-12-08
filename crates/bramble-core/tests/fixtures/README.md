@@ -163,6 +163,17 @@ block runs `mergeReconciledHistory` over a seeded log with a stubbed status read
 the rows returned and the whole log after. The byte budget is not in it: mobile bounds its own
 file in its own bytes (`activity::retention`). Every row is the generator's.
 
+A fourteenth exception: `extension-multisig-refresh.jsonl` (audit A20, and A8's owed line) comes
+from Bramble `b3d229fb51e533bd9692b136b2c7ea12a0f91fe6` (`fixtures/a20-refresh-recovery`, #1157,
+cut from `main` at `2d6eed691`, not yet merged), which adds
+`scripts/mobile-parity-multisig-refresh/` and its drift test and changes no other code. Its
+`recover` block runs the background's own `wallet.refreshMultisig` over a seeded registry, its
+status and nonce reads the production ones over a canned node and its authority read a stub
+answering the record's own configuration: per refresh, the requests with the replies fed, the
+intents and the activity log after. Its `signers` block runs `getArgentMultisigSignerPublicKeys`
+over a production provider on the same canned node. The multisig and its members are G5's; the
+chain's blocks, events and the webauthn GUID are the generator's.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -236,6 +247,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `caf1f0a53a7eda7a3a63afbc53b559c2b693e2e9deb447936695bdb87e9318c1` |
 | `extension-activity-backfill.jsonl` | `mobile-parity-activity-backfill.ts` | `2b78ee9a654e01c76f8039ed187d6a47b47f8f6469b4d89b39b42a187e29207b` |
 | `extension-activity-upkeep.jsonl` | `mobile-parity-activity-upkeep.ts` | `bffbab4e29ed08773fa63e119d693e12b29db98507da7d3209e5a2e479f94e6a` |
+| `extension-multisig-refresh.jsonl` | `mobile-parity-multisig-refresh/` | `5642986e165f138bbb80a13d4ace3a555d03c38a0f048e4abaafc49417eb4e1b` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -270,6 +282,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 (`gateway_refusal_parity.rs`), `extension-node-rejection.jsonl` (`node_rejection_parity.rs`),
 `extension-activity-backfill.jsonl` (`activity_backfill_parity.rs`),
 `extension-activity-upkeep.jsonl` (`activity_upkeep_parity.rs`),
+`extension-multisig-refresh.jsonl` (`multisig_refresh_parity.rs`, its `recover` block; the
+`signers` block is not read yet),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
