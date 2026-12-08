@@ -121,7 +121,7 @@ fn as_runtime(request: &PageRequest) -> (&'static str, Value) {
     let request = match request {
         PageRequest::GrantedAccounts => return ("wallet.getGrantedAccounts", json!({})),
         PageRequest::RequestAccounts => return ("wallet.requestAccounts", json!({})),
-        PageRequest::Strk20Register => return ("wallet.strk20Register", json!({})),
+        PageRequest::Strk20Register { .. } => return ("wallet.strk20Register", json!({})),
         PageRequest::Strk20Invoke(_) => panic!("invoke has separate flow coverage"),
         PageRequest::Spec(request) => request,
     };

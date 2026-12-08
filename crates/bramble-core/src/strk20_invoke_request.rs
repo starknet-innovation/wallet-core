@@ -10,13 +10,11 @@ use starknet_wallet_core::privacy::proof::{CollectPolicy, InvokeArg, ReviewedAct
 use starknet_wallet_core::send::calls::Call;
 use starknet_wallet_core::{felt, Felt};
 
-use super::{strk20_batch, PageRequest, PROVIDER_BUDGET};
+use super::strk20_batch::{self, MAX_CALLDATA, MAX_SHADOW_CALLS};
+use super::{PageRequest, PROVIDER_BUDGET};
 #[cfg(feature = "mobile")]
 use crate::strk20::shadow_dapp_name;
 use crate::strk20::{invoke_calldata_item, listable_shadow_nonce};
-
-const MAX_SHADOW_CALLS: usize = 16;
-const MAX_CALLDATA: usize = 4_096;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvokeRequest {
@@ -63,7 +61,7 @@ pub(super) fn read(params: Option<&str>) -> Result<PageRequest, WalletRpcError> 
         .ok_or_else(invalid)?;
     if matches!(actions, [action] if only(action, &["type"]) && action.get("type").and_then(JsValue::as_str) == Some("register"))
     {
-        return Ok(PageRequest::Strk20Register);
+        return Ok(PageRequest::Strk20Register { spec: true });
     }
     // What the extension refuses gets its answer; what it accepts and the core does not serve
     // yet (a deposit, a batch without one invoke, an amount the reviewed actions cannot hold)

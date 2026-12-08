@@ -616,6 +616,17 @@ but are recorded nowhere.
   leak there is the relay fee's withdrawal in the deposited token, known only from a relay quote
   the core does not make for a batch it does not serve. Pinned by Bramble #1158
   (`extension-strk20-requests.jsonl`'s `read` block, `strk20_requests_parity.rs`).
+  *Done* (the spec `register`): `PageRequest::Strk20Register { spec }` tells a
+  `wallet_strk20InvokeTransaction` of one `register` action from `mc_strk20Register`; the spec
+  one on an account already registered, here or by another wallet, is answered 114 with no
+  `data` (`STRK20_ALREADY_REGISTERED`), where `mc_strk20Register` keeps 163 for another wallet's
+  registration. Its card is the ordinary register card, the answer coming after approval (the
+  notice's departure below). Pinned by `dapp_strk20.rs` over the `register` block's answers.
+  *Departure* (the notice): recorded in `docs/dapp-host.md`'s "What is not here". The extension
+  holds an unservable request on a close-only notice and answers its refusal when it is closed
+  (113 on expiry); the core shows the ordinary card and answers the refusal's code after
+  approval, without the `data` the extension gives services that are not set up. Either way no
+  site learns the person's setup before they act. The `notice` block is not replayed.
 
 - **A20 A refresh looks up stale signed intents (P1).**
   *Extension.* Every refresh runs `recoverStaleIntentsFor` (`multisig-ops.ts:452`,

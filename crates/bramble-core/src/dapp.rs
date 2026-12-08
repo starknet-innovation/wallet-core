@@ -98,7 +98,11 @@ pub enum PageRequest {
     /// `mc_requestAccounts`: `wallet_requestAccounts`, answered with the accounts view
     /// (`{ accounts, ok }`) rather than addresses.
     RequestAccounts,
-    Strk20Register,
+    /// A registration: `mc_strk20Register`, or (`spec`) `wallet_strk20InvokeTransaction` with
+    /// one `register` action, which the extension answers 114 when the account is registered.
+    Strk20Register {
+        spec: bool,
+    },
     Strk20Invoke(strk20_invoke_request::InvokeRequest),
 }
 
@@ -117,7 +121,7 @@ pub fn read_page_request(
     match method {
         "mc_accounts" => no_params().map(|()| PageRequest::GrantedAccounts),
         "mc_requestAccounts" => no_params().map(|()| PageRequest::RequestAccounts),
-        "mc_strk20Register" => no_params().map(|()| PageRequest::Strk20Register),
+        "mc_strk20Register" => no_params().map(|()| PageRequest::Strk20Register { spec: false }),
         "wallet_strk20InvokeTransaction" => strk20_invoke_request::read(params),
         _ => read_request(method, params, &DAPP_POLICY).map(PageRequest::Spec),
     }
@@ -202,7 +206,7 @@ mod tests {
         }
         assert_eq!(
             read_page_request("mc_strk20Register", None),
-            Ok(PageRequest::Strk20Register)
+            Ok(PageRequest::Strk20Register { spec: false })
         );
     }
 

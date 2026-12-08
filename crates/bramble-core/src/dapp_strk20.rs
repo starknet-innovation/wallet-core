@@ -25,16 +25,22 @@ use crate::privacy::shadow::{CommitmentRead, CommitmentStep};
 use crate::wallet::guard;
 use crate::{
     felt, NetworkId, PrivacyReadPlan, PrivacyReply, PrivacyStep, SendStep, StepReply,
-    Strk20ProofSession, Strk20ProofStep, TransferPlan, TransferReview,
+    Strk20ProofError, Strk20ProofSession, Strk20ProofStep, TransferPlan, TransferReview,
 };
 use wallet_core::catalog::TokenInfo;
 use wallet_core::Felt;
 
 pub(crate) enum Strk20Request {
-    Register,
+    /// `spec`: asked as `wallet_strk20InvokeTransaction`'s `register` action.
+    Register {
+        spec: bool,
+    },
     Invoke(InvokeRequest),
     Balances(Vec<String>),
-    ShadowCommitment { label: String, nonce: Option<Felt> },
+    ShadowCommitment {
+        label: String,
+        nonce: Option<Felt>,
+    },
 }
 
 pub(crate) struct Strk20Card {
@@ -59,7 +65,7 @@ impl Strk20Card {
                 actions: private_invoke::summaries(request),
                 address_poisoning: self.address_poisoning,
             },
-            Strk20Request::Register => DappCard::Strk20Register {
+            Strk20Request::Register { .. } => DappCard::Strk20Register {
                 account_id,
                 address,
                 network,
@@ -240,6 +246,7 @@ impl DappSession {
         reply: DappStrk20Reply,
     ) -> Result<DappStrk20Step, DappReply> {
         let network = flight.card.network;
+        let spec = matches!(flight.card.request, Strk20Request::Register { spec: true });
         let now_ms = self.wallet.now().monotonic_ms;
         match (&mut flight.work, reply) {
             (Work::Invoke(plan), DappStrk20Reply::Privacy { reply }) => {
@@ -284,7 +291,16 @@ impl DappSession {
                 }
             }
             (Work::Prove(plan), DappStrk20Reply::Privacy { reply }) => {
-                match plan.advance(reply).map_err(|_| refused())? {
+                // The spec `register` on a registered account is the extension's
+                // `STRK20_ALREADY_REGISTERED` (another wallet's too): 114, where
+                // `mc_strk20Register` keeps 163.
+                let registered = |failure| match failure {
+                    Strk20ProofError::AlreadyRegistered | Strk20ProofError::OtherWallet if spec => {
+                        error(WalletRpcError::invalid_request_payload())
+                    }
+                    _ => refused(),
+                };
+                match plan.advance(reply).map_err(registered)? {
                     Strk20ProofStep::Review { mut plan, .. } => {
                         Arc::get_mut(&mut plan).ok_or_else(refused)?.dapp_origin =
                             Some(flight.origin.clone());
@@ -390,7 +406,7 @@ impl DappSession {
             )
             .map(|plan| Work::Invoke(Box::new(plan))),
             Strk20Request::Invoke(_) => None,
-            Strk20Request::Register => self
+            Strk20Request::Register { .. } => self
                 .wallet
                 .clone()
                 .prepare_strk20_registration(card.account_id.clone())
