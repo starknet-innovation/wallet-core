@@ -189,9 +189,9 @@ A sixteenth exception: `extension-tokens-upkeep.jsonl` (audit A11, removing toke
 held ones) comes from Bramble `fee8b1e8097345f43905a01666f55db4ffb53d38` (`fixtures/a11-tokens`,
 #1159, cut from `main` at `2d6eed691`, not yet merged), which adds
 `scripts/mobile-parity-tokens-upkeep{,-held,-shared}.ts`, wires them into
-`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `remove` block drives `wallet.removeToken`, `upsertToken` and
-`setTokenHidden` through `handleTokenOps` and the store over seeded documents, recording the
-document after each step; `removedQuery` is `wasTokenRemoved`, `stored` whether a stored
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `remove`
+block drives `wallet.removeToken`, `upsertToken` and `setTokenHidden` through `handleTokenOps`
+and the store over seeded documents, recording the document after each step; `removedQuery` is `wasTokenRemoved`, `stored` whether a stored
 `removedTokens` loads. Its `held`, `probe`, `heldRegistry`, `privateRead` and `privateHeld`
 blocks run `readAccountPortfolio` over a stubbed balance read, `curatedProbe` on an injected
 clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`. The documents'
