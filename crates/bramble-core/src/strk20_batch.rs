@@ -13,9 +13,9 @@ use starknet_wallet_core::{felt, Felt};
 /// `STRK20_LIMITS.actions`.
 const MAX_ACTIONS: usize = 32;
 /// `STRK20_LIMITS.shadowAccountCalls`.
-const MAX_SHADOW_CALLS: usize = 16;
+pub(crate) const MAX_SHADOW_CALLS: usize = 16;
 /// `STRK20_LIMITS.actionCalldataItems` and `invokeCalldataFelts`.
-const MAX_CALLDATA: usize = 4_096;
+pub(crate) const MAX_CALLDATA: usize = 4_096;
 
 /// One action as the batch rule reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]

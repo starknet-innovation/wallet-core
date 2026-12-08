@@ -10,13 +10,11 @@ use starknet_wallet_core::privacy::proof::{CollectPolicy, InvokeArg, ReviewedAct
 use starknet_wallet_core::send::calls::Call;
 use starknet_wallet_core::{felt, Felt};
 
-use super::{strk20_batch, PageRequest, PROVIDER_BUDGET};
+use super::strk20_batch::{self, MAX_CALLDATA, MAX_SHADOW_CALLS};
+use super::{PageRequest, PROVIDER_BUDGET};
 #[cfg(feature = "mobile")]
 use crate::strk20::shadow_dapp_name;
 use crate::strk20::{invoke_calldata_item, listable_shadow_nonce};
-
-const MAX_SHADOW_CALLS: usize = 16;
-const MAX_CALLDATA: usize = 4_096;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvokeRequest {
