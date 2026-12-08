@@ -573,6 +573,27 @@ but are recorded nowhere.
   or 41 selections has no counterpart, so those compare with the vault service's), the rows.
   The extension has no "still finding your accounts" state; mobile refuses this import there
   ("finish finding your accounts first") and restores through `restore_recovered_accounts`.
+  *A15b done* (this PR): the lookup, not yet the write. `wallet_core::accounts::owner_read`
+  is `getAccountOwner` sans-IO (chain proved, one accepted block pinned and re-pinned on JSON-RPC
+  24, three attempts; the family's reader for a class the caller lists; anything else
+  unreadable). `bramble-core`'s `address_import.rs` holds the extension's refusal texts, the
+  two-source `verdict`, `record_class_hash` and `find_owner_key` (both ladders per index for
+  Argent, the address axis for Braavos, below `max_scanned_indexes`, never the agent index);
+  `networks::owner_sources` is D4's split (the witness is the first bundled endpoint that
+  `rpcEndpointClass` calls `foundation`; the primary is the configured list without it, so a
+  custom endpoint never answers for both). `AddressLookup` (`address_lookup.rs`) runs it round
+  by round on the unlocked wallet's phrase (first run's vault holds the typed phrase, so one
+  export serves both screens): the owner round on both sources, then the scan's advisory reads
+  for the match through `accounts::advisory`, and returns a `RecoveryCandidate` with
+  `by_address` (key ending in the address) or the refusal. Replayed by `address_import_tests.rs`
+  (`read`, `sources`, `verdict`) and `address_import_parity.rs` (`find`) over
+  `extension-address-import.jsonl`. Departures: `starknet_chainId` and
+  `starknet_blockHashAndNumber` carry `params: []` where starknet.js omits them; the advisory
+  reads go through the primary endpoints where the extension's use the full configured list
+  (the witness is in that list only as a fallback); Argent owner types are compared as felts,
+  where the extension compares the strings the two nodes returned; a lookup ends `Locked` on a
+  lock where the extension answers "wallet locked". Nothing writes yet: a selection still
+  carries no address (A15c).
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed

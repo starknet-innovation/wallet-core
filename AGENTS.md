@@ -122,6 +122,9 @@ Grep first; extend in place rather than adding a sibling.
   Bramble's rows and restore checks are `bramble-core`'s `recovery.rs` (`derive_selections`), the
   session's scan `recovery_scan.rs` (a row the vault holds is `already_added`); adding the
   wallet's own accounts after onboarding is `WalletCore::import_own_accounts` (`own_accounts.rs`).
+  Who controls a pasted address is `accounts::owner_read` (one source); the two-source proof,
+  its refusal texts and the phrase's key match are `bramble-core`'s `address_import.rs`, the
+  sources `networks::owner_sources`, and the lookup the apps drive `address_lookup::AddressLookup`.
 - Argent multisig accounts are `accounts::multisig` (GUIDs, normalised config, calldata, address,
   over a caller's `ArgentMultisigClass`), `accounts::multisig_records` (the extension's
   `ArgentMultisigRecord` and its validators), `accounts::multisig_read` (the pinned-block

@@ -24,6 +24,8 @@ mod account_store;
 mod account_validate;
 mod account_visibility;
 mod activity;
+mod address_import;
+mod address_lookup;
 mod allowances;
 mod argent_multisig;
 mod avatar;
@@ -124,6 +126,7 @@ pub use account_names::{
     account_display_name, account_label, account_preview_label, friendly_account_name,
     is_account_label,
 };
+pub use address_lookup::{AddressLookup, AddressLookupRequests};
 pub use allowances::{
     allowance_entries_per_scope, AllowanceList, AllowanceListing, AllowanceNotice, AllowanceSource,
     AllowanceView,

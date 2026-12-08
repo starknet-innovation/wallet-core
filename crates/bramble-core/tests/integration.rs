@@ -35,6 +35,7 @@ mod activity_fee;
 mod activity_feed_parity;
 mod activity_parity;
 mod activity_upkeep_parity;
+mod address_import_parity;
 mod allowances;
 mod allowances_log_parity;
 mod allowances_on_accept;
