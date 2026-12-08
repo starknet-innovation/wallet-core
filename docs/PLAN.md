@@ -432,7 +432,17 @@ but are recorded nowhere.
   fails the whole read on one token; privately held tokens (`trackPrivatelyHeldTokens`) wait,
   since the private read takes catalog tokens only and widening it changes the bindings.
   Mobile does not seed USDC (a held one is tracked by the probe), and ETH and STRK keep no
-  `removable` field: the core's refusal is the only rule.
+  `removable` field: the core's refusal is the only rule. Settled 2026-12-08: native USDC still
+  never counts against the added-token cap (`PortfolioPolicy::cap_exempt_tokens`, the
+  extension's `isDefaultTrackedToken`), so a held one is tracked at the cap as there; other
+  curated tokens count.
+  *A11a done* (this PR): `TokenPreferences::remove`, `was_removed` and `removedTokens`
+  (`portfolio::token_removal`), the built-in rule (`is_built_in`) shared with `require_room`,
+  exported as `TokenPreferences::remove`; replayed by `token_upkeep_parity.rs` (the `remove`,
+  `removedQuery` and `stored` blocks). A stored `removedTokens` the extension refuses ("Invalid
+  stored preferences") reads here as the defaults, as every unreadable `preferences.json`
+  already does, and the next write replaces it; whether an unreadable file should instead be
+  kept and refused is a separate question for all of `preferences.json`, not A11's.
 
 - **A12 The node's reason for a refusal (#974/#975; P9).**
   *Extension.* `nodeRejectionReason` (`starknet/src/rpc/node-rejection.ts`) keeps the node's

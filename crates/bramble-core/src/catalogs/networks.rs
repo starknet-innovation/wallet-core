@@ -24,6 +24,10 @@ pub const LEGITIMATE_ALIASES: [(&str, &[&str]); 1] = [(
 
 /// The wallet gateway's host (`rpcEndpointClass`, `rpc-diagnostics.ts`): only a write answered
 /// from it may be the gateway's coded refusal (`judge::write_refusal`). Not in `networks.json`.
+/// Mainnet's native USDC, which the extension seeds (`DEFAULT_TRACKED_TOKENS`) and mobile does
+/// not: `PORTFOLIO_POLICY` keeps it outside the added-token cap.
+pub const NATIVE_USDC: &str = "0x033068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb";
+
 pub const WALLET_GATEWAY_HOSTS: &[&str] = &["wallet.nodes.starknet.org"];
 
 /// An ERC-20 the wallet home queries by default.

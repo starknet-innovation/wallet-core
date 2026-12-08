@@ -14,6 +14,7 @@ pub mod prices;
 pub mod registry;
 pub mod snapshots;
 pub mod token_meta;
+pub mod token_removal;
 pub mod token_sources;
 pub mod tokens;
 pub mod wire;
@@ -37,6 +38,9 @@ pub struct PortfolioPolicy {
     /// The most tokens the person or sites may add on one network, beyond the network's own
     /// (`MAX_ADDED_TOKENS_PER_NETWORK`).
     pub max_added_tokens: usize,
+    /// Tokens that never count against `max_added_tokens` though the network does not list them
+    /// (the extension's `isDefaultTrackedToken` beyond ETH and STRK: native USDC, which it seeds).
+    pub cap_exempt_tokens: &'static [(NetworkId, &'static str)],
 }
 
 /// A policy for this crate's unit tests; `bramble-core`'s tests run Bramble's.
@@ -46,6 +50,7 @@ pub(crate) const TEST_POLICY: PortfolioPolicy = PortfolioPolicy {
     price_api_base: "https://api.coingecko.com/api/v3",
     price_network: NetworkId::Mainnet,
     max_added_tokens: 3,
+    cap_exempt_tokens: &[],
 };
 
 #[cfg(test)]

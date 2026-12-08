@@ -51,6 +51,9 @@ pub(super) struct Prefs {
     pub(super) hidden: Vec<String>,
     /// `dappTokenIds`: tracked tokens a site added, which the review does not trust (audit 171).
     pub(super) dapp: Vec<String>,
+    /// `removedTokens`: `NETWORK:canonical-address` of each token the person removed, oldest
+    /// first; absent until the first removal (`token_removal.rs`).
+    pub(super) removed: Option<Vec<String>>,
     currency: DisplayCurrency,
     explorer_fallback: Vec<(NetworkId, bool)>,
 }
@@ -70,6 +73,7 @@ impl Prefs {
             tokens,
             hidden: Vec::new(),
             dapp: Vec::new(),
+            removed: None,
             currency: DisplayCurrency::Usd,
             explorer_fallback: Vec::new(),
         }
@@ -104,7 +108,7 @@ pub fn parse_token(value: &JsValue) -> Option<TokenConfig> {
     is_token_config(&token).then_some(token)
 }
 
-fn is_token_id(id: &str) -> bool {
+pub(super) fn is_token_id(id: &str) -> bool {
     (1..=200).contains(&utf16_len(id))
 }
 
@@ -132,6 +136,11 @@ fn parse_prefs(value: &JsValue) -> Option<Prefs> {
         None => Vec::new(),
         Some(ids) => token_ids(ids)?,
     };
+    // Absent in files written before the first removal.
+    let removed = match value.get("removedTokens") {
+        None => None,
+        Some(keys) => Some(token_ids(keys)?),
+    };
     let currency = DisplayCurrency::from_code(value.get("displayCurrency")?.as_str()?)?;
     let mut explorer_fallback = Vec::new();
     for (key, allowed) in value.get("explorerFallback")?.as_object()? {
@@ -144,6 +153,7 @@ fn parse_prefs(value: &JsValue) -> Option<Prefs> {
         tokens,
         hidden,
         dapp,
+        removed,
         currency,
         explorer_fallback,
     })
@@ -262,6 +272,7 @@ impl<'a> TokenPreferences<'a> {
         if spam && !prefs.hidden.contains(&token.id) {
             prefs.hidden.push(token.id.clone());
         }
+        self.lift_removal(&token);
         Ok(AddTokenOutcome {
             token,
             hidden_as_spam: spam,
@@ -350,6 +361,9 @@ impl<'a> TokenPreferences<'a> {
         // Written only once a site has added a token, as the extension keeps it absent.
         if !prefs.dapp.is_empty() {
             doc["dappTokenIds"] = json!(prefs.dapp);
+        }
+        if let Some(removed) = &prefs.removed {
+            doc["removedTokens"] = json!(removed);
         }
         Some(doc.to_string())
     }

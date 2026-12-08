@@ -163,6 +163,7 @@ mod strk20_support;
 mod swap;
 mod swap_parity;
 mod token_parity;
+mod token_upkeep_parity;
 mod transactions_block_pin;
 mod transactions_device;
 mod transactions_gateway_refusal;
