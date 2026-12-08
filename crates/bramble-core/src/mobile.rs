@@ -235,6 +235,7 @@ pub use send::gasless::{
 };
 pub use send::gasless_offers::GaslessBalance;
 pub use send::plan::TransferPlan;
+pub use send::recovery::{recovery_refusal_message, RecoveryReview, RecoveryStep, ReplacedEscape};
 pub use send::revoke::{AllowanceRevoke, RevokeError};
 pub use send::swap::{SwapError, SwapQuoteView, SwapReview, TokenSwap};
 pub use send::types::{

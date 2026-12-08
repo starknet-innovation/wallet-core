@@ -20,7 +20,7 @@ use starknet_wallet_core::send::escape::{
 use starknet_wallet_core::send::plan::Account;
 use starknet_wallet_core::{felt, Felt, NetworkId};
 
-fn lines(block: &str) -> Vec<Value> {
+pub(crate) fn lines(block: &str) -> Vec<Value> {
     let path = format!(
         "{}/tests/fixtures/extension-account-recovery.jsonl",
         env!("CARGO_MANIFEST_DIR")
@@ -89,7 +89,7 @@ fn the_escape_block_reads_as_the_extension_reads_it() {
 }
 
 /// The send account the extension's record names, with Bramble's catalog.
-fn account(record: &Value) -> (Account, bool) {
+pub(crate) fn account(record: &Value) -> (Account, bool) {
     let family = match record["accountContractType"].as_str().unwrap() {
         "argent" => AccountFamily::Argent,
         "braavos" => AccountFamily::Braavos,
@@ -106,7 +106,7 @@ fn account(record: &Value) -> (Account, bool) {
     (account, class == catalog().braavos_deployment)
 }
 
-fn selector_of(params: &Value) -> Option<Felt> {
+pub(crate) fn selector_of(params: &Value) -> Option<Felt> {
     felt::parse(params["request"]["entry_point_selector"].as_str()?)
 }
 

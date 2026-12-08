@@ -146,6 +146,9 @@ impl Plan {
             Expect::SubmitNonce => match judge::nonce(answer) {
                 Some(nonce) => {
                     self.work.nonce = nonce;
+                    if let Some(step) = self.sign_recovery_query(host, true) {
+                        return step;
+                    }
                     if self.is_invoke() {
                         let deployed = self.work.submit_deployed;
                         self.rpc(
@@ -255,6 +258,9 @@ impl Plan {
     }
 
     fn on_invoke_estimate(&mut self, answer: Option<Answer>) -> SendStep {
+        if self.recovery_fee_changed(&answer) {
+            return self.refuse_recovery(super::recovery::RecoveryRefusal::FeeChanged);
+        }
         let deployed = self.work.submit_deployed;
         let Some(reviewed) = self.work.reviewed_fee else {
             return self.fail(Code::ReviewedFeeRequired, None);

@@ -48,6 +48,8 @@ pub(crate) enum Expect {
     /// An Argent multisig invoke: `get_threshold`, then `get_signer_guids` (`plan_probe_multisig`).
     MultisigThreshold(Probe),
     MultisigSigners(Probe),
+    /// A recovery's reads after the account-state read (`plan_probe_recovery`).
+    Recovery(Probe, super::plan_probe_recovery::RecoveryRead),
     ReviewNonce,
     ReviewEstimate,
     ReviewDeployNonce,
@@ -312,7 +314,11 @@ impl Plan {
         // The plan holds a batch to its own account, network and policy, whatever the host built
         // it with: reviewed for another account, a call to this one would not have been refused;
         // on another network, its known tokens and trusted addresses are not this one's.
-        if let Kind::Invoke(invoke) = &self.kind {
+        // A recovery is held to its one fixed self-call instead (`recovery_gate`).
+        if let Some(step) = self.recovery_gate() {
+            return step;
+        }
+        if let (Kind::Invoke(invoke), None) = (&self.kind, self.recovery()) {
             let checked = super::invoke::check(&self.account.address, &invoke.calls, &self.policy);
             let own =
                 invoke.sender == self.account.address && invoke.network == self.account.network;
@@ -349,7 +355,8 @@ impl Plan {
             | Expect::DeferredRemoval(_)
             | Expect::BlockTime(_)
             | Expect::MultisigThreshold(_)
-            | Expect::MultisigSigners(_) => self.on_probe_reply(expect, answer),
+            | Expect::MultisigSigners(_)
+            | Expect::Recovery(..) => self.on_probe_reply(expect, answer),
             Expect::ReviewChain
             | Expect::ReviewNonce
             | Expect::ReviewEstimate
