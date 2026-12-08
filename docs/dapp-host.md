@@ -228,4 +228,13 @@ until it expires.
 
 - `wallet_addDeclareTransaction` is refused (163) on mobile, by decision (`docs/PLAN.md`, P16).
 - STRK20 proof preparation for site submission and wallet-owned shadow balance scans and sweeps remain P15 follow-ups.
+- The extension's STRK20 notice (`strk20-notice.ts`). The extension holds a STRK20 request it
+  cannot serve on a card that can only be closed, with the reason: private services not set up,
+  another wallet's registration, a full shadow record table, or a request that failed (a Ledger
+  account, an account already registered, a failed check). It answers the site only when the
+  card is closed, with the refusal (114 or 163), or expires (113). The core has no such card: the
+  ordinary STRK20 card is shown, and the refusal's code is answered after approval (113 on denial
+  or expiry). The extension's 163 for services that are not set up carries the reason as `data`;
+  the core's does not. Either way the site learns nothing about the person's setup before they
+  act.
 - The inpage provider script, the WebView bridge and the approval screens are Bramble's.
