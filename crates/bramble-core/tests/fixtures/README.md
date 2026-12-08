@@ -198,15 +198,17 @@ clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`.
 custom tokens and balances are the generator's.
 
 A seventeenth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
-Braavos 2FA, and Home's signability read) comes from Bramble `8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a`
-(`fixtures/a14-account-recovery`, cut from `main` at `c53fee765`, not yet merged), which adds
-`scripts/mobile-parity-account-recovery/`, wires it into `generate-mobile-parity-vectors.ts`,
-adds a drift test and changes no other code. Its `escape` block runs `readEscapeState` over each
-escape shape; `argentReview`, `argentSubmit`, `braavosReview` and `braavosSubmit` drive the
-background's own review and submit handlers (the hashes signed, the writes, the activity rows);
-`signability` drives `wallet.accountSignability`. Every read is the production one over a canned
-node, each request recorded with the reply fed; a request whose fetch failed is named in
-`transport`. The guardian, 2FA signer, escape times, delays and clocks are the generator's.
+Braavos 2FA, and Home's signability read) comes from Bramble
+`8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a` (`fixtures/a14-account-recovery`, cut from `main` at
+`c53fee765`; #1165, merged into `main` as `8e988a8179deb045e074acf46b7c3007fc81f4fc`, byte-identical
+there), which adds `scripts/mobile-parity-account-recovery/`, wires it into
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `escape` block
+runs `readEscapeState` over each escape shape; `argentReview`, `argentSubmit`, `braavosReview` and
+`braavosSubmit` drive the background's own review and submit handlers (the hashes signed, the
+writes, the activity rows); `signability` drives `wallet.accountSignability`. Every read is the
+production one over a canned node, each request recorded with the reply fed; a request whose fetch
+failed is named in `transport`. The guardian, 2FA signer, escape times, delays and clocks are the
+generator's.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
