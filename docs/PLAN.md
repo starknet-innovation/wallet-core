@@ -68,7 +68,8 @@ environment's reviewer (checked 2026-12-08), and the runs for `v0.3.0` and `v0.9
 Mobile pins a git tag, so it does not depend on crates.io.
 From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
 that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
-The latest tag is `v0.15.0` (2026-12-07, #264–#289), and `main` has had A13b–c (#293, #294) since.
+The latest tag is `v0.16.0` (2026-12-09, #293–#310, #313, #314: A11, A13b–c, A14, A15a and
+A16–A20).
 Breaking changes that mobile took without a migration, because it had no users yet: `v0.4.0`'s
 v13 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys
 changing for about 0.4% of phrases under Krusty 3 (#58, #59).
