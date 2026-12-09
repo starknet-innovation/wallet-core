@@ -137,6 +137,8 @@ impl DappSession {
             card,
             waiters,
             reviewed_account_id,
+            // A safe integer of ms, or no relay row (the log refuses a time past a `Date`'s).
+            approved_at_ms: now_ms as u64,
         };
         if multisig {
             return self.start_multisig_sign(approval_id, approved);

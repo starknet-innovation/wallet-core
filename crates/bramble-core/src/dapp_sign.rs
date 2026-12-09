@@ -90,6 +90,8 @@ pub(crate) struct SignCard {
     flags: Vec<RiskFlag>,
     /// Reviewed for a presented multisig (`dapp_multisig_sign.rs`), not a vault account.
     pub(crate) multisig: bool,
+    /// An outside execution's relay row is read from chain: Argent and OpenZeppelin only.
+    pub(crate) relay_checkable: bool,
 }
 
 impl SignCard {
@@ -327,14 +329,22 @@ fn admit(
 ) -> Result<SignCard, WalletRpcError> {
     let record = granted_signer(site, payload)?;
     let network = record.network();
-    card_for(
+    let card = card_for(
         &record.id,
         &record.address,
         network,
         typed_data,
         inputs,
         false,
-    )
+    )?;
+    let relay_checkable = matches!(
+        record.family(),
+        AccountFamily::Argent | AccountFamily::OpenZeppelin
+    );
+    Ok(SignCard {
+        relay_checkable,
+        ..card
+    })
 }
 
 /// The card `typed_data` queues as for the account `account_id` at `address` on `network`: the
@@ -371,6 +381,7 @@ pub(crate) fn card_for(
         call_summaries,
         flags,
         multisig,
+        relay_checkable: false,
     })
 }
 
@@ -410,13 +421,14 @@ fn sign(
     signature_json(record, &signature.r, &signature.s).map(Signed::Json)
 }
 
-/// An approved typed-data card: its site, the card, the requests waiting on it, and the account
-/// the person reviewed it for.
+/// An approved typed-data card: its site, the card, the requests waiting on it, the account the
+/// person reviewed it for, and when (the host's wall clock, for a relay row).
 pub(crate) struct Approved {
     pub(crate) origin: String,
     pub(crate) card: Box<SignCard>,
     pub(crate) waiters: Vec<Waiter>,
     pub(crate) reviewed_account_id: String,
+    pub(crate) approved_at_ms: u64,
 }
 
 impl Approved {
@@ -461,7 +473,7 @@ impl DappSession {
             Ok(signed.map(|signed| (signed, generation)))
         });
         match signed.unwrap_or_else(|_| Err(refused())) {
-            Ok((Signed::Json(json), _)) => approved.answer(Ok(json)),
+            Ok((Signed::Json(json), _)) => approved.signed(self.wallet.data_dir(), json),
             Ok((Signed::Device(start), generation)) => {
                 self.start_device(approval_id, approved, start, generation)
             }

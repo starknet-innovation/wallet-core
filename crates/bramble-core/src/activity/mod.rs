@@ -16,6 +16,7 @@ use wallet_core::send::judge::TxStatus;
 use crate::files::Directory;
 
 mod feed;
+pub(crate) mod relay_signatures;
 
 /// Serialises every read-modify-write of the file within the process.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
@@ -29,9 +30,10 @@ pub(crate) fn with_log<T>(dir: &Path, f: impl FnOnce(&mut ActivityLog<'_>) -> T)
 }
 
 /// Removes every activity file (wallet deletion): the store, a leftover write-then-rename
-/// temporary, and every quarantined `activity.v1.corrupt-<n>.json`, since each can hold
-/// addresses, recipients, amounts, and hashes.
+/// temporary, every quarantined `activity.v1.corrupt-<n>.json`, and the relay-signature log,
+/// since each can hold addresses, recipients, amounts, and hashes.
 pub(crate) fn remove(dir: &Path) {
+    relay_signatures::remove(dir);
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let _ = fs::remove_file(dir.join(ACTIVITY_FILE));
     let _ = fs::remove_file(dir.join(format!("{ACTIVITY_FILE}.tmp")));

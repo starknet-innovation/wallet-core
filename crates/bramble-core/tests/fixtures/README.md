@@ -197,6 +197,20 @@ blocks run `readAccountPortfolio` over a stubbed balance read, `curatedProbe` on
 clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`. The documents'
 custom tokens and balances are the generator's.
 
+A seventeenth exception: `extension-relay-signatures.jsonl` (audit A18, outside executions signed
+for relay) comes from Bramble `0e9c04682942ee28688e22befd487b6ee09a70f8`
+(`fixtures/a18-relay-signatures`, cut from `main` at `c53fee765`; #1163, merged into `main` as
+`ba40d57085d35fd19035ef56d5db38175373e995`, byte-identical there), which adds
+`scripts/mobile-parity-relay-{signatures,status}.ts`, wires them into
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `terms` block
+is `outsideExecutionTerms` over starknet.js's `outsideExecution.getTypedData` documents and
+hand-changed ones; `record` drives `recordRelaySignature` (with each account family),
+`updateStatuses` and `list` over `createRelaySignatureLog` and a memory store on an injected clock,
+with the stored array after each step; `refresh` runs `refreshRelaySignatures` over a seeded log and
+a provider stub that logs each read in order (a `node` throw is starknet.js's `RpcError`, a
+`transport` throw a failed POST); `rows` is each record's words from the side panel's catalog and
+formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and replies are the
+generator's.
 A seventeenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
 deployment) comes from Bramble `615720418d47d0c38bc2cb0a5d73e9437bc9cbd4`
 (`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`; #1164, merged into `main` as
@@ -289,6 +303,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-multisig-refresh.jsonl` | `mobile-parity-multisig-refresh/` | `5642986e165f138bbb80a13d4ace3a555d03c38a0f048e4abaafc49417eb4e1b` |
 | `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
+| `extension-relay-signatures.jsonl` | `mobile-parity-relay-signatures.ts` | `ceb23a7cef5d0a49ba08f3f6c46c3090823fe3a35a213039cb53cbe7b374fce7` |
 | `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
@@ -329,6 +344,9 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
+`extension-relay-signatures.jsonl` (every line: `relay_signatures_parity.rs` its `terms` and
+`record` blocks, `relay_status_parity.rs` `refresh`, and `ffi_relay_signatures.rs`'s unit test
+`rows`),
 `extension-sponsored-deploy.jsonl` (`sponsored_deploy_parity.rs`: `classes`, `deployments`,
 `data` and `wire` but its `networks` line; the other blocks are not read yet),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
