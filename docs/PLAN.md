@@ -594,6 +594,36 @@ but are recorded nowhere.
   by `sponsored_deploy_parity.rs` (`classes`, `deployments`, `data`, `wire`). A broadcast's hash
   is held as a felt, so a relay's padded spelling comes back canonical where the extension hands
   the relay's text on; the value is the same.
+  *A17b done* (this PR): the attempt store is `gasless::sponsored_pending` (`PendingDeployments`
+  over `pending-deployments.json`, `{"version":1,"entries":[...]}`, 256 entries; `reserve`,
+  `record_hash`, `record_refusal`, `end_hold`, `forget`, `attempt_state`), Activity's reads
+  across every scope are `activity::record_new` (`record_if_absent`, `failed_anywhere`), and the
+  plan refuses its deploy routes during a hold through `PlanHost::deployment_held`
+  (`SendFailureCode::DeploymentInProgress`), replayed by `sponsored_deploy_hold_parity.rs`
+  (`store`, `hold`). Departures: the hold runs on the monotonic clock and its boot, so a reboot
+  ends it (D2), while refusal windows and `since` use wall time; a stored value that is not this
+  store's file, or one over the limit, is unreadable rather than empty (D6), and is never
+  written; an `SN_DEVNET` entry is dropped; addresses and hashes are kept canonical. The hold
+  is checked by the plan after its own deployment read and before anything is signed or sent
+  (`estimate_deployment` past the review), not by a wrapper before the submission; the
+  review's own read still runs, as the extension's estimate does. The review's undeployed
+  verdict and deploy fee reach the offer as `Plan::deployment_basis` (D5).
+  *A17c done* (this PR), so A17 is done: `bramble-core`'s `sponsored_deploy.rs` (the gateways,
+  both on; the sponsored classes from the catalog; the store's file, limit and hold; the
+  sponsor and texts; `refusal_window_end`) and `sponsored_deploy_submit.rs`, exported as
+  `WalletCore::deploy_sponsorship(plan, strk_balance, now_unix_ms)` → `SponsoredDeployment`
+  (`advance`, `cancel`; `DeploySponsorship`, `SponsoredDeployReply`, `SponsoredDeployStep`), and
+  `TransferPlan`'s `PlanHost::deployment_held`. Replayed by `sponsored_deploy_offer.rs` and
+  `sponsored_deploy_submit.rs` (`offer`, `submit`), with `refusalWindow` and the gateway table in
+  the module's unit tests. Departures, beyond A17b's: the offer reads the reviewed Deploy plan's
+  undeployed verdict and deploy fee rather than reading them again, and the host passes the
+  STRK balance (D5); the hold blocks only the plan's deploy routes, as the extension's guard
+  does, never the gasless deploy-and-invoke (D3); the hold is on the monotonic clock and its
+  boot while refusal windows and `since` are on the wall clock `Confirm` passes (D2); a
+  submission follows an `Available` offer on the Deploy screen (D4), so a class the sponsor
+  does not take is never confirmed, and the session generation is checked at the offer, at
+  `Confirm` and again before the broadcast is handed out (D7); a vault record always reproduces
+  its address, so the extension's data error cannot arise. A Ledger account is eligible (D8).
 
 - **A18 Relay rows for a site's outside execution (#766; P16).**
   *Extension.* When `wallet_signTypedData` signs a SNIP-9 outside execution

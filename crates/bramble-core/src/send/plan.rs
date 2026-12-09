@@ -153,6 +153,11 @@ impl TransferPlan {
         })
     }
 
+    /// The reviewed standalone deployment a sponsor may pay for (`Plan::deployment_basis`).
+    pub(crate) fn deployment_basis(&self) -> Option<wallet_core::send::plan::DeploymentBasis> {
+        self.lock_plan().deployment_basis()
+    }
+
     /// The reviewed transfer the gasless path may take (`Plan::gasless_basis`).
     pub(crate) fn gasless_basis(&self) -> Option<GaslessBasis> {
         self.lock_plan().gasless_basis()

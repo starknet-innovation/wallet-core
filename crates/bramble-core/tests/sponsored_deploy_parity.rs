@@ -143,7 +143,7 @@ fn requests_are_byte_for_byte_the_extensions() {
         let request = match case["name"].as_str().unwrap() {
             "quote" => RELAY.quote_request(&data),
             "execute" => RELAY.execute_request(&data),
-            _ => continue, // `networks`: Bramble's relay table, read with its constants.
+            _ => continue, // `networks`: `bramble-core`'s `sponsored_deploy` unit test.
         };
         assert_eq!(case["data"], data);
         let sent = &case["sent"];

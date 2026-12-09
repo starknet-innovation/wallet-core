@@ -102,6 +102,8 @@ mod rpc_override;
 mod rpc_request;
 mod security;
 mod send;
+mod sponsored_deploy;
+mod sponsored_deploy_submit;
 mod stark_name;
 mod ui;
 mod vault;
@@ -243,6 +245,10 @@ pub use send::{
     activity_needs_observation, activity_observation_period_for, activity_observation_period_ms,
     confirmation_checkpoints_ms, deployment_status_request, judge_deployment_status,
     parse_token_amount, validate_recipient,
+};
+pub use sponsored_deploy::{
+    refusal_window_end, DeploySponsorship, SponsoredDeployReply, SponsoredDeployStep,
+    SponsoredDeployment, SPONSOR,
 };
 pub use stark_name::{
     stark_name_address_request, stark_name_judge_address, stark_name_normalize, StarkNameAnswer,
