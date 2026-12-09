@@ -46,6 +46,9 @@ pub(crate) struct Importing {
     queue: VecDeque<Queued>,
     pending: Option<(Queued, Arc<MultisigStateRead>, ClockReading)>,
     receipted: Vec<String>,
+    /// Wraps that do not open under this wallet's coordination key, and never will: receipted
+    /// after `receipted` (so the seen cap drops them first) but not counted as received.
+    unopened: Vec<String>,
     intent_ids: Vec<String>,
     oldest_retryable: Option<u64>,
     now: u64,
@@ -196,7 +199,9 @@ fn is_final(refusal: &ImportRefusal) -> bool {
 impl WalletCore {
     /// Opens the unseen candidates the relays returned and starts importing the trusted ones
     /// over the person's tracked `tokens` (the review's, as `import_multisig_intent`). A wrap
-    /// that does not open is left for a later sync. Returns the first read to drive, or `Done`.
+    /// that does not open is receipted without being counted: it never will open, and left unseen
+    /// fifty of them would fill every later sync's candidates (audit M2; the extension skips
+    /// them). Returns the first read to drive, or `Done`.
     /// A lock, or a new session, before `Done` stops the sync with `Locked` and records nothing.
     pub fn coordination_sync_open(
         &self,
@@ -222,6 +227,7 @@ impl WalletCore {
             queue: VecDeque::new(),
             pending: None,
             receipted: Vec::new(),
+            unopened: Vec::new(),
             intent_ids: Vec::new(),
             oldest_retryable: None,
             now: plan.now,
@@ -232,6 +238,7 @@ impl WalletCore {
         {
             let Some(mut opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
             else {
+                importing.unopened.push(event.id.clone());
                 continue;
             };
             let triaged = triage(&opened, &saved, &importing.record);
@@ -449,7 +456,8 @@ impl WalletCore {
         };
         let Importing {
             record,
-            receipted,
+            mut receipted,
+            unopened,
             intent_ids,
             oldest_retryable,
             now,
@@ -460,6 +468,12 @@ impl WalletCore {
             imported: intent_ids.len() as u32,
             intent_ids,
         };
+        // Two relays may serve one id, opened or not: a checkpoint holds each once.
+        for id in unopened {
+            if !receipted.contains(&id) {
+                receipted.push(id);
+            }
+        }
         // As the extension, a checkpoint write failure does not fail the sync.
         let synced_at = retryable_synced_at(
             i64::try_from(now).unwrap_or(i64::MAX),

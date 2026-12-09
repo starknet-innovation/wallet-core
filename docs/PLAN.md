@@ -3377,6 +3377,12 @@ Added 2026-11-09 after reviewing the first day's work. Items marked *proposed* a
   for `Finish`, so they would ignore a `NextPage`, time out, and lose the relay's first page. On
   `NextPage` each sends `close_frame` then `request` on the same socket, restarts the request
   timeout (the extension's is per page), and keeps reading.
+- *Departure, audit M2 (2026-12-09)*: mobile's coordination sync receipts a wrap that does not
+  open under the coordination key (it never will), without counting it as received, and its
+  judge drops wraps dated more than `NOSTR_WRAP_FUTURE_SKEW_SECONDS` (one hour) past the sync's
+  clock; a page of them still counts as full, and the next page starts at that bound. The
+  extension skips an unopened wrap unreceipted and keeps any date, so fifty such wraps newer
+  than a real share fill its candidates every sync. The extension owes the same fix.
 - Which modules count as mobile-only glue, and whether they live in the app or in `bramble-core`
   behind mobile's build (Phase 2).
 - What makes a STRK20 proof on a phone (P15). Settled 2026-11-23: nothing on the phone; the
