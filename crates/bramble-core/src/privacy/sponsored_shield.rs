@@ -286,12 +286,12 @@ impl Strk20SponsoredShieldPlan {
         let claim = prepared.claim.take().ok_or(Refusal::Refused)?;
         let call = &prepared.proof.call;
         let proof = &prepared.proof.proof;
+        let now = core.now().monotonic_ms;
         let (relay, body, deadline_ms) = core
             .with_session(false, |session| {
                 if core.lock_epoch.load(Ordering::SeqCst) != self.acting.generation {
                     return Err(CoreError::Locked);
                 }
-                let now = core.now().monotonic_ms;
                 let Some(deadline_ms) = self
                     .offer
                     .write_deadline(now)

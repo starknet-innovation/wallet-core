@@ -80,29 +80,30 @@ impl WalletCore {
         let domain = domain_state
             .map(|state| container::domain_hash(&state))
             .unwrap_or_default();
-        self.passphrase_attempt(&password, |opened: Opened| {
-            let mut session = self.lock_session();
-            expire(&mut session, &self.now());
-            let _file = self.lock_file();
-            // The file on disk, freshly read under the file lock.
-            let (mut base, dek) = match self.read_vault()? {
-                StoredVault::Container(file)
-                    if file.password_slot == opened.container.password_slot =>
-                {
-                    (*file, opened.dek)
-                }
-                _ => return Err(storage("vault changed on disk")),
-            };
-            base.biometric_slot = Some(base.seal_biometric(&dek, &secret, domain)?);
-            self.write_vault(&base)?;
-            // Keep a live session consistent with the file just written, and renew it.
-            if let Some(live) = session.as_mut() {
-                live.password_slot = base.password_slot.clone();
-                live.dek = dek;
-                live.last_activity = self.now();
+        let opened: Opened = self.passphrase_attempt(&password, Ok)?;
+        // Read before any lock: the host clock may call back into the core.
+        let now = self.now();
+        let mut session = self.lock_session();
+        expire(&mut session, &now);
+        let _file = self.lock_file();
+        // The file on disk, freshly read under the file lock.
+        let (mut base, dek) = match self.read_vault()? {
+            StoredVault::Container(file)
+                if file.password_slot == opened.container.password_slot =>
+            {
+                (*file, opened.dek)
             }
-            Ok(())
-        })
+            _ => return Err(storage("vault changed on disk")),
+        };
+        base.biometric_slot = Some(base.seal_biometric(&dek, &secret, domain)?);
+        self.write_vault(&base)?;
+        // Keep a live session consistent with the file just written, and renew it.
+        if let Some(live) = session.as_mut() {
+            live.password_slot = base.password_slot.clone();
+            live.dek = dek;
+            live.last_activity = now;
+        }
+        Ok(())
     }
 
     /// Removes the biometric slot. Needs no key, so it works while locked; anyone able to call it

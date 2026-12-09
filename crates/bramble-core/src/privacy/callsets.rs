@@ -9,6 +9,7 @@ use super::{
     config::{self, Route},
     maturity,
 };
+use crate::clock::ClockReading;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::wallet_accounts::{sign_for, signing_record};
@@ -129,11 +130,12 @@ fn live_authority(
     wallet: &WalletCore,
     read: &MultisigAuthorityRead,
     record: &Record,
+    now: &ClockReading,
 ) -> Result<(u32, Vec<Felt>), CoreError> {
     if !read.in_session(
         wallet,
         wallet.lock_epoch.load(Ordering::SeqCst),
-        &wallet.now(),
+        now,
         super::multisig_key::AUTHORITY_MAX_AGE_MS,
     ) || read.network().catalog_id() != record.network_id
         || read.address() != record.address
@@ -277,11 +279,12 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Vec<Strk20CallSetReview>, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(self, &read, &record)?;
+            let authority = live_authority(self, &read, &record, &now_reading)?;
             let key = super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             Ok(Store::load(self.data_dir())?
@@ -302,6 +305,7 @@ impl WalletCore {
         signer_account_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Strk20CallSetReview, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(true, |session| {
             let mut store = Store::load(self.data_dir())?;
@@ -309,7 +313,7 @@ impl WalletCore {
             let auth = &row.authorization;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(self, &read, &record)?;
+            let authority = live_authority(self, &read, &record, &now_reading)?;
             let key = super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             auth.review(&record, &route, &authority, &key)?;
@@ -358,6 +362,7 @@ impl WalletCore {
         read: Arc<MultisigAuthorityRead>,
         now: u64,
     ) -> Result<super::multisig_key::MultisigStrk20KeyShare, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         let saved = contacts::load(self.data_dir())?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
@@ -366,7 +371,7 @@ impl WalletCore {
             let auth = &store.get(&id)?.authorization;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(self, &read, &record)?;
+            let authority = live_authority(self, &read, &record, &now_reading)?;
             let key = super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             auth.review(&record, &route, &authority, &key)?;
