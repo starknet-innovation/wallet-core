@@ -31,7 +31,7 @@ mod spend_checks;
 mod spend_quote;
 mod spend_spender;
 pub(crate) mod spend_types;
-mod sponsored_shield;
+pub(crate) mod sponsored_shield;
 pub(crate) mod types;
 mod wallet_ext;
 

@@ -110,7 +110,10 @@ Grep first; extend in place rather than adding a sibling.
   are `gasless::sponsored_pending` (`PendingDeployments`, `attempt_state`); a plan refuses its
   deploy routes during a hold through `PlanHost::deployment_held`, and reads a reviewed
   deployment's basis through `Plan::deployment_basis`. Activity's cross-scope reads are
-  `activity::record_new` (`record_if_absent`, `failed_anywhere`).
+  `activity::record_new` (`record_if_absent`, `failed_anywhere`). Bramble's gateways, classes,
+  store limits and texts, the offer and the submission are `bramble-core`'s
+  `sponsored_deploy.rs` and `sponsored_deploy_submit.rs` (`WalletCore::deploy_sponsorship`,
+  `SponsoredDeployment`); `TransferPlan`'s hold check is `sponsored_deploy::held`.
 - Starknet ID names (name → address: grammar, `useEncoded`, the `domain_to_address` body and its
   judge) are `stark_name`; Bramble's naming contracts and exports are `bramble-core`'s
   `stark_name.rs`.
