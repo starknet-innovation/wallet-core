@@ -226,3 +226,38 @@ fn a_new_wallet_never_inherits_metadata_left_without_a_vault() {
     // The preferences are the new wallet's own: an import owes no backup.
     assert!(!core.backup_pending().unwrap());
 }
+
+// Audit L1: the address book is sealed under the vault's key. A file swapped in on disk (in
+// clear, as before L1, or another wallet's) lists nothing rather than a payee the person never
+// saved, and only an unlocked wallet reads it.
+#[test]
+fn a_swapped_address_book_is_not_honoured() {
+    let (dir, clock, core) = common::imported();
+    let saved = core
+        .save_contact(NetworkId::Sepolia, "Rent".into(), "0x1".into(), None, None)
+        .unwrap();
+    let path = dir.path().join("contacts.json");
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("Rent"));
+    let (other_dir, _clock, other) = common::imported();
+    other
+        .save_contact(NetworkId::Sepolia, "Rent".into(), "0x2".into(), None, None)
+        .unwrap();
+    let foreign = std::fs::read_to_string(other_dir.path().join("contacts.json")).unwrap();
+    let in_clear = serde_json::json!({ "version": 1, "entries": [{
+        "address": saved.address.replace("01", "02"), "id": saved.id.replace("01", "02"),
+        "label": "Rent", "networkId": "SN_SEPOLIA",
+    }]})
+    .to_string();
+    for swapped in [foreign, in_clear] {
+        std::fs::write(&path, &swapped).unwrap();
+        assert_eq!(core.contacts(NetworkId::Sepolia).unwrap(), vec![]);
+    }
+    core.lock();
+    assert!(matches!(
+        core.contacts(NetworkId::Sepolia),
+        Err(CoreError::Locked)
+    ));
+    let reopened = common::open(dir.path(), &clock);
+    reopened.unlock(PASSWORD.into()).unwrap();
+    assert_eq!(reopened.contacts(NetworkId::Sepolia).unwrap(), vec![]);
+}

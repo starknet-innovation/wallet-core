@@ -13,7 +13,7 @@ use crate::clock::ClockReading;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::wallet_accounts::{sign_for, signing_record};
-use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
+use crate::{coordination, felt, CoreError, NetworkId, WalletCore};
 
 pub(crate) mod account_intent;
 mod prepare;
@@ -243,7 +243,7 @@ impl WalletCore {
         let _file = maturity::lock_file();
         let route = route_for(record)?;
         let guids = authority.1.iter().map(felt::canonical).collect::<Vec<_>>();
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         if !coordination::is_saved_signer(&saved, sender, &record.network_id, &guids) {
             return Ok(true);
         }
@@ -364,7 +364,7 @@ impl WalletCore {
     ) -> Result<super::multisig_key::MultisigStrk20KeyShare, CoreError> {
         let now_reading = self.now();
         let _file = maturity::lock_file();
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let store = Store::load(self.data_dir())?;

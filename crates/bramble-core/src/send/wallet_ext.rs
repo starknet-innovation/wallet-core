@@ -148,18 +148,21 @@ impl WalletCore {
     /// excludes chain-discovered history for the same reason). Fails closed: an unreadable
     /// contacts or multisig file refuses the send rather than checking against fewer addresses.
     pub(crate) fn trusted_recipients(&self, network: NetworkId) -> Result<Vec<Felt>, SendError> {
-        let own = self
+        let (own, contacts) = self
             .with_session(false, |session| {
-                Ok(session
+                let own = session
                     .payload
                     .own_addresses(network)
                     .filter_map(felt::parse)
-                    .collect::<Vec<_>>())
+                    .collect::<Vec<_>>();
+                // The recipient cannot be vetted without the addresses it might imitate.
+                Ok((
+                    own,
+                    contacts::list(&self.data_dir, session.side_key(), network),
+                ))
             })
             .map_err(|_| SendError::Locked)?;
-        // The recipient cannot be vetted without the addresses it might imitate.
-        let contacts =
-            contacts::list(&self.data_dir, network).map_err(|_| SendError::InvalidRecipient)?;
+        let contacts = contacts.map_err(|_| SendError::InvalidRecipient)?;
         let multisigs =
             multisig_store::load(&self.data_dir).map_err(|_| SendError::InvalidRecipient)?;
         let catalog_id = contacts::network_catalog_id(network);

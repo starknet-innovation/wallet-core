@@ -25,9 +25,7 @@ use crate::multisig_rpc::MultisigStateRead;
 use crate::multisig_tx_ops::refused;
 use crate::multisig_tx_remove::MAX_INTENT_ID_LENGTH;
 use crate::nostr_relay::{self, RelayStep, SyncJudge};
-use crate::{
-    contacts, multisig_constants, multisig_intents, multisig_store, CoreError, WalletCore,
-};
+use crate::{multisig_constants, multisig_intents, multisig_store, CoreError, WalletCore};
 
 /// Relay selection and the timeouts the host enforces (`RELAY_TIMEOUT_MS` for connect and sync).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -230,7 +228,7 @@ impl WalletCore {
         if intent_id.is_empty() || utf16_len(&intent_id) > MAX_INTENT_ID_LENGTH {
             return Err(refused("invalid Nostr multisig share request"));
         }
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let intent = multisig_intents::get(self.data_dir(), &intent_id)?

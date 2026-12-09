@@ -109,6 +109,13 @@ impl WalletCore {
         self.with_session(false, |_| Ok(()))
     }
 
+    /// The saved contacts, opened under the unlocked vault's key (`contacts::load`).
+    pub(crate) fn saved_contacts(&self) -> Result<Vec<contacts::Entry>, CoreError> {
+        self.with_session(false, |session| {
+            contacts::load(self.data_dir(), session.side_key())
+        })
+    }
+
     /// `(record id, public key)` of every account record on `network` that may co-sign or deploy
     /// a multisig: every family, Braavos and Ledger included, as the extension's signer and
     /// deployment-signer lists (only its funding list leaves Braavos out, and funding is a plain
@@ -208,9 +215,10 @@ impl WalletCore {
                 .map(|(_, key)| key),
         );
         candidates.extend(
-            contacts::list(self.data_dir(), network)?
-                .into_iter()
-                .filter_map(|c| c.public_key_x),
+            self.saved_contacts()?
+                .iter()
+                .filter(|entry| entry.network_id == network_catalog_id(network))
+                .filter_map(|entry| entry.public_key_x.clone()),
         );
         let unsupported = |guid: &str| linked.unsupported_signers.iter().any(|s| s.guid == guid);
         let resolved: Vec<String> = guids
@@ -261,8 +269,9 @@ impl WalletCore {
 
     /// Saved contacts on `network`.
     pub fn contacts(&self, network: NetworkId) -> Result<Vec<Contact>, CoreError> {
-        self.require_unlocked()?;
-        contacts::list(self.data_dir(), network)
+        self.with_session(false, |session| {
+            contacts::list(self.data_dir(), session.side_key(), network)
+        })
     }
 
     /// Saves or updates a contact (the extension's `saveAddress`).
@@ -274,21 +283,24 @@ impl WalletCore {
         public_key_x: Option<String>,
         nostr_public_key: Option<String>,
     ) -> Result<Contact, CoreError> {
-        self.require_unlocked()?;
-        contacts::save(
-            self.data_dir(),
-            network,
-            &label,
-            &address,
-            public_key_x.as_deref(),
-            nostr_public_key.as_deref(),
-        )
+        self.with_session(false, |session| {
+            contacts::save(
+                self.data_dir(),
+                session.side_key(),
+                network,
+                &label,
+                &address,
+                public_key_x.as_deref(),
+                nostr_public_key.as_deref(),
+            )
+        })
     }
 
     /// Removes a contact by id.
     pub fn remove_contact(&self, id: String) -> Result<(), CoreError> {
-        self.require_unlocked()?;
-        contacts::remove(self.data_dir(), &id)
+        self.with_session(false, |session| {
+            contacts::remove(self.data_dir(), session.side_key(), &id)
+        })
     }
 
     /// Shared accounts on `network`, in saved order.

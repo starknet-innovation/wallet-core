@@ -192,7 +192,7 @@ impl WalletCore {
             .multisig_record(&plan.record_id)
             .map_err(|_| not_found())?;
         let network = NetworkId::from_catalog_id(&record.network_id).ok_or_else(not_found)?;
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         let stored = multisig_store::authority(&multisig_store::load(self.data_dir())?, &record);
         let mut importing = Importing {
             generation,

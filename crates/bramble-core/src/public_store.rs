@@ -1,6 +1,8 @@
-//! Public, non-secret wallet metadata files kept beside `vault.json`: contacts, shared accounts,
-//! coordination checkpoints, and the wallet's preferences (labels, groups, hidden accounts, RPC
-//! overrides, the backup flag). They inherit the data directory's protection (iOS complete file protection and
+//! Wallet metadata files kept beside `vault.json`: contacts, shared accounts, coordination
+//! checkpoints, and the wallet's preferences (labels, groups, hidden accounts, the backup flag).
+//! Contacts and RPC overrides are sealed under the vault's data key (`read_sealed`,
+//! `write_sealed`; audit L1): a local writer could otherwise swap a payee or redirect every
+//! chain read. They inherit the data directory's protection (iOS complete file protection and
 //! backup exclusion; Android `noBackupFilesDir`).
 //!
 //! Every file is `{"version":1, …}`, written with the vault's temp-file, `sync_all`, rename,
@@ -16,12 +18,17 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::account_store::{self, VaultPayload};
+use wallet_core::container::SealedPayload;
+use wallet_core::side_file;
+
+use crate::account_store::{self, PayloadSnapshot, VaultPayload};
 use crate::groups::StoredGroup;
-use crate::networks::NetworkId;
+use crate::networks::{self, NetworkId};
+use crate::vault::Envelope;
+use crate::wallet::Session;
 use crate::{rpc_override, CoreError};
 
-/// The contacts file (the extension's address book).
+/// The contacts file (the extension's address book), sealed.
 pub const CONTACTS: &str = "contacts.json";
 /// The shared-account registry.
 pub const MULTISIGS: &str = "multisigs.json";
@@ -65,6 +72,79 @@ pub fn write<T: Serialize>(dir: &Path, file: &str, value: &T) -> Result<(), Core
     crate::files::write_atomic(dir, file, &body).map_err(|_| failed())
 }
 
+/// The vault's data key and lineage, which seal a side file (`wallet_core::side_file`). Only an
+/// unlocked wallet has one.
+#[derive(Clone, Copy)]
+pub(crate) struct SideKey<'a> {
+    pub dek: &'a [u8; 32],
+    pub lineage: &'a str,
+}
+
+impl<'a> SideKey<'a> {
+    /// The key of the vault whose data key is `dek`, opened from `slot`.
+    pub(crate) fn new(dek: &'a [u8; 32], slot: &'a Envelope) -> Self {
+        Self {
+            dek,
+            lineage: &slot.lineage,
+        }
+    }
+}
+
+impl Session {
+    /// The key this session's side files are sealed under.
+    pub(crate) fn side_key(&self) -> SideKey<'_> {
+        SideKey::new(&self.dek, &self.password_slot)
+    }
+}
+
+/// A side file as read under one vault's key.
+pub(crate) enum Sealed<T> {
+    /// No file yet.
+    Absent,
+    /// A file that does not open under the key: written in clear (as before audit L1), by
+    /// another vault, or edited on disk. Never honoured.
+    Foreign,
+    Opened(T),
+}
+
+/// Reads `file` sealed under `key` as `scope`. A file that cannot be read, is not JSON, or opens
+/// to a document that does not parse fails closed as unreadable.
+pub(crate) fn read_sealed<T: DeserializeOwned>(
+    dir: &Path,
+    file: &str,
+    key: SideKey<'_>,
+    scope: &str,
+) -> Result<Sealed<T>, CoreError> {
+    let Some(value) = read::<serde_json::Value>(dir, file)? else {
+        return Ok(Sealed::Absent);
+    };
+    let opened = serde_json::from_value::<SealedPayload>(value)
+        .ok()
+        .and_then(|sealed| side_file::open(key.dek, key.lineage, scope, &sealed).ok());
+    let Some(plain) = opened else {
+        return Ok(Sealed::Foreign);
+    };
+    serde_json::from_slice(&plain)
+        .map(Sealed::Opened)
+        .map_err(|_| unreadable(file))
+}
+
+/// Seals `value` under `key` as `scope` and writes it as `file`.
+pub(crate) fn write_sealed<T: Serialize>(
+    dir: &Path,
+    file: &str,
+    key: SideKey<'_>,
+    scope: &str,
+    value: &T,
+) -> Result<(), CoreError> {
+    let failed = || CoreError::Storage {
+        reason: format!("{file} not written"),
+    };
+    let plain = wallet_core::Zeroizing::new(serde_json::to_vec(value).map_err(|_| failed())?);
+    let sealed = side_file::seal(key.dek, key.lineage, scope, &plain).map_err(|_| failed())?;
+    write(dir, file, &sealed)
+}
+
 /// Removes every metadata file but the preferences (and the sites the browser has seen); called
 /// when the wallet is deleted, before
 /// the vault goes. The preferences hold the backup flag, so a delete that fails after this still
@@ -74,6 +154,7 @@ pub fn remove_all(dir: &Path) -> Result<(), CoreError> {
     crate::privacy::callsets::proof_record::remove_all(dir)?;
     [
         CONTACTS,
+        rpc_override::OVERRIDES_FILE,
         MULTISIGS,
         COORDINATION,
         MULTISIG_INTENTS,
@@ -101,7 +182,7 @@ pub fn remove(dir: &Path, file: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Preferences {
     backup_pending: bool,
@@ -115,8 +196,10 @@ struct Preferences {
     #[serde(default)]
     hidden_account_ids: Vec<String>,
     labels: BTreeMap<String, String>,
-    /// `rpcOverrides`: catalog id to endpoint. Absent from files written before it existed.
-    #[serde(default)]
+    /// `rpcOverrides`, as files written before audit L1 kept them in clear. Read only to keep
+    /// those networks' explorer fallback off; never honoured, never written (the overrides are
+    /// sealed, `rpc_override::OVERRIDES_FILE`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     rpc_overrides: BTreeMap<String, String>,
     version: u32,
 }
@@ -129,27 +212,56 @@ pub(crate) fn save_preferences(dir: &Path, payload: &VaultPayload) -> Result<(),
         groups: payload.groups.clone(),
         hidden_account_ids: payload.hidden_account_ids.clone(),
         labels: payload.labels.clone(),
-        rpc_overrides: payload.rpc_overrides.clone(),
+        rpc_overrides: BTreeMap::new(),
         version: 1,
     };
     write(dir, PREFERENCES, &preferences)
 }
 
-/// Loads the preferences into an opened `payload`; none on disk means none set. The vault and
-/// this file are written one after the other, so a label, group member or hidden id naming an
-/// account the vault does not hold is dropped. So is an RPC override on a bundled network that
-/// `rpc_override::is_rpc_url` now refuses (a tightened grammar must not lock the person out, as
-/// the extension's `normalizeStoredServiceUrl` drops one), with that network's explorer fallback
-/// kept off so the drop discloses nothing the override kept private. Anything else invalid (a
-/// repeated hidden id, as the extension's `isHiddenAccountIds`, an override on an unknown
-/// network) fails closed.
-pub(crate) fn load_preferences(dir: &Path, payload: &mut VaultPayload) -> Result<(), CoreError> {
-    let Some(preferences) = read::<Preferences>(dir, PREFERENCES)? else {
-        return Ok(());
-    };
-    if preferences.version != 1 {
+/// Writes the preferences if they moved since `before`, and with them the sealed RPC overrides if
+/// those moved. The preferences go first and carry `explorerFallbackOff`, so the pin of an
+/// override dropped on load outlives the sealed write that forgets it.
+pub(crate) fn save_changed(
+    dir: &Path,
+    session: &Session,
+    before: &PayloadSnapshot,
+) -> Result<(), CoreError> {
+    let payload = &session.payload;
+    let overrides = payload.overrides_changed(before);
+    if overrides || payload.preferences_changed(before) {
+        save_preferences(dir, payload)?;
+    }
+    if overrides {
+        rpc_override::save(dir, session.side_key(), &payload.rpc_overrides)?;
+    }
+    Ok(())
+}
+
+/// Loads the preferences, and the RPC overrides sealed under `key`, into an opened `payload`;
+/// none on disk means none set. The vault and this file are written one after the other, so a
+/// label, group member or hidden id naming an account the vault does not hold is dropped.
+///
+/// Only the sealed overrides are honoured (audit L1). A network the plaintext file names with
+/// another endpoint (a file from before L1, or one edited on disk) keeps its explorer fallback
+/// off, so dropping an override the person set never hands their addresses to a third party;
+/// a sealed file that cannot be opened is no override on any network, every fallback kept off.
+/// A sealed override on a bundled network that `rpc_override::is_rpc_url` now refuses is
+/// dropped the same way (a tightened grammar must not lock the person out, as the extension's
+/// `normalizeStoredServiceUrl` drops one). Anything else invalid (a repeated hidden id, as the
+/// extension's `isHiddenAccountIds`, a sealed override on an unknown network) fails closed.
+pub(crate) fn load_preferences(
+    dir: &Path,
+    payload: &mut VaultPayload,
+    key: SideKey<'_>,
+) -> Result<(), CoreError> {
+    let preferences = read::<Preferences>(dir, PREFERENCES)?;
+    if preferences
+        .as_ref()
+        .is_some_and(|stored| stored.version != 1)
+    {
         return Err(unreadable(PREFERENCES));
     }
+    let preferences = preferences.unwrap_or_default();
     let held = |id: &String| payload.record(id).is_some();
     let labels = preferences
         .labels
@@ -167,7 +279,16 @@ pub(crate) fn load_preferences(dir: &Path, payload: &mut VaultPayload) -> Result
     payload.labels = labels;
     payload.groups = groups;
     let mut fallback_off = preferences.explorer_fallback_off;
-    let mut overrides = preferences.rpc_overrides;
+    let mut overrides = rpc_override::load(dir, key).unwrap_or_else(|| {
+        let bundled = networks::all().iter();
+        fallback_off.extend(bundled.map(|info| info.network.catalog_id().to_string()));
+        BTreeMap::new()
+    });
+    for (network, url) in preferences.rpc_overrides {
+        if NetworkId::from_catalog_id(&network).is_some() && overrides.get(&network) != Some(&url) {
+            fallback_off.insert(network);
+        }
+    }
     overrides.retain(|network, url| {
         let refused =
             NetworkId::from_catalog_id(network).is_some() && !rpc_override::is_rpc_url(url);

@@ -174,7 +174,8 @@ impl WalletCore {
             let slot = &opened.container.password_slot;
             self.reseal(&opened.dek, slot, &opened.payload)?;
         }
-        public_store::load_preferences(&self.data_dir, &mut opened.payload)?;
+        let key = public_store::SideKey::new(&opened.dek, &opened.container.password_slot);
+        public_store::load_preferences(&self.data_dir, &mut opened.payload, key)?;
         *session = Some(Session {
             payload: opened.payload,
             dek: opened.dek,
@@ -210,8 +211,9 @@ impl WalletCore {
         }
     }
 
-    /// Writes what moved since `before`: the preferences file, and the vault, re-sealed under
-    /// its DEK (no KDF) with the file's slots kept. Every mutation today moves one or the other,
+    /// Writes what moved since `before`: the preferences (`public_store::save_changed`), and the
+    /// vault, re-sealed under its DEK (no KDF) with the file's slots kept. Every mutation today
+    /// moves one or the other,
     /// so each write is one atomic file and a failed write leaves the disk as `before`. Were both
     /// to move, the preferences go first: their failure changes nothing on disk, and a vault
     /// failure after them leaves names for accounts the vault lacks, which loading drops. Checks
@@ -222,9 +224,7 @@ impl WalletCore {
         before: &PayloadSnapshot,
     ) -> Result<(), CoreError> {
         account_store::check_consistent(&session.payload)?;
-        if session.payload.preferences_changed(before) {
-            public_store::save_preferences(&self.data_dir, &session.payload)?;
-        }
+        public_store::save_changed(&self.data_dir, session, before)?;
         if !session.payload.vault_changed(before) {
             return Ok(());
         }

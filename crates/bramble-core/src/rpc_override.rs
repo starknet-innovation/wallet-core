@@ -1,8 +1,12 @@
-//! Custom RPC endpoints, as the extension keeps them: one override per network, a preference
-//! (`rpcOverrides`, in `public_store`'s preferences file), set and cleared by
+//! Custom RPC endpoints, as the extension keeps them: one override per network (`rpcOverrides`),
+//! set and cleared by
 //! `setRpcOverride` (`settings/src/preferences.ts`). It does not define a network: Mainnet and
 //! Sepolia keep their chain ids, tokens and explorers, and the override is only tried before the
 //! bundled endpoints (`networkRpcUrls`, `networks::with_rpc_override`).
+//!
+//! Departure (audit L1): the extension keeps them in clear among its preferences; mobile seals
+//! them under the vault's data key (`OVERRIDES_FILE`), so a local writer can neither redirect
+//! every chain read nor read an endpoint's API key, and only an unlocked wallet has any.
 //!
 //! The extension does not probe `starknet_chainId` when an override is saved; its writes probe
 //! every endpoint before signing (`withRpcWrite`). Mobile's send plan probes the chain at review
@@ -12,15 +16,53 @@
 //! An endpoint can carry an API key in its path or query, so no error here names it, and the
 //! host redacts its own failure text with `redact_endpoints` (the extension's `redactEndpoints`).
 
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use wallet_core::js::num::js_trim;
 use wallet_core::nostr::relay_url::{self, is_custom_rpc_url};
 
 use crate::networks::{self, NetworkId, NetworkInfo};
 use crate::portfolio::tokens::TokenPreferences;
+use crate::public_store::{self, Sealed as SideFile, SideKey};
 use crate::wallet::WalletCore;
 use crate::CoreError;
+
+/// The overrides, sealed under the vault's data key.
+pub(crate) const OVERRIDES_FILE: &str = "rpc-overrides.json";
+pub(crate) const SCOPE: &str = "bramble.rpc-overrides.v1";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Sealed {
+    rpc_overrides: BTreeMap<String, String>,
+    version: u32,
+}
+
+/// The sealed overrides: empty when none is stored, `None` when the file cannot be read, opened
+/// or parsed, so no unverified endpoint is ever used (`public_store::load_preferences`).
+pub(crate) fn load(dir: &Path, key: SideKey<'_>) -> Option<BTreeMap<String, String>> {
+    match public_store::read_sealed::<Sealed>(dir, OVERRIDES_FILE, key, SCOPE) {
+        Ok(SideFile::Absent) => Some(BTreeMap::new()),
+        Ok(SideFile::Opened(sealed)) if sealed.version == 1 => Some(sealed.rpc_overrides),
+        _ => None,
+    }
+}
+
+/// Seals `rpc_overrides` as the overrides file.
+pub(crate) fn save(
+    dir: &Path,
+    key: SideKey<'_>,
+    rpc_overrides: &BTreeMap<String, String>,
+) -> Result<(), CoreError> {
+    let sealed = Sealed {
+        rpc_overrides: rpc_overrides.clone(),
+        version: 1,
+    };
+    public_store::write_sealed(dir, OVERRIDES_FILE, key, SCOPE, &sealed)
+}
 
 /// Whether `value` is an RPC endpoint mobile may store: the core's `is_custom_rpc_url` (the
 /// extension's `isCustomRpcUrl`) over `https:` only. The extension also accepts `http:` on

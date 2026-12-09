@@ -8,7 +8,9 @@
 //! stored override the extension would respell to its canonical form is dropped instead (with
 //! that network's explorer fallback kept off, the same answer the extension gives with the
 //! override); an override under a network mobile does not know fails the read; and a text
-//! override no rule takes is dropped (fallback kept off) where the extension fails the read.
+//! override no rule takes is dropped (fallback kept off) where the extension fails the read, as
+//! is every override when one is not text. Stored overrides are sealed under the vault's key
+//! (audit L1), so a case's stored map is sealed rather than written into the preferences.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -163,11 +165,8 @@ fn a_stored_override_reads_back_as_the_extension_reads_it() {
         let stored = &case["stored"]["rpcOverrides"];
         let (dir, clock, core) = imported();
         core.lock();
-        let path = dir.path().join("preferences.json");
-        let mut preferences: Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        preferences["rpcOverrides"] = stored.clone();
-        std::fs::write(&path, preferences.to_string()).unwrap();
+        let path = dir.path().to_str().unwrap();
+        bramble_core::testing::seal_rpc_overrides(path, PASSWORD, stored.clone()).unwrap();
         let core = open(dir.path(), &clock);
         let unlocked = core.unlock(PASSWORD.into());
         if stored.get("SN_DEVNET").is_some() {
@@ -193,7 +192,14 @@ fn a_stored_override_reads_back_as_the_extension_reads_it() {
                     "{name}"
                 );
             } else {
-                assert!(matches!(unlocked, Err(CoreError::Storage { .. })), "{name}");
+                // Not text: the extension fails the read; mobile uses no override at all, with
+                // every explorer fallback kept off (audit L1: an unreadable sealed file).
+                unlocked.unwrap_or_else(|error| panic!("{name}: {error:?}"));
+                let unset = TokenPreferences::new(None);
+                for (id, _) in NETWORKS {
+                    assert_eq!(core.rpc_override(id).unwrap(), None, "{name}");
+                    assert!(!core.explorer_fallback_allowed(id, unset.clone()), "{name}");
+                }
             }
             continue;
         }

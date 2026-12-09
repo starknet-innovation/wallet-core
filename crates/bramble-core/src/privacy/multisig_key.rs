@@ -14,7 +14,7 @@ use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::WalletCore;
-use crate::{contacts, coordination, felt, kms, networks, nostr, CoreError, NetworkId};
+use crate::{coordination, felt, kms, networks, nostr, CoreError, NetworkId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum MultisigStrk20KeyStatus {
@@ -100,7 +100,7 @@ impl WalletCore {
         let Ok((scope, _)) = scope_for(record) else {
             return Ok(false);
         };
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation {
@@ -244,7 +244,7 @@ impl WalletCore {
         now: u64,
     ) -> Result<MultisigStrk20KeyShare, CoreError> {
         let now_reading = self.now();
-        let saved = contacts::load(self.data_dir())?;
+        let saved = self.saved_contacts()?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;

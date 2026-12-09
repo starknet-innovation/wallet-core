@@ -1140,7 +1140,8 @@ Checked:
   (`withRpcWrite`). With an override and no stored choice, `explorerFallbackAllowed` is off; a
   preferences restore never applies `rpcOverrides`. So the URL grammar is the relay one over
   `https`/`http` (`nostr::relay_url::is_custom_rpc_url`), and `bramble-core` stores `rpcOverrides`
-  in `public_store`'s preferences (`rpc_override.rs`), narrowed to `https` as relays are to `wss`.
+  sealed beside the vault (`rpc_override.rs`; audit L1, below), narrowed to `https` as relays
+  are to `wss`.
   A stored override the rule refuses (after a tightened grammar) is dropped on load, as
   `withCanonicalEndpoints` drops one, with that network's explorer fallback kept off
   (`explorerFallbackOff`, the extension's pin of `explorerFallback`); one on an unknown network
@@ -3439,6 +3440,15 @@ Added 2026-11-09 after reviewing the first day's work. Items marked *proposed* a
   than a real share fill its candidates every sync. The extension owes the same fix. Known limit:
   the wrap's event id is not verified before it is receipted (see M1–M3 follow-ups under
   [Next PRs](#next-prs)).
+- *Departure, audit L1 (2026-12-09)*: mobile seals the RPC overrides (`rpc-overrides.json`)
+  and the address book (`contacts.json`) under the vault's data key (`wallet_core::side_file`,
+  `public_store::{read_sealed, write_sealed}`), where the extension keeps both in clear, so a
+  local writer can neither redirect chain reads (or read an endpoint's API key) nor swap a
+  payee or add a trusted co-signer. A file that does not open is never honoured and is not
+  migrated (a pre-L1 file in clear cannot be told from a planted one): no override is used, with
+  every explorer fallback kept off; the address book reads as empty, as a deleted file would.
+  An `rpcOverrides` left in `preferences.json` is ignored, its networks' fallback kept off.
+  Apps: contacts and overrides saved before L1 must be entered again.
 - Which modules count as mobile-only glue, and whether they live in the app or in `bramble-core`
   behind mobile's build (Phase 2).
 - What makes a STRK20 proof on a phone (P15). Settled 2026-11-23: nothing on the phone; the

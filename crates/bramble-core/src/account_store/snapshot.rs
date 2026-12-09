@@ -52,14 +52,17 @@ impl VaultPayload {
             || self.kept.multisig_strk20_key_conflicts != before.multisig_conflicts
     }
 
-    /// Whether the preferences (labels, groups, hidden accounts, RPC overrides, backup flag) moved
-    /// since `before`.
+    /// Whether the preferences (labels, groups, hidden accounts, backup flag) moved since `before`.
     pub(crate) fn preferences_changed(&self, before: &PayloadSnapshot) -> bool {
         self.labels != before.labels
             || self.groups != before.groups
             || self.hidden_account_ids != before.hidden_account_ids
-            || self.rpc_overrides != before.rpc_overrides
             || self.backup_pending != before.backup_pending
+    }
+
+    /// Whether the sealed RPC overrides (`rpc_override::OVERRIDES_FILE`) moved since `before`.
+    pub(crate) fn overrides_changed(&self, before: &PayloadSnapshot) -> bool {
+        self.rpc_overrides != before.rpc_overrides
     }
 
     pub(crate) fn restore(&mut self, state: PayloadSnapshot) {

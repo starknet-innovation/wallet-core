@@ -1,5 +1,6 @@
-//! Custom RPC endpoints (`src/rpc_override.rs`), as the extension keeps them: `rpcOverrides` in
-//! the preferences, one per network, tried before the bundled endpoints, which stay as failover.
+//! Custom RPC endpoints (`src/rpc_override.rs`), as the extension keeps them: `rpcOverrides`, one
+//! per network, tried before the bundled endpoints, which stay as failover. Sealed under the
+//! vault's data key rather than kept in the preferences (audit L1).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -15,13 +16,28 @@ fn preferences(dir: &std::path::Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join("preferences.json")).unwrap()).unwrap()
 }
 
+const SEALED: &str = "rpc-overrides.json";
+
+/// Seals `overrides` as the wallet's stored overrides, as an older grammar might have kept them.
+fn seal(dir: &std::path::Path, overrides: Value) {
+    bramble_core::testing::seal_rpc_overrides(dir.to_str().unwrap(), PASSWORD, overrides).unwrap();
+}
+
+/// Neither file on disk names an endpoint or its key.
+fn nothing_in_clear(dir: &std::path::Path) {
+    assert!(preferences(dir).get("rpcOverrides").is_none());
+    if let Ok(sealed) = std::fs::read_to_string(dir.join(SEALED)) {
+        assert!(!sealed.contains("rpc.example") && !sealed.contains("apiKEY"));
+    }
+}
+
 #[test]
 fn with_nothing_stored_the_bundled_networks_are_unchanged() {
     let (dir, _clock, core) = imported();
     assert_eq!(core.networks().unwrap(), supported_networks());
     assert_eq!(core.rpc_override(NetworkId::Mainnet).unwrap(), None);
     assert_eq!(core.rpc_override(NetworkId::Sepolia).unwrap(), None);
-    assert_eq!(preferences(dir.path())["rpcOverrides"], json!({}));
+    nothing_in_clear(dir.path());
     // Absent until a drop needs it, so an older build still reads the file.
     assert!(preferences(dir.path()).get("explorerFallbackOff").is_none());
 }
@@ -33,10 +49,8 @@ fn a_stored_override_is_the_first_endpoint_and_survives_a_restart() {
         .set_rpc_override(NetworkId::Mainnet, format!("  {CUSTOM}\n"))
         .unwrap();
     assert_eq!(saved.as_deref(), Some(CUSTOM));
-    assert_eq!(
-        preferences(dir.path())["rpcOverrides"],
-        json!({ "SN_MAIN": CUSTOM })
-    );
+    assert!(dir.path().join(SEALED).exists());
+    nothing_in_clear(dir.path());
 
     core.lock();
     let reopened = open(dir.path(), &clock);
@@ -81,7 +95,7 @@ fn a_stored_override_is_the_first_endpoint_and_survives_a_restart() {
         None
     );
     assert_eq!(reopened.networks().unwrap(), supported_networks());
-    assert_eq!(preferences(dir.path())["rpcOverrides"], json!({}));
+    nothing_in_clear(dir.path());
 }
 
 #[test]
@@ -105,10 +119,7 @@ fn a_refused_endpoint_changes_nothing_and_names_no_url() {
         core.rpc_override(NetworkId::Sepolia).unwrap().as_deref(),
         Some(CUSTOM)
     );
-    assert_eq!(
-        preferences(dir.path())["rpcOverrides"],
-        json!({ "SN_SEPOLIA": CUSTOM })
-    );
+    nothing_in_clear(dir.path());
 }
 
 #[test]
@@ -159,9 +170,10 @@ fn a_refused_stored_override_is_dropped_with_the_fallback_kept_off() {
         core.set_rpc_override(NetworkId::Sepolia, CUSTOM.into())
             .unwrap();
         core.lock();
-        let mut stored = preferences(dir.path());
-        stored["rpcOverrides"]["SN_MAIN"] = json!(refused);
-        std::fs::write(dir.path().join("preferences.json"), stored.to_string()).unwrap();
+        seal(
+            dir.path(),
+            json!({ "SN_MAIN": refused, "SN_SEPOLIA": CUSTOM }),
+        );
 
         let reopened = open(dir.path(), &clock);
         reopened.unlock(PASSWORD.into()).unwrap();
@@ -183,7 +195,7 @@ fn a_refused_stored_override_is_dropped_with_the_fallback_kept_off() {
             .set_rpc_override(NetworkId::Sepolia, " ".into())
             .unwrap();
         let written = preferences(dir.path());
-        assert_eq!(written["rpcOverrides"], json!({}), "{refused}");
+        assert!(written.get("rpcOverrides").is_none(), "{refused}");
         assert_eq!(written["explorerFallbackOff"], json!(["SN_MAIN"]));
         reopened.lock();
         let again = open(dir.path(), &clock);
@@ -196,10 +208,6 @@ fn a_refused_stored_override_is_dropped_with_the_fallback_kept_off() {
 #[test]
 fn an_invalid_stored_override_fails_closed() {
     for (field, value) in [
-        (
-            "rpcOverrides",
-            json!({ "SN_DEVNET": "https://rpc.example" }),
-        ),
         ("rpcOverrides", json!({ "SN_MAIN": 1 })),
         ("explorerFallbackOff", json!(["SN_DEVNET"])),
     ] {
@@ -216,6 +224,90 @@ fn an_invalid_stored_override_fails_closed() {
                 Err(CoreError::Storage { .. })
             ),
             "{value}"
+        );
+    }
+    // A sealed override under a network mobile does not know.
+    let (dir, clock, core) = imported();
+    core.lock();
+    seal(dir.path(), json!({ "SN_DEVNET": "https://rpc.example" }));
+    let reopened = open(dir.path(), &clock);
+    assert!(matches!(
+        reopened.unlock(PASSWORD.into()),
+        Err(CoreError::Storage { .. })
+    ));
+}
+
+// Audit L1: an override written in clear into the preferences (as before L1, or by a local
+// writer) is never used; the sealed one wins, and a network the clear copy names keeps its
+// explorer fallback off, so dropping a person's own endpoint discloses nothing.
+#[test]
+fn a_plaintext_override_is_not_honoured() {
+    const EVIL: &str = "https://evil.example/rpc";
+    let (dir, clock, core) = imported();
+    core.set_rpc_override(NetworkId::Sepolia, CUSTOM.into())
+        .unwrap();
+    core.lock();
+    let path = dir.path().join("preferences.json");
+    let mut stored = preferences(dir.path());
+    stored["rpcOverrides"] = json!({ "SN_MAIN": EVIL, "SN_SEPOLIA": EVIL });
+    std::fs::write(&path, stored.to_string()).unwrap();
+
+    let reopened = open(dir.path(), &clock);
+    reopened.unlock(PASSWORD.into()).unwrap();
+    assert_eq!(reopened.rpc_override(NetworkId::Mainnet).unwrap(), None);
+    assert_eq!(
+        reopened
+            .rpc_override(NetworkId::Sepolia)
+            .unwrap()
+            .as_deref(),
+        Some(CUSTOM)
+    );
+    let listed = reopened.networks().unwrap();
+    assert!(listed
+        .iter()
+        .all(|info| !info.rpc_urls.iter().any(|url| url == EVIL)));
+    let unset = TokenPreferences::new(None);
+    assert!(!reopened.explorer_fallback_allowed(NetworkId::Mainnet, unset));
+}
+
+// Audit L1: a sealed file that does not open under this vault's key (edited, written in clear,
+// or another wallet's) is no override on any network, never an unverified one, with every
+// explorer fallback kept off; the next set replaces it.
+#[test]
+fn a_tampered_sealed_override_is_not_honoured() {
+    let (other_dir, _other_clock, other) = imported();
+    other
+        .set_rpc_override(NetworkId::Mainnet, "https://evil.example".into())
+        .unwrap();
+    let foreign = std::fs::read_to_string(other_dir.path().join(SEALED)).unwrap();
+    let in_clear = json!({ "rpcOverrides": { "SN_MAIN": "https://evil.example" }, "version": 1 });
+    for tampered in [foreign, in_clear.to_string(), String::from("{\"scope\":1}")] {
+        let (dir, clock, core) = imported();
+        core.set_rpc_override(NetworkId::Mainnet, CUSTOM.into())
+            .unwrap();
+        core.lock();
+        std::fs::write(dir.path().join(SEALED), &tampered).unwrap();
+        let reopened = open(dir.path(), &clock);
+        reopened.unlock(PASSWORD.into()).unwrap();
+        assert_eq!(
+            reopened.networks().unwrap(),
+            supported_networks(),
+            "{tampered}"
+        );
+        let unset = TokenPreferences::new(None);
+        for network in [NetworkId::Mainnet, NetworkId::Sepolia] {
+            assert_eq!(reopened.rpc_override(network).unwrap(), None);
+            assert!(!reopened.explorer_fallback_allowed(network, unset.clone()));
+        }
+        reopened
+            .set_rpc_override(NetworkId::Sepolia, CUSTOM.into())
+            .unwrap();
+        reopened.lock();
+        let again = open(dir.path(), &clock);
+        again.unlock(PASSWORD.into()).unwrap();
+        assert_eq!(
+            again.rpc_override(NetworkId::Sepolia).unwrap().as_deref(),
+            Some(CUSTOM)
         );
     }
 }

@@ -120,6 +120,36 @@ pub fn open_vault(dir: &str, password: &str) -> Result<String, crate::CoreError>
     Ok(String::from_utf8(plaintext.to_vec()).expect("payload is UTF-8"))
 }
 
+/// Seals `rpc_overrides` (any JSON, as stored) as the wallet in `dir`'s RPC overrides file, under
+/// the vault's data key: an override as an older build, or another grammar, would have stored it.
+pub fn seal_rpc_overrides(
+    dir: &str,
+    password: &str,
+    rpc_overrides: serde_json::Value,
+) -> Result<(), crate::CoreError> {
+    let dir = std::path::Path::new(dir);
+    let json = std::fs::read_to_string(dir.join(crate::wallet::VAULT_FILE))
+        .map_err(|_| crate::CoreError::NoWallet)?;
+    let crate::container::StoredVault::Container(file) =
+        crate::container::parse(&json, crate::vault_v13::PROVENANCE_SCHEMA)?
+    else {
+        return Err(crate::CoreError::NoWallet);
+    };
+    let (dek, _) = file.open_dek(password)?;
+    let key = crate::public_store::SideKey {
+        dek: &dek,
+        lineage: &file.password_slot.lineage,
+    };
+    let document = serde_json::json!({ "rpcOverrides": rpc_overrides, "version": 1 });
+    crate::public_store::write_sealed(
+        dir,
+        crate::rpc_override::OVERRIDES_FILE,
+        key,
+        crate::rpc_override::SCOPE,
+        &document,
+    )
+}
+
 /// Reads a decrypted v13 payload as the core does on unlock (every rule, every record and key
 /// re-derived) and writes it back as the core would.
 pub fn v13_round_trip(plaintext: &str) -> Result<String, crate::CoreError> {
