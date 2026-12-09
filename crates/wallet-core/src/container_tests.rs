@@ -135,3 +135,27 @@ fn a_generation_is_bound_to_the_payload_and_an_older_file_is_refused() {
     storage.write("side", b"junk").unwrap();
     check_generation(&storage, "side", &first).unwrap();
 }
+
+/// A store whose every read and write fails.
+struct Broken;
+
+impl Storage for Broken {
+    fn read(&self, _: &str) -> Result<Option<Vec<u8>>, Error> {
+        Err(Error::storage("read"))
+    }
+    fn write(&self, _: &str, _: &[u8]) -> Result<(), Error> {
+        Err(Error::storage("write"))
+    }
+    fn rename(&self, _: &str, _: &str) -> Result<(), Error> {
+        Err(Error::storage("rename"))
+    }
+}
+
+#[test]
+fn a_side_record_that_cannot_be_read_or_written_never_shuts_a_current_vault() {
+    let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
+    let dek = [3u8; 32];
+    let file = seal_new(&key, &dek, 5, b"{}", &Randomness::draw().unwrap()).unwrap();
+    let file = file.with_payload(&dek, 5, b"[]").unwrap();
+    check_generation(&Broken, "side", &file).unwrap();
+}

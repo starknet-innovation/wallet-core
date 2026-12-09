@@ -260,17 +260,16 @@ struct GenerationRecord {
 }
 
 /// The generation recorded under `record` for `file`'s lineage; 0 when there is none, it names
-/// another wallet, or it does not parse (deleting it defeats the check anyway).
-fn recorded_generation(
-    storage: &dyn Storage,
-    record: &str,
-    file: &VaultFile,
-) -> Result<u64, Error> {
-    Ok(storage
-        .read(record)?
+/// another wallet, or it cannot be read or parsed (deleting it defeats the check anyway, so a
+/// failing read must not lock the owner out).
+fn recorded_generation(storage: &dyn Storage, record: &str, file: &VaultFile) -> u64 {
+    storage
+        .read(record)
+        .ok()
+        .flatten()
         .and_then(|bytes| serde_json::from_slice::<GenerationRecord>(&bytes).ok())
         .filter(|seen| seen.lineage == file.lineage)
-        .map_or(0, |seen| seen.generation))
+        .map_or(0, |seen| seen.generation)
 }
 
 /// Raises the side record `record` to `file`'s generation; never lowers it. Write it after the
@@ -280,7 +279,7 @@ pub fn record_generation(
     record: &str,
     file: &VaultFile,
 ) -> Result<(), Error> {
-    if file.generation() > recorded_generation(storage, record, file)? {
+    if file.generation() > recorded_generation(storage, record, file) {
         let seen = GenerationRecord {
             lineage: file.lineage.clone(),
             generation: file.generation(),
@@ -292,16 +291,19 @@ pub fn record_generation(
 }
 
 /// Refuses `file` when it is older than the side record `record` holds for its wallet (an older
-/// copy put back over a newer one); otherwise raises the record to it.
+/// copy put back over a newer one); otherwise raises the record to it, best effort: a record
+/// that cannot be written must not keep a current vault shut.
 pub fn check_generation(
     storage: &dyn Storage,
     record: &str,
     file: &VaultFile,
 ) -> Result<(), Error> {
-    if file.generation() < recorded_generation(storage, record, file)? {
+    if file.generation() < recorded_generation(storage, record, file) {
         return Err(Error::storage("vault is older than the last one written"));
     }
-    record_generation(storage, record, file)
+    // Best effort, as after every vault write (`record_generation`'s callers).
+    let _ = record_generation(storage, record, file);
+    Ok(())
 }
 
 impl VaultFile {
