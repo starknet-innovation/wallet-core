@@ -469,6 +469,7 @@ impl WalletCore {
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
             crate::activity::remove(&self.data_dir);
             crate::privacy::maturity::remove(&self.data_dir);
+            let _ = public_store::remove(&self.data_dir, crate::sponsored_deploy::PENDING_FILE);
             let _ = public_store::remove(&self.data_dir, crate::allowances::ALLOWANCE_FILE);
             security::remove(&self.data_dir)
         })

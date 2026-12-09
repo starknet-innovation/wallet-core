@@ -103,6 +103,17 @@ Grep first; extend in place rather than adding a sibling.
 - JSON-RPC bodies and reply judging live in `rpc.rs` and `send/{rpc_bodies,judge}.rs` (the node's
   own reason for a refusal, the only node text the plan keeps, is `send::node_rejection`); v3
   transaction hashes in `send/sign.rs`; fee bounds in `send/fees.rs`; u256 in `send/u256.rs`.
+- Sponsored account deployment (audit A17) is `gasless::sponsored_deploy`: the sponsored classes
+  (`SponsoredClass`, `sponsorable`), the deployment data, both relay requests (`Relay`), the
+  answer's classification and the quote and broadcast judges; its deployment body is
+  `gasless::request`'s, shared with the gasless deploy-and-invoke. Its attempt store and hold
+  are `gasless::sponsored_pending` (`PendingDeployments`, `attempt_state`); a plan refuses its
+  deploy routes during a hold through `PlanHost::deployment_held`, and reads a reviewed
+  deployment's basis through `Plan::deployment_basis`. Activity's cross-scope reads are
+  `activity::record_new` (`record_if_absent`, `failed_anywhere`). Bramble's gateways, classes,
+  store limits and texts, the offer and the submission are `bramble-core`'s
+  `sponsored_deploy.rs` and `sponsored_deploy_submit.rs` (`WalletCore::deploy_sponsorship`,
+  `SponsoredDeployment`); `TransferPlan`'s hold check is `sponsored_deploy::held`.
 - Starknet ID names (name → address: grammar, `useEncoded`, the `domain_to_address` body and its
   judge) are `stark_name`; Bramble's naming contracts and exports are `bramble-core`'s
   `stark_name.rs`.

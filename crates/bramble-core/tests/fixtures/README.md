@@ -211,6 +211,21 @@ a provider stub that logs each read in order (a `node` throw is starknet.js's `R
 `transport` throw a failed POST); `rows` is each record's words from the side panel's catalog and
 formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and replies are the
 generator's.
+A seventeenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
+deployment) comes from Bramble `615720418d47d0c38bc2cb0a5d73e9437bc9cbd4`
+(`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`; #1164, merged into `main` as
+`b96cecc8b46f069e191cdb1819e9d6fdf44f68bd`, byte-identical there), which adds
+`scripts/mobile-parity-sponsored-deploy/`, wires it into `generate-mobile-parity-vectors.ts`, adds a
+drift test and changes no other code. Its `classes`, `deployments` and `data` blocks run
+`isSponsorableAccountClass`, `isSponsorableDeployment` and `sponsoredDeploymentData`; `wire` records
+the exact quote and broadcast requests, `postSponsoredRelay`'s classification of each scripted
+answer and `quoteSponsoredDeploy` and `submitSponsoredDeploy` over echo and broadcast variants;
+`refusalWindow`, `store` and `hold` run `refusalWindowEnd`, `createPendingDeployments` over a
+scripted key-value store (each operation's answer and the value stored after it) and
+`sponsoredAttemptState` with `guardDeployments`; `offer` and `submit` run `wallet.deploySponsorship`
+and `wallet.deployAccountSponsored` through the background's handlers over the extension's
+sponsored-deploy harness. Accounts are keyed by the parity phrase's first Sepolia public key; the
+relay is the harness's test URL.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
@@ -289,6 +304,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
 | `extension-relay-signatures.jsonl` | `mobile-parity-relay-signatures.ts` | `ceb23a7cef5d0a49ba08f3f6c46c3090823fe3a35a213039cb53cbe7b374fce7` |
+| `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
@@ -331,6 +347,8 @@ blocks are not read, since privately held tokens wait for A11c),
 `extension-relay-signatures.jsonl` (every line: `relay_signatures_parity.rs` its `terms` and
 `record` blocks, `relay_status_parity.rs` `refresh`, and `ffi_relay_signatures.rs`'s unit test
 `rows`),
+`extension-sponsored-deploy.jsonl` (`sponsored_deploy_parity.rs`: `classes`, `deployments`,
+`data` and `wire` but its `networks` line; the other blocks are not read yet),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up
