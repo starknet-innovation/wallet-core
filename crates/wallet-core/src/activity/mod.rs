@@ -8,7 +8,10 @@ pub mod csv;
 pub mod detail;
 pub mod feed;
 pub mod observation;
+pub mod record_new;
 pub mod relay;
+pub mod relay_signatures;
+pub mod relay_status;
 pub mod retention;
 pub mod store;
 

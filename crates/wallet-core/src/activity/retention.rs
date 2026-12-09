@@ -1,11 +1,16 @@
 //! Which rows the activity log keeps (`activity-retention.ts`). Every rule selects by a field,
 //! never by position, since the stored order says nothing about age (Sherlock 203): a scope keeps
-//! its owed rows first, then its newest by `submitted_at`; the log keeps at most
+//! its owed rows first, then the rows this wallet recorded (`origin` `"wallet"`), then its newest
+//! by `submitted_at`; the log keeps at most
 //! `MAX_ACTIVITY_SCOPES` scopes (Sherlock 158), a scope still owed something evicted only after
 //! every settled one. The byte budget is the file's own: a write that would outgrow what a load
 //! reads sheds its oldest settled rows first, owed ones only after them, never the row just
 //! recorded, so a saved log always loads again (the extension's `withinByteBudget`, measured in
 //! this file's bytes).
+//!
+//! Departure (audit M1): the extension's `keepOrder` ranks by owed, then age only, so a feed's
+//! third-party rows dated ahead of the wallet's own could shed every row it recorded. Here a
+//! wallet-recorded row outranks every discovered one, in `keep_best` and the byte budget alike.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
@@ -24,10 +29,15 @@ pub fn is_owed(entry: &Entry) -> bool {
     }
 }
 
-// `keepOrder`: owed rows first, then the newest.
+fn is_wallet_recorded(entry: &Entry) -> bool {
+    entry.origin.as_deref() == Some("wallet")
+}
+
+// `keepOrder`, plus the wallet's own rows: owed rows first, then wallet-recorded, then the newest.
 fn keep_order(left: &Entry, right: &Entry) -> Ordering {
     is_owed(right)
         .cmp(&is_owed(left))
+        .then_with(|| is_wallet_recorded(right).cmp(&is_wallet_recorded(left)))
         .then_with(|| right.submitted_at.cmp(&left.submitted_at))
 }
 
@@ -78,9 +88,10 @@ pub(super) fn fitted(
     encode(&trimmed, sync).filter(|body| body.len() <= limit)
 }
 
-/// The scopes with at least `excess` bytes of rows shed: the oldest settled first, owed rows only
-/// after every settled one, and never `kept` (`(scope, hash)` of the row just recorded). A row's
-/// own JSON is at most what removing it saves, so the result is never short.
+/// The scopes with at least `excess` bytes of rows shed: the oldest settled first (discovered
+/// before wallet-recorded), owed rows only after every settled one, and never `kept`
+/// (`(scope, hash)` of the row just recorded). A row's own JSON is at most what removing it
+/// saves, so the result is never short.
 fn within_byte_budget(
     scopes: &BTreeMap<String, Vec<Entry>>,
     excess: usize,
@@ -95,11 +106,8 @@ fn within_byte_budget(
         })
         .filter(|(scope, _, entry)| kept != Some((scope, entry.hash.as_str())))
         .collect();
-    candidates.sort_by(|(_, _, left), (_, _, right)| {
-        is_owed(left)
-            .cmp(&is_owed(right))
-            .then(left.submitted_at.cmp(&right.submitted_at))
-    });
+    // Shed in reverse `keep_order`: the row a scope would keep last goes first.
+    candidates.sort_by(|(_, _, left), (_, _, right)| keep_order(right, left));
     let mut shed = 0;
     let mut evicted: HashSet<(&str, usize)> = HashSet::new();
     for (scope, index, entry) in candidates {

@@ -13,6 +13,11 @@ pub(crate) use wallet_core::host::ClockReading;
 ///
 /// Trust boundary: implemented in Swift/Kotlin. A host that lies can only hurt its own user; the
 /// core still never trusts a reading across a boot change or a backwards step.
+///
+/// Implementations must return without calling back into the core (no `WalletCore` or other
+/// exported method, not even `status()` from a logging wrapper). The core, in turn, never reads
+/// the clock while it holds its own locks, so a reading taken just before a lock is what it
+/// judges expiry and freshness by: at most the lock wait earlier, never later.
 #[uniffi::export(with_foreign)]
 pub trait HostClock: Send + Sync {
     /// Milliseconds on a clock that keeps counting while the device sleeps and that the user

@@ -26,7 +26,7 @@ use crate::{felt, CoreError, WalletCore};
 
 pub(super) const SPONSOR_URL: &str =
     "https://wallet.nodes.starknet.org/api/sponsored-shield/mainnet";
-pub(super) const SPONSOR_RPC_ID: &str = "bramble-strk20";
+pub(crate) const SPONSOR_RPC_ID: &str = "bramble-strk20";
 pub(super) const QUOTE_ID: u64 = 1 << 34;
 const CHECK_ID: u64 = 1 << 30;
 const VALIDITY_ID: u64 = QUOTE_ID + 1;
@@ -286,12 +286,12 @@ impl Strk20SponsoredShieldPlan {
         let claim = prepared.claim.take().ok_or(Refusal::Refused)?;
         let call = &prepared.proof.call;
         let proof = &prepared.proof.proof;
+        let now = core.now().monotonic_ms;
         let (relay, body, deadline_ms) = core
             .with_session(false, |session| {
                 if core.lock_epoch.load(Ordering::SeqCst) != self.acting.generation {
                     return Err(CoreError::Locked);
                 }
-                let now = core.now().monotonic_ms;
                 let Some(deadline_ms) = self
                     .offer
                     .write_deadline(now)

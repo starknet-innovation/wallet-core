@@ -372,6 +372,32 @@ fn a_refused_deployment_keeps_its_record_and_hash() {
     );
 }
 
+/// Audit A17: a sponsored deployment's hold lets the review read the account, then refuses
+/// the deploy route before anything is signed or sent.
+#[test]
+fn a_held_deployment_is_reviewed_but_never_signed() {
+    let host = Host::new();
+    let mut plan = Plan::new(
+        oz_account(&host),
+        Kind::Deployment,
+        bramble_core::SEND_POLICY,
+    );
+    let mut node = Node::sepolia(false);
+    let first = plan.advance(&host, StepReply::Start).unwrap();
+    assert_eq!(
+        run_until(&mut plan, &host, &mut node, first, never),
+        SendStep::Review
+    );
+    let basis = plan.deployment_basis().unwrap();
+    assert_eq!(basis.address, oz_account(&host).address);
+    host.held.set(true);
+    let step = plan.advance(&host, StepReply::Confirm).unwrap();
+    let failed = failure(run_until(&mut plan, &host, &mut node, step, |_, w| w));
+    assert_eq!(failed.code, Code::DeploymentInProgress);
+    assert_eq!(plan.signatures_made(), 0);
+    assert!(plan.deployment_basis().is_none());
+}
+
 #[test]
 fn a_refused_invoke_after_an_accepted_deployment_names_the_deployment() {
     let host = Host::new();

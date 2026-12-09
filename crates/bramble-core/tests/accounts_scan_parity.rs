@@ -201,6 +201,10 @@ fn entry_point(read: Read) -> &'static str {
         Read::Signers => "get_signers",
         Read::Deferred => "get_deferred_remove_signers",
         Read::PoolKey => "get_public_key",
+        Read::EscapeAndStatus => "get_escape_and_status",
+        Read::SecurityPeriod => "get_escape_security_period",
+        Read::GuardianBackup => "get_guardian_backup",
+        Read::ExecutionDelay => "get_execution_time_delay",
     }
 }
 

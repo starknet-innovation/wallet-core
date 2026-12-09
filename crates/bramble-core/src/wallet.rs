@@ -3,10 +3,9 @@
 //! the FFI boundary. The phrase leaves the core in exactly two places, both for the user to write
 //! down: once at creation, and on an explicit reveal that re-checks the password.
 //!
-//! Lock order: `attempts` (held across the KDF), the STRK20 journal when needed, `session`, then
-//! `file` (every read-modify-write of `vault.json`).
-//! `lock()` only takes `session`, so it is never held up behind a KDF, and it bumps `lock_epoch`
-//! so an unlock already in flight cannot reinstall a session after it.
+//! Lock order: `attempts` (across the KDF), the STRK20 journal, `session`, `file` (vault writes);
+//! the host clock is read before any. `lock()` takes only `session`, so no KDF holds it up, and
+//! bumps `lock_epoch` so an unlock in flight cannot reinstall a session after it.
 //!
 //! `lock_epoch` is also the session generation a transfer plan binds to (the extension's
 //! `captureSessionAuthorization`): it advances on every lock and wallet deletion and whenever a
@@ -134,15 +133,15 @@ impl WalletCore {
         open: impl FnOnce(StoredVault, &str) -> Result<O, CoreError>,
         then: impl FnOnce(O) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let _attempt = guard(&self.attempts);
         let now = self.now();
+        let _attempt = guard(&self.attempts);
         let state = security::check(&self.data_dir, &now)?;
         let stored = self.read_vault()?;
         security::begin_attempt(&self.data_dir, &state, &now)?;
         let opened = open(stored, password);
         if !matches!(opened, Err(CoreError::WrongPassword)) {
             // A reset that cannot be written leaves the owner throttled longer, never less.
-            let _ = security::reset(&self.data_dir, &self.now());
+            let _ = security::reset(&self.data_dir, &now);
         }
         then(opened?)
     }
@@ -156,11 +155,12 @@ impl WalletCore {
     /// vault is used). The write is `persist_payload`'s single atomic file, so a failure leaves
     /// the v13 vault on disk and the unlock fails, as the extension's does.
     pub(crate) fn install(&self, epoch: u64, mut opened: Opened) -> Result<(), CoreError> {
+        let now = self.now();
         let mut session = self.lock_session();
         if self.lock_epoch.load(Ordering::SeqCst) != epoch {
             return Err(CoreError::Locked);
         }
-        if expire(&mut session, &self.now()).is_some() {
+        if expire(&mut session, &now).is_some() {
             return Ok(());
         }
         let file_lock = self.lock_file(); // None is live; idle expiry moves no epoch.
@@ -179,7 +179,7 @@ impl WalletCore {
             payload: opened.payload,
             dek: opened.dek,
             password_slot: opened.container.password_slot.clone(),
-            last_activity: self.now(),
+            last_activity: now,
             scan: None,
         });
         // A new session is a new generation: a plan from an idle-expired session stays void.
@@ -194,8 +194,8 @@ impl WalletCore {
         renew: bool,
         f: impl FnOnce(&mut Session) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let mut slot = self.lock_session();
         let now = self.now();
+        let mut slot = self.lock_session();
         expire(&mut slot, &now);
         match slot.as_mut() {
             Some(session) => {
@@ -317,9 +317,8 @@ impl WalletCore {
 
     /// Current lifecycle state. Passive: applies the idle lock, never renews.
     pub fn status(&self) -> WalletStatus {
-        let mut slot = self.lock_session();
-        expire(&mut slot, &self.now());
-        match (slot.is_some(), self.vault_path().exists()) {
+        let live = self.session_remaining_ms().is_some();
+        match (live, self.vault_path().exists()) {
             (true, _) => WalletStatus::Unlocked,
             (false, true) => WalletStatus::Locked,
             (false, false) => WalletStatus::NoWallet,
@@ -439,8 +438,8 @@ impl WalletCore {
                 .map(str::to_string)
                 .collect())
         })?;
-        let mut slot = self.lock_session();
         let now = self.now();
+        let mut slot = self.lock_session();
         if expire(&mut slot, &now).is_some() {
             if let Some(session) = slot.as_mut() {
                 session.last_activity = now;
@@ -469,6 +468,7 @@ impl WalletCore {
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
             crate::activity::remove(&self.data_dir);
             crate::privacy::maturity::remove(&self.data_dir);
+            let _ = public_store::remove(&self.data_dir, crate::sponsored_deploy::PENDING_FILE);
             let _ = public_store::remove(&self.data_dir, crate::allowances::ALLOWANCE_FILE);
             security::remove(&self.data_dir)
         })
@@ -494,6 +494,7 @@ impl WalletCore {
 
     /// Time left before the idle lock, for the host's UI timer; `None` while locked. Passive.
     pub fn session_remaining_ms(&self) -> Option<u64> {
-        expire(&mut self.lock_session(), &self.now())
+        let now = self.now();
+        expire(&mut self.lock_session(), &now)
     }
 }

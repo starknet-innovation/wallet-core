@@ -46,6 +46,11 @@ pub const NOSTR_SYNC_LOOKBACK_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// NIP-59 backdates gift wraps by up to two).
 pub const NOSTR_INCREMENTAL_LOOKBACK_SECONDS: i64 = 3 * 24 * 60 * 60;
 
+/// How far past the wallet's clock a gift wrap may be dated and still be opened (one hour, for
+/// clock drift). Not in the extension: NIP-59 backdates honest wraps, so only a sender holding
+/// the newest-first sync window dates one ahead (audit M2).
+pub const NOSTR_WRAP_FUTURE_SKEW_SECONDS: i64 = 60 * 60;
+
 /// Bramble's relay numbers: at most as many relays as the defaults (`validRelayUrls`), and
 /// `MAX_SYNC_PAGES`.
 pub const RELAY_LIMITS: RelayLimits = RelayLimits {

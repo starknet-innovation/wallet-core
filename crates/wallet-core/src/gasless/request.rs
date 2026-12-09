@@ -89,7 +89,7 @@ fn encode_call(call: &Call) -> Option<Value> {
 
 /// `gaslessDeploymentBody`: `version` is the JSON number 1. `None` when the deployment's address
 /// is not the invoking account.
-fn deployment_body(deployment: &Deployment, account: &Felt) -> Option<Value> {
+pub(super) fn deployment_body(deployment: &Deployment, account: &Felt) -> Option<Value> {
     if deployment.address()? != *account || deployment.class_hash == Felt::ZERO {
         return None;
     }

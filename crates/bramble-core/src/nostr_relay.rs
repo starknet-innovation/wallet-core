@@ -149,6 +149,13 @@ impl SyncJudge {
         Ok(Self(Mutex::new(judge)))
     }
 
+    /// Drops wraps dated after `latest` (Unix seconds) from the candidates.
+    #[must_use]
+    pub fn not_after(self, latest: i64) -> Self {
+        let judge = self.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+        Self(Mutex::new(judge.not_after(latest)))
+    }
+
     fn judge(&self) -> MutexGuard<'_, sync::SyncJudge> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

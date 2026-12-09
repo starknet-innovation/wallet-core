@@ -24,8 +24,12 @@ aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
 sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
 base64 = { version = "=0.22.1" }
+# Ed25519 verification of the publisher's signed feature-flag document (`flags`), against
+# public keys the wallet bundles. Public data only: it never signs, derives or holds a wallet
+# key, so it is outside what Krusty owns. No default features: no signing key, no RNG, no std.
+ed25519-dalek = { version = "=3.0.0", default-features = false }
 getrandom = { version = "=0.4.3" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
 thiserror = { version = "=2.0.21" }
 zeroize = { version = "=1.9.1", features = ["derive"] }

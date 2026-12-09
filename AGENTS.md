@@ -103,6 +103,17 @@ Grep first; extend in place rather than adding a sibling.
 - JSON-RPC bodies and reply judging live in `rpc.rs` and `send/{rpc_bodies,judge}.rs` (the node's
   own reason for a refusal, the only node text the plan keeps, is `send::node_rejection`); v3
   transaction hashes in `send/sign.rs`; fee bounds in `send/fees.rs`; u256 in `send/u256.rs`.
+- Sponsored account deployment (audit A17) is `gasless::sponsored_deploy`: the sponsored classes
+  (`SponsoredClass`, `sponsorable`), the deployment data, both relay requests (`Relay`), the
+  answer's classification and the quote and broadcast judges; its deployment body is
+  `gasless::request`'s, shared with the gasless deploy-and-invoke. Its attempt store and hold
+  are `gasless::sponsored_pending` (`PendingDeployments`, `attempt_state`); a plan refuses its
+  deploy routes during a hold through `PlanHost::deployment_held`, and reads a reviewed
+  deployment's basis through `Plan::deployment_basis`. Activity's cross-scope reads are
+  `activity::record_new` (`record_if_absent`, `failed_anywhere`). Bramble's gateways, classes,
+  store limits and texts, the offer and the submission are `bramble-core`'s
+  `sponsored_deploy.rs` and `sponsored_deploy_submit.rs` (`WalletCore::deploy_sponsorship`,
+  `SponsoredDeployment`); `TransferPlan`'s hold check is `sponsored_deploy::held`.
 - Starknet ID names (name → address: grammar, `useEncoded`, the `domain_to_address` body and its
   judge) are `stark_name`; Bramble's naming contracts and exports are `bramble-core`'s
   `stark_name.rs`.
@@ -223,6 +234,15 @@ Grep first; extend in place rather than adding a sibling.
   `ffi_nft_watched.rs` (the list in `nfts.v1.json`; `watch_nft` takes a finished
   `NftOwnershipRead`, never an `owned` flag) and `ffi_nft_send.rs` (`prepare_nft_transfer`,
   `NftTransfer::plan` into `TransferPlan`). Images only: the HTML animation never crosses.
+- A Ready account's guardian escape and a Braavos 2FA-removal delay (selectors, `escape_state`,
+  `guardian_backup`, `braavos_delay`) are `send::escape`; Home's read-only verdict is
+  `accounts::signability::SignabilityRead`, exported as `WalletCore::account_signability`
+  (`account_signability.rs`). Removing the guardian or the 2FA signer is `send::recovery`
+  (`Recovery`, `RecoveryRefusal` and its ids, `RecoveryReview`): `Invoke::recovery` is the only
+  builder of a batch that calls its own account (never relax `invoke::check` for one), and the
+  plan's reads past the probe's refusals are `send::plan_probe_recovery`; mobile's export is
+  `bramble-core`'s `send/recovery.rs` (`prepare_recovery`, `recovery_review`,
+  `recovery_refusal_message`).
 - Native staking lives in `crates/wallet-core/src/staking/`: the pinned chain read
   (`read::StakingRead`, decoders and `verify_staking_pool` in `decode`), Starkscan's directory
   and positions (`directory`, `positions`, the shared `coverage` rule), the rows (`view`), the
@@ -274,10 +294,17 @@ Grep first; extend in place rather than adding a sibling.
   status text codecs in `history::activity_rules`, the observation windows in `activity::observation`, the receipt fee and
   value at submission an expanded row shows in `activity::detail` (with the slow pass's fee
   backfill, `ActivityLog::fee_backfill`), which rows it keeps in `activity::retention` (owed
-  first, then the newest; 50 scopes; the file's byte budget), the CSV export in
+  first, then the wallet's own (`origin: "wallet"`), then the newest; 50 scopes; the file's byte
+  budget; a Starkscan row dated past `history::starkscan::MAX_FUTURE_SKEW_MS` is never kept), the CSV export in
   `activity::csv`; a receipt's fee is `send::judge::receipt_fee`). The UTC date-time the export
   prints is `history::time::format_utc_date_time`; JavaScript string order is
-  `js::num::utf16_cmp`, `bigint` addition `js::big::Big::plus`.
+  `js::num::utf16_cmp`, `bigint` addition `js::big::Big::plus`. Outside executions signed for
+  relay are `activity::relay_signatures` (`RelaySignatureLog`, its own file, never the activity
+  log), their terms `dapp::outside_execution_terms`; mobile's file, lock and writers are
+  `bramble-core`'s `activity/relay_signatures.rs` (`Approved::signed` for a site's, best effort;
+  `record` for a gasless send's, required before its execute in `send::gasless_sign`). Their
+  chain reads are `activity::relay_status::RelayStatusRead`; the rows and the refresh mobile
+  calls are `bramble-core`'s `ffi_relay_signatures.rs` (`relay_row` holds the words).
 - Privacy reads live in `crates/wallet-core/src/privacy/`: the read plan
   (`plan::PrivacyReadPlan`, whose viewing key reaches it only through `PrivacyHost`, each reply in
   `plan_steps.rs`), the discovery and pool-fee bodies (`bodies.rs`, the only writer of the key),
@@ -328,6 +355,12 @@ Grep first; extend in place rather than adding a sibling.
   `PendingRelay` journal and `spend::settle_relay` a single signer's uses, never a second path. The
   proof window both submit and `refresh_multisig_strk20` read is `callsets::window`; a card's next
   step is `Strk20CallSetOffer`.
+- Remote feature flags live in `crates/wallet-core/src/flags/`: the payload contract
+  (`contract`), Ed25519 over canonical JSON (`verify`: `canonical_json`, `decode_base64url`,
+  `TrustedKeys`, `verify_document`; the only use of `ed25519-dalek`, public keys only), rollout
+  and evaluation (`evaluate`) and the sans-IO client with its fallback order (`client::FlagClient`).
+  Bramble's catalog, keys and URL are `bramble-core`'s `flags.rs` (`FLAG_POLICY`); mobile's
+  export is `ffi_flags::FeatureFlags`. A flag never gates signing, keys, endpoints, addresses, fees or permissions.
 - Nostr relay work lives beside the keys in `crates/wallet-core/src/nostr/`: the relay-URL
   grammar (`relay_url::is_nostr_relay_url`, which a custom RPC URL shares as
   `is_custom_rpc_url`; the endpoint redactor `redact_endpoints` sits beside it), relay selection, frame parsing, gift-wrap batches and

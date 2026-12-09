@@ -182,6 +182,7 @@ impl Plan {
             | Expect::Signers(probe)
             | Expect::DeferredRemoval(probe)
             | Expect::BlockTime(probe) => *probe,
+            Expect::Recovery(probe, read) if read.pinned() => *probe,
             _ => return None,
         };
         if !judge::block_not_found(answer) {
@@ -339,6 +340,7 @@ impl Plan {
                 Ok(_) => self.probed(probe, refused(Code::BraavosStrongSigner, None)),
                 Err(node) => self.probed(probe, Self::read_failed(node)),
             },
+            Expect::Recovery(probe, read) => self.on_recovery_read(probe, read, answer),
             _ => self.fail(Code::NodeError, None),
         }
     }
@@ -368,8 +370,17 @@ impl Plan {
         }
     }
 
-    /// Hands a finished account-state read to the step it belongs to.
+    /// Hands a finished account-state read to the step it belongs to; a recovery's first to
+    /// its own reads (`plan_probe_recovery`).
     pub(super) fn probed(&mut self, probe: Probe, outcome: Outcome) -> SendStep {
+        match self.recovery() {
+            Some(step) => self.recovery_probed(probe, step, outcome),
+            None => self.dispatch(probe, outcome),
+        }
+    }
+
+    /// Hands an account-state outcome to the step it belongs to.
+    pub(super) fn dispatch(&mut self, probe: Probe, outcome: Outcome) -> SendStep {
         match probe {
             Probe::Review => self.review_probed(outcome),
             Probe::ReviewDeploy => self.review_deploy_probed(outcome),

@@ -4,6 +4,11 @@
 //! `getStarkscanTransactionHistory`) and `core/http-json.ts` (`parseRetryAfterMilliseconds`).
 //! Every field is bounded and grammar-checked; one bad row fails the page, and a failed page
 //! only ever falls through to the RPC scan.
+//!
+//! Departure (audit M1): a row dated more than `MAX_FUTURE_SKEW_MS` past the host's clock is
+//! dropped. The feed is unauthenticated and an incoming row gets no status read, so a far-future
+//! row would sit atop the feed forever and outrank real rows in retention; the extension's
+//! `toActivity` accepts any non-negative stamp.
 
 use super::activity::{is_activity_entry, on_chain_activity_entry, ActivityEntry, DecodedTransfer};
 use super::explorer::account_id_address;
@@ -24,6 +29,10 @@ const MAX_COOLDOWN_MS: f64 = 5.0 * 60_000.0;
 const MAX_PAGE_LIMIT: usize = 200;
 /// `MAX_HISTORY_ENTRIES`: rows one history read contributes.
 pub const MAX_HISTORY_ENTRIES: usize = 25;
+/// How far past the host's clock a Starkscan row may be dated and still be kept: room for clock
+/// skew between the host and the explorer, no more. A later row is dropped, never clamped (a
+/// clamped row would still sit at "now").
+pub const MAX_FUTURE_SKEW_MS: f64 = 60.0 * 60_000.0;
 
 /// `GET {base}/{chainId}/transfers?limit=25&address=0x…` with `accept: application/json`, on
 /// `policy.explorer_api_base`; no API key exists, so no key header is ever sent.
@@ -263,6 +272,7 @@ fn to_activity(
     network: NetworkId,
     tokens: &[TokenConfig],
     untracked_name: &str,
+    latest: f64,
 ) -> Option<ActivityEntry> {
     if !transfer.erc20 {
         return None;
@@ -289,7 +299,7 @@ fn to_activity(
         return None;
     }
     let timestamp = parse_iso_timestamp(&transfer.timestamp_iso)
-        .filter(|t| is_safe_integer(*t) && *t >= 0.0)?;
+        .filter(|t| is_safe_integer(*t) && *t >= 0.0 && *t <= latest)?;
     let decoded = DecodedTransfer {
         amount_raw,
         block_number: 0,
@@ -309,20 +319,34 @@ fn to_activity(
 
 /// Judges a transfers page into activity rows (`getStarkscanTransactionHistory`); `None` when
 /// the exchange or the body failed (the caller then applies `cooldown_ms` and runs the RPC scan).
-/// An untracked token's rows carry `policy.untracked_token_name`.
+/// An untracked token's rows carry `policy.untracked_token_name`. A row dated after
+/// `now_ms + MAX_FUTURE_SKEW_MS` is dropped; a `now_ms` that is not finite drops every row.
 pub fn transfers_to_activity(
     outcome: &HttpOutcome,
     account_id: &str,
     network: NetworkId,
     tokens: &[TokenConfig],
     policy: &HistoryPolicy,
+    now_ms: f64,
 ) -> Option<Vec<ActivityEntry>> {
     let page = parse_page(&starkscan_json(outcome)?)?;
+    // A clock that is not finite bounds nothing: NaN fails every `<=`, so every row is dropped.
+    let latest = if now_ms.is_finite() {
+        now_ms + MAX_FUTURE_SKEW_MS
+    } else {
+        f64::NAN
+    };
     let mut rows: Vec<ActivityEntry> = Vec::new();
-    for entry in page
-        .iter()
-        .filter_map(|t| to_activity(t, account_id, network, tokens, policy.untracked_token_name))
-    {
+    for entry in page.iter().filter_map(|t| {
+        to_activity(
+            t,
+            account_id,
+            network,
+            tokens,
+            policy.untracked_token_name,
+            latest,
+        )
+    }) {
         let key = |e: &ActivityEntry| {
             (
                 e.hash.clone(),
@@ -341,35 +365,5 @@ pub fn transfers_to_activity(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn outcome(status: u16, body: Option<&str>) -> HttpOutcome {
-        HttpOutcome {
-            status,
-            retry_after: None,
-            body: body.map(|b| b.as_bytes().to_vec()),
-            timed_out: false,
-        }
-    }
-
-    #[test]
-    fn cooldown_follows_the_extension() {
-        assert_eq!(cooldown_ms(&outcome(429, Some("{}")), 0.0), Some(30_000.0));
-        assert_eq!(cooldown_ms(&outcome(503, Some("")), 0.0), Some(30_000.0));
-        assert_eq!(cooldown_ms(&outcome(404, Some("{}")), 0.0), None);
-        assert_eq!(cooldown_ms(&outcome(0, None), 0.0), Some(30_000.0));
-        let mut limited = outcome(429, Some("{}"));
-        limited.retry_after = Some("900".into());
-        assert_eq!(cooldown_ms(&limited, 0.0), Some(300_000.0));
-    }
-
-    #[test]
-    fn retry_after_forms() {
-        assert_eq!(parse_retry_after_ms(Some(" 12 "), 0.0), Some(12_000.0));
-        assert_eq!(parse_retry_after_ms(Some("1.5"), 0.0), None);
-        assert_eq!(parse_retry_after_ms(Some("012"), 0.0), None);
-        let date = parse_retry_after_ms(Some("Thu, 01 Jan 1970 00:01:00 GMT"), 30_000.0);
-        assert_eq!(date, Some(30_000.0));
-    }
-}
+#[path = "starkscan_tests.rs"]
+mod tests;

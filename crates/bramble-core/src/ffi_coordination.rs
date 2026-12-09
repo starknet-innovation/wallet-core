@@ -282,8 +282,9 @@ impl WalletCore {
         let relays = coordination::relay_urls(&coordination_file);
         let checkpoint = coordination::checkpoint(&coordination_file, &record.id, &relays);
         // A clock past `i64::MAX` saturates; the judge then refuses the unsafe `since`.
+        let now_seconds = i64::try_from(now).unwrap_or(i64::MAX);
         let since = nostr_sync_since(
-            i64::try_from(now).unwrap_or(i64::MAX),
+            now_seconds,
             checkpoint.and_then(|c| i64::try_from(c.synced_at).ok()),
             coordination::sync_lookbacks(),
         );
@@ -291,7 +292,9 @@ impl WalletCore {
             .map(|c| c.event_ids.iter().cloned().collect())
             .unwrap_or_default();
         Ok(Arc::new(NostrSyncPlan {
-            judge: SyncJudge::new(&own, since, relays, seen.clone())?,
+            judge: SyncJudge::new(&own, since, relays, seen.clone())?.not_after(
+                now_seconds.saturating_add(coordination::NOSTR_WRAP_FUTURE_SKEW_SECONDS),
+            ),
             record_id: record.id.clone(),
             now,
             seen,

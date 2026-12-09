@@ -2,11 +2,15 @@
 //! operations and measured on the monotonic clock.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, Weak};
+use std::time::Duration;
+
 use crate::common;
 
 use bramble_core::testing::IDLE_LOCK_MS;
-use bramble_core::{CoreError, NetworkId, WalletStatus};
-use common::{account_id, imported, PASSWORD};
+use bramble_core::{CoreError, HostClock, NetworkId, WalletCore, WalletStatus};
+use common::{account_id, imported, FakeClock, PASSWORD, PHRASE};
 
 #[test]
 fn the_session_ends_after_thirty_idle_minutes() {
@@ -114,4 +118,72 @@ fn account_reads_and_preferences_are_passive() {
         .unwrap();
     clock.advance(1_000);
     assert_eq!(core.status(), WalletStatus::Locked);
+}
+
+/// A host clock that calls back into the core on every reading (a logging wrapper, say). The
+/// flag stops the nested readings from calling back again.
+struct ReentrantClock {
+    inner: Arc<FakeClock>,
+    core: Mutex<Option<Weak<WalletCore>>>,
+    inside: AtomicBool,
+}
+
+impl HostClock for ReentrantClock {
+    fn monotonic_ms(&self) -> u64 {
+        let core = self.core.lock().unwrap().as_ref().and_then(Weak::upgrade);
+        if let Some(core) = core {
+            if !self.inside.swap(true, Ordering::SeqCst) {
+                core.status();
+                let _ = core.accounts(NetworkId::Sepolia);
+                core.session_remaining_ms();
+                core.security_status();
+                self.inside.store(false, Ordering::SeqCst);
+            }
+        }
+        self.inner.monotonic_ms()
+    }
+
+    fn boot_id(&self) -> String {
+        self.inner.boot_id()
+    }
+}
+
+/// Audit M3: the core reads the clock before it takes its locks, so a clock that re-enters the
+/// core cannot deadlock it with the phrase and the vault key held.
+#[test]
+fn a_reentrant_host_clock_does_not_deadlock_the_core() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ReentrantClock {
+        inner: FakeClock::new(),
+        core: Mutex::new(None),
+        inside: AtomicBool::new(false),
+    });
+    let core = WalletCore::new(dir.path().to_string_lossy().into(), clock.clone()).unwrap();
+    *clock.core.lock().unwrap() = Some(Arc::downgrade(&core));
+    let (tx, rx) = mpsc::channel();
+    let worker = core.clone();
+    std::thread::spawn(move || {
+        worker
+            .import_wallet(PASSWORD.into(), PHRASE.into())
+            .unwrap();
+        assert_eq!(worker.status(), WalletStatus::Unlocked);
+        worker.accounts(NetworkId::Sepolia).unwrap();
+        worker
+            .restore_recovered_accounts(NetworkId::Sepolia, vec![common::oz(0)])
+            .unwrap();
+        worker.add_regular_account(NetworkId::Sepolia).unwrap();
+        worker.reveal_recovery_phrase(PASSWORD.into()).unwrap();
+        worker
+            .enable_biometric_unlock(PASSWORD.into(), vec![7; 32], None)
+            .unwrap();
+        assert!(worker.session_remaining_ms().is_some());
+        worker.security_status();
+        worker.lock();
+        worker.unlock(PASSWORD.into()).unwrap();
+        tx.send(worker.status()).unwrap();
+    });
+    let status = rx
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the core deadlocked on a re-entrant host clock (or the worker panicked)");
+    assert_eq!(status, WalletStatus::Unlocked);
 }
