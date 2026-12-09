@@ -211,7 +211,7 @@ a provider stub that logs each read in order (a `node` throw is starknet.js's `R
 `transport` throw a failed POST); `rows` is each record's words from the side panel's catalog and
 formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and replies are the
 generator's.
-A seventeenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
+A eighteenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
 deployment) comes from Bramble `615720418d47d0c38bc2cb0a5d73e9437bc9cbd4`
 (`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`; #1164, merged into `main` as
 `b96cecc8b46f069e191cdb1819e9d6fdf44f68bd`, byte-identical there), which adds
@@ -226,7 +226,7 @@ scripted key-value store (each operation's answer and the value stored after it)
 and `wallet.deployAccountSponsored` through the background's handlers over the extension's
 sponsored-deploy harness. Accounts are keyed by the parity phrase's first Sepolia public key; the
 relay is the harness's test URL.
-A seventeenth exception: `extension-flags.jsonl` (audit A16, remote feature flags) comes from
+A nineteenth exception: `extension-flags.jsonl` (audit A16, remote feature flags) comes from
 Bramble `ff0f48467a425ae2dda1c094d3889979282aeb31` (`fixtures/a16-flags`, cut from `main` at
 `c53fee765`; #1168, merged into `main` as `a1e6d9ba3e41514ad349390c9646d3e1f7fa801f`, byte-identical
 there), which adds `scripts/mobile-parity-flags/` (`index`, `publisher`, `verify`, `evaluate`,
@@ -237,7 +237,7 @@ code. Its blocks run the build's catalog constants, `canonicalBytes`, `decodeBas
 clock and fetch. Every document is signed by one of two fixture-only Ed25519 keys whose seeds the
 script derives from the parity phrase and never writes out; the fixture holds only their public
 keys, and no bundled key signs anything.
-A seventeenth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
+A twentieth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
 Braavos 2FA, and Home's signability read) comes from Bramble
 `8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a` (`fixtures/a14-account-recovery`, cut from `main` at
 `c53fee765`; #1165, merged into `main` as `8e988a8179deb045e074acf46b7c3007fc81f4fc`, byte-identical
@@ -249,7 +249,7 @@ writes, the activity rows); `signability` drives `wallet.accountSignability`. Ev
 production one over a canned node, each request recorded with the reply fed; a request whose fetch
 failed is named in `transport`. The guardian, 2FA signer, escape times, delays and clocks are the
 generator's.
-A seventeenth exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own accounts
+A twenty-first exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own accounts
 after onboarding) comes from Bramble `0863922ba05064cdad270714ffc105ffcca9c9c9`
 (`fixtures/a15-own-accounts`, cut from `main` at `c53fee765`; #1166, merged into `main` as
 `40109503b60cf7d3bb855ac98346562ce5239c2c`, byte-identical there), which adds
