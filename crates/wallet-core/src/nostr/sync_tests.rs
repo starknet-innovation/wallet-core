@@ -308,3 +308,65 @@ fn subscription_ids_count_in_base_36() {
     assert_eq!(subscription_id(35), "mcw-z");
     assert_eq!(subscription_id(36), "mcw-10");
 }
+
+// Not in the extension (audit M2). Fifty wraps dated far ahead fill the first page; they are no
+// candidates, and the next page starts at the bound, where the older real share is.
+#[test]
+fn future_dated_wraps_are_dropped_and_paging_reaches_an_older_share() {
+    let relays = vec!["wss://relay.team.example".to_string()];
+    let mut sync = sync_nostr_gift_wraps(RECIPIENT, 1, relays, HashSet::new(), LIMITS)
+        .unwrap()
+        .not_after(1_000);
+    let mut step = RelayStep::Continue;
+    for n in 0..50u64 {
+        let mut junk = event(&format!("{:064x}", n + 1), RECIPIENT);
+        junk["created_at"] = json!(2_000_000_000 + n);
+        step = sync.accept_frame(0, &frame("EVENT", Some(junk)));
+    }
+    let RelayStep::NextPage { request, .. } = step else {
+        panic!("a full page of future wraps asks for the next one: {step:?}");
+    };
+    let request: Value = serde_json::from_str(&request).unwrap();
+    assert_eq!(request[2]["until"], 1_000);
+    for (id, at) in [("0e", 1_000), ("0f", 900)] {
+        let mut wrap = event(&id.repeat(32), RECIPIENT);
+        wrap["created_at"] = json!(at);
+        let page = json!(["EVENT", "mcw-2", wrap]).to_string();
+        assert_eq!(sync.accept_frame(0, &page), RelayStep::Continue);
+    }
+    sync.accept_frame(0, &json!(["EOSE", "mcw-2"]).to_string());
+    let ids: Vec<String> = sync
+        .candidates()
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id[..2].to_string())
+        .collect();
+    assert_eq!(
+        ids,
+        ["0e", "0f"],
+        "the bound itself is within the allowance"
+    );
+}
+
+// Audit M2: once the wallet receipts fifty wraps it cannot open, the next sync pages past them
+// and finds the older real share instead of returning the same fifty.
+#[test]
+fn receipted_junk_no_longer_hides_an_older_share() {
+    let seen: HashSet<String> = (1..=50u64).map(|n| format!("{n:064x}")).collect();
+    let relays = vec!["wss://relay.team.example".to_string()];
+    let mut sync = sync_nostr_gift_wraps(RECIPIENT, 1, relays, seen, LIMITS).unwrap();
+    let mut step = RelayStep::Continue;
+    for n in 1..=50u64 {
+        let mut junk = event(&format!("{n:064x}"), RECIPIENT);
+        junk["created_at"] = json!(500 + n);
+        step = sync.accept_frame(0, &frame("EVENT", Some(junk)));
+    }
+    assert!(matches!(step, RelayStep::NextPage { .. }), "{step:?}");
+    let mut real = event(&"0f".repeat(32), RECIPIENT);
+    real["created_at"] = json!(400);
+    sync.accept_frame(0, &json!(["EVENT", "mcw-2", real]).to_string());
+    sync.accept_frame(0, &json!(["EOSE", "mcw-2"]).to_string());
+    let candidates = sync.candidates().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].id, "0f".repeat(32));
+}
