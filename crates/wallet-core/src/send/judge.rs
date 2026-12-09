@@ -105,8 +105,10 @@ pub(crate) fn chain_spelled(
     }
 }
 
-/// A `starknet_getClassHashAt` reply, as `isCompatibleAccountDeployed` reads it for an
-/// OpenZeppelin account (existence only).
+/// A `starknet_getClassHashAt` reply read for existence only: [`class_value`] without the class.
+/// Stricter than `isCompatibleAccountDeployed`'s OpenZeppelin read (`anyClass`), which takes any
+/// result as deployed: here only a non-zero felt is, a zero class is undeployed, and any other
+/// result is unreadable (audit L6).
 #[derive(Debug, PartialEq, Eq)]
 pub enum ClassHashAnswer {
     Deployed,
@@ -116,11 +118,11 @@ pub enum ClassHashAnswer {
 }
 
 pub fn class_hash(answer: Option<Answer>) -> ClassHashAnswer {
-    match answer {
-        Some(Answer::Result(_)) => ClassHashAnswer::Deployed,
-        Some(Answer::Error { .. }) if contract_not_found(&answer) => ClassHashAnswer::Undeployed,
-        Some(Answer::Error { .. }) => ClassHashAnswer::NodeError,
-        None => ClassHashAnswer::Unreadable,
+    match class_value(answer) {
+        ClassValue::Class(_) => ClassHashAnswer::Deployed,
+        ClassValue::Undeployed => ClassHashAnswer::Undeployed,
+        ClassValue::NodeError => ClassHashAnswer::NodeError,
+        ClassValue::Unreadable => ClassHashAnswer::Unreadable,
     }
 }
 
@@ -142,10 +144,8 @@ pub fn class_value(answer: Option<Answer>) -> ClassValue {
             None => ClassValue::Unreadable,
         },
         Some(Answer::Result(_)) | None => ClassValue::Unreadable,
-        answer => match class_hash(answer) {
-            ClassHashAnswer::Undeployed => ClassValue::Undeployed,
-            _ => ClassValue::NodeError,
-        },
+        answer if contract_not_found(&answer) => ClassValue::Undeployed,
+        Some(Answer::Error { .. }) => ClassValue::NodeError,
     }
 }
 
@@ -242,11 +242,13 @@ pub fn block_timestamp(answer: Option<Answer>) -> Result<u64, bool> {
 }
 
 /// A `starknet_getNonce` reply through `getNonceSafe`: a JSON-RPC error reads as 0 (how an
-/// undeployed account answers). A missing or malformed reply is `None`: the core does not sign
-/// on a nonce it could not read, which is stricter than starknet.js.
-pub fn nonce(answer: Option<Answer>) -> Option<Felt> {
+/// undeployed account answers), but only while the account-state read found it `deployed:
+/// false`; once it was deployed an error is no nonce (audit L5), where starknet.js would sign at
+/// 0. A missing or malformed reply is `None`: the core does not sign on a nonce it could not
+/// read, which is stricter than starknet.js.
+pub fn nonce(answer: Option<Answer>, deployed: bool) -> Option<Felt> {
     match answer? {
-        Answer::Error { .. } => Some(Felt::ZERO),
+        Answer::Error { .. } if !deployed => Some(Felt::ZERO),
         answer => deployed_nonce(Some(answer)),
     }
 }

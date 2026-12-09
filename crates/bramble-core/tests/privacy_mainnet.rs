@@ -128,7 +128,10 @@ fn reads_private_balances_on_mainnet() {
 
     let plan = core
         .clone()
-        .prepare_privacy_read(account.id.clone())
+        .prepare_privacy_read(
+            account.id.clone(),
+            bramble_core::TokenPreferences::new(None),
+        )
         .expect("a read plan for account 0");
     let limit = max_privacy_response_bytes();
     let started = Instant::now();

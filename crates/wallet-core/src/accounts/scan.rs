@@ -52,7 +52,7 @@ fn class_hash_request(id: u64, address: &Felt) -> String {
 
 /// Judges a `starknet_getClassHashAt` reply: `Ok(Some(class))` deployed, `Ok(None)` not, and
 /// a pause for anything else. Built on `send::judge::answer`; not `send::judge::class_hash`,
-/// which reads any result as deployed and does not return the class.
+/// which does not return the class.
 pub fn judge_class_hash(body: &str, id: u64) -> Result<Option<Felt>, Error> {
     match judge::answer(body, id) {
         Some(Answer::Result(Value::String(text))) => {

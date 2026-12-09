@@ -155,13 +155,10 @@ impl Plan {
                 })
             }
             // Braavos names the reason (`requireCompatibleBraavosSigner`), and so does a multisig
-            // running another class (the extension shows it as already deployed). Ready keeps a
-            // fee-failed review: its wire fixture stops on that screen, not on a thrown code.
-            Outcome::Refused(failure)
-                if self.account.is_braavos() || self.account.is_multisig() =>
-            {
-                self.refuse(failure)
-            }
+            // or OpenZeppelin account running another class (the extension shows the multisig as
+            // already deployed, and reads no OpenZeppelin class). Ready keeps a fee-failed
+            // review: its wire fixture stops on that screen, not on a thrown code.
+            Outcome::Refused(failure) if !self.account.is_argent() => self.refuse(failure),
             Outcome::Refused(_) => {
                 self.work.deployed = Some(true);
                 self.review()
@@ -211,7 +208,7 @@ impl Plan {
             },
             Expect::ReviewNonce => {
                 let deployed = self.work.deployed == Some(true);
-                match judge::nonce(answer) {
+                match judge::nonce(answer, deployed) {
                     Some(nonce) => {
                         self.work.nonce = nonce;
                         if let Some(step) = self.sign_recovery_query(host, false) {
@@ -242,7 +239,7 @@ impl Plan {
                     self.review_deployment()
                 }
             }
-            Expect::ReviewDeployNonce => match judge::nonce(answer) {
+            Expect::ReviewDeployNonce => match judge::nonce(answer, false) {
                 Some(nonce) => {
                     self.work.nonce = nonce;
                     self.estimate_deployment(host, Expect::ReviewDeployEstimate)

@@ -2,9 +2,9 @@
 //! grants this wallet submitted, kept outside the vault so the manager can list them. One JSON
 //! array of records under `AllowancePolicy::store_key`, oldest first, the extension's stored
 //! shape field for field (`record::AllowanceRecord::to_json`), so the extension can adopt the
-//! core over the `bramble:allowances` value it already holds. A value that is not a JSON array
-//! reads as empty and an invalid record is dropped (`docs/WALLET_STORE.md`: discard invalid
-//! rows); the next write keeps only what loaded.
+//! core over the `bramble:allowances` value it already holds. A value that is not a JSON array,
+//! or is longer than `MAX_LOG_BYTES`, reads as empty and an invalid record is dropped
+//! (`docs/WALLET_STORE.md`: discard invalid rows); the next write keeps only what loaded.
 //!
 //! Every write is one read-modify-write of the value, so a wallet keeps one log per storage and
 //! serialises calls on it; `&mut self` on every writer is that contract (the extension's
@@ -23,6 +23,10 @@ use crate::host::Storage;
 use crate::js::felt::canonical_felt;
 use crate::send::u256::U256;
 use crate::Error;
+
+/// Largest stored log a load parses (audit L14), like the activity log's `MAX_FILE_BYTES`: a
+/// longer value reads as invalid (empty). Far above what `entries_total` records take.
+pub(super) const MAX_LOG_BYTES: usize = 1024 * 1024;
 
 /// `U256::MAX`: a sum saturates at the ceiling the token itself enforces.
 const UINT_256_MAX: U256 = U256 {
@@ -223,6 +227,9 @@ impl<'a> AllowanceLog<'a> {
         let Some(bytes) = self.storage.read(self.policy.store_key)? else {
             return Ok(Vec::new());
         };
+        if bytes.len() > MAX_LOG_BYTES {
+            return Ok(Vec::new());
+        }
         Ok(match serde_json::from_slice::<Value>(&bytes) {
             Ok(Value::Array(items)) => items
                 .iter()

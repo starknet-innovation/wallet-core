@@ -265,7 +265,8 @@ Grep first; extend in place rather than adding a sibling.
 - Portfolio lives in `crates/wallet-core/src/portfolio/`: the price book (`prices::PriceBook`,
   its cache in `price_cache.rs`), saved balances (`snapshots::BalanceSnapshots`), tracked tokens
   (`tokens::TokenPreferences`; removing one and `removedTokens` in `token_removal.rs`, held
-  curated tokens and their probe in `held_tokens.rs`, the cap in `token_sources.rs`), token identity, registry and spam (`registry.rs`), on-chain token
+  curated tokens, their probe and the private read's tokens (`private_read_tokens`,
+  `privately_held`) in `held_tokens.rs`, the cap in `token_sources.rs`), token identity, registry and spam (`registry.rs`), on-chain token
   reads (`token_meta.rs`), fiat and amount display (`fiat.rs`), the HTTP and portfolio RPC wire
   contract (`wire.rs`). Account ids and explorer links are `history::explorer`
   (`activity_account_id`, `canonical_account_id`, `explorer_transaction_url`, ...). Which tracked

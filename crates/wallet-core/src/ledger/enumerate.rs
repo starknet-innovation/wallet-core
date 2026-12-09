@@ -84,6 +84,10 @@ impl KeyEnumeration {
             let index =
                 index.ok_or_else(|| LedgerRejection::new(RejectionCode::UnexpectedDeviceError))?;
             let public_key_x = parse_public_key(reply)?;
+            // Each index has its own key; the same key twice means the link is not the device.
+            if self.keys.iter().any(|key| key.public_key_x == public_key_x) {
+                return Err(LedgerRejection::new(RejectionCode::UnexpectedDeviceError));
+            }
             self.keys.push(DeviceKeyAt {
                 index,
                 public_key_x,

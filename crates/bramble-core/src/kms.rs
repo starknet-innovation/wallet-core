@@ -27,14 +27,27 @@ fn parsed(text: &str, operation: &str) -> Result<Felt, CoreError> {
 }
 
 /// Normalises phrase text the way the extension's import form does: lowercase words, single spaces.
+/// Written into one buffer sized up front, so no copy of the phrase is left unzeroized by a
+/// reallocation; each word's lowercasing (`str::to_lowercase`, for its final-sigma rule) is
+/// zeroized too.
 pub fn normalise_phrase(phrase: &str) -> Zeroizing<String> {
-    Zeroizing::new(
-        phrase
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
+    // `char::to_lowercase` spells every character in as many bytes as `str::to_lowercase` does.
+    let lowered = |word: &str| -> usize {
+        word.chars()
+            .flat_map(char::to_lowercase)
+            .map(char::len_utf8)
+            .sum()
+    };
+    let words = || phrase.split_whitespace();
+    let size = words().map(|word| lowered(word) + 1).sum::<usize>();
+    let mut out = Zeroizing::new(String::with_capacity(size));
+    for word in words() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&Zeroizing::new(word.to_lowercase()));
+    }
+    out
 }
 
 // The type is `wallet_core`'s; its UniFFI shape (and the docs the bindings carry) is declared
@@ -142,6 +155,27 @@ mod tests {
 
     const PHRASE: &str =
         "habit hope tip crystal because grunt nation idea electric witness alert like";
+
+    // Audit L4: the same text as lowercasing and joining the words, in one buffer that never grew.
+    #[test]
+    fn normalise_phrase_fills_one_presized_buffer() {
+        for text in [
+            "",
+            "  ",
+            PHRASE,
+            " Habit\tHOPE\n tip ",
+            "ΟΔΟΣ İstanbul ǅ ΣΑΣ Σ",
+        ] {
+            let joined = text
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let out = normalise_phrase(text);
+            assert_eq!(*out, joined);
+            assert!(out.is_empty() || out.capacity() == out.len() + 1, "{text}");
+        }
+    }
 
     #[test]
     fn the_bip39_passphrase_bound_is_the_extensions() {

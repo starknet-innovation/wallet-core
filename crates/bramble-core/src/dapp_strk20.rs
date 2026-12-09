@@ -425,7 +425,7 @@ impl DappSession {
             .map(|read| Work::Commitment(Box::new(read))),
             Strk20Request::Balances(tokens) => self
                 .wallet
-                .prepare_privacy_disclosure(card.account_id.clone(), Some(tokens.clone()))
+                .prepare_privacy_disclosure(card.account_id.clone(), Some(tokens.clone()), None)
                 .ok()
                 .and_then(|mut plan| {
                     Arc::get_mut(&mut plan)?.dapp_origin = Some(origin.clone());

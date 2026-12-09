@@ -163,13 +163,9 @@ pub(crate) fn status(dir: &Path, now: &ClockReading) -> (u32, u64) {
     }
 }
 
-/// Removes the state with the wallet it belonged to.
+/// Removes the state, and any interrupted write of it, with the wallet it belonged to.
 pub(crate) fn remove(dir: &Path) -> Result<(), CoreError> {
-    match fs::remove_file(dir.join(SECURITY_FILE)) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(_) => Err(storage("remove security state")),
-    }
+    crate::public_store::remove(dir, SECURITY_FILE).map_err(|_| storage("remove security state"))
 }
 
 #[cfg(test)]

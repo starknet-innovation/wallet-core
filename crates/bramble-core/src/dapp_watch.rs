@@ -195,6 +195,9 @@ impl DappSession {
             return Vec::new();
         };
         self.record_seen(&origin, now_ms);
+        if self.blocked(&origin) {
+            return settled(waiters, |_| refused());
+        }
         if card.already_tracked {
             return settled(waiters, |_| tracked_answer());
         }

@@ -393,8 +393,7 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-multisig-refresh.jsonl` (`multisig_refresh_parity.rs`, its `recover` block; the
 `signers` block is not read yet),
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
-`extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
-blocks are not read, since privately held tokens wait for A11c),
+`extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`, every block),
 `extension-relay-signatures.jsonl` (every line: `relay_signatures_parity.rs` its `terms` and
 `record` blocks, `relay_status_parity.rs` `refresh`, and `ffi_relay_signatures.rs`'s unit test
 `rows`),

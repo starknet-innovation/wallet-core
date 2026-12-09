@@ -300,7 +300,27 @@ fn their_card(case: &Value, chains: &[&str]) -> Value {
     if card["classified"] == false {
         return json!({ "classified": false });
     }
-    card.clone()
+    any_caller_named(card.clone())
+}
+
+/// Audit L11, a departure: the core names an outside execution's `ANY_CALLER` caller after its
+/// felt; the extension prints the felt alone.
+fn any_caller_named(mut card: Value) -> Value {
+    let rows = card["message"]["signed"]
+        .as_array_mut()
+        .into_iter()
+        .flatten();
+    for row in rows {
+        let any_caller = matches!(row[0].as_str(), Some("Caller" | "caller"))
+            && row[1]
+                .as_str()
+                .is_some_and(|value| value.starts_with("0x414e595f43414c4c4552 ("));
+        if any_caller {
+            let named = format!("{} = ANY_CALLER: anyone may submit it", text(&row[1]));
+            row[1] = json!(named);
+        }
+    }
+    card
 }
 
 #[test]

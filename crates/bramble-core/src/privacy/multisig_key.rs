@@ -6,11 +6,13 @@ use std::sync::Arc;
 use wallet_core::SecretFelt;
 use zeroize::Zeroizing;
 
-use super::{config, plan::PrivacyReadPlan, types::PrivacyError};
+use super::plan::{PrivacyReadPlan, TokenUpkeep};
+use super::{config, types::PrivacyError};
 use crate::account_store::VaultPayload;
 use crate::clock::ClockReading;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
+use crate::portfolio::tokens::TokenPreferences;
 use crate::WalletCore;
 use crate::{contacts, coordination, felt, kms, networks, nostr, CoreError, NetworkId};
 
@@ -306,25 +308,30 @@ impl WalletCore {
         })
     }
 
-    /// Opens the existing private-balance plan for a shared account under live authority.
+    /// Opens the existing private-balance plan for a shared account under live authority, over
+    /// its network's tracked and curated tokens as `prepare_privacy_read` (save
+    /// `preferences.persisted()` once it finishes).
     pub fn prepare_multisig_privacy_read(
         self: Arc<Self>,
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
+        preferences: Arc<TokenPreferences>,
     ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
         let (record, binding, route, generation) =
             self.multisig_key_binding(&multisig_id, &read)?;
         let address =
             felt::parse_canonical_non_zero(&record.address).ok_or(PrivacyError::UnknownAccount)?;
+        let network = route.network;
         let plan = wallet_core::privacy::plan::PrivacyReadPlan::new(
-            networks::info(route.network),
+            networks::info(network),
             multisig_id,
             address,
             route,
             config::routing().limits.clone(),
         )?;
+        let (plan, upkeep) = TokenUpkeep::read(preferences, network, plan)?;
         Ok(PrivacyReadPlan::for_multisig(
-            &self, generation, plan, binding,
+            &self, generation, plan, binding, upkeep,
         ))
     }
 }

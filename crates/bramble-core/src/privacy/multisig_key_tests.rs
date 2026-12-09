@@ -185,7 +185,11 @@ fn two_wallets_share_only_with_live_signers_and_keep_the_key_across_unlock() {
     let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
     let open = |core: &Arc<WalletCore>| {
         core.clone()
-            .prepare_multisig_privacy_read(id.clone(), pair.read_for(core))
+            .prepare_multisig_privacy_read(
+                id.clone(),
+                pair.read_for(core),
+                crate::TokenPreferences::new(None),
+            )
             .unwrap()
     };
     let (sender_plan, recipient_plan) = (open(sender), open(recipient));
@@ -239,7 +243,11 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
     let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
     let original = recipient
         .clone()
-        .prepare_multisig_privacy_read(id.clone(), pair.read_for(recipient))
+        .prepare_multisig_privacy_read(
+            id.clone(),
+            pair.read_for(recipient),
+            crate::TokenPreferences::new(None),
+        )
         .unwrap();
     assert!(original.viewing_key(&chain, &route.pool_address).is_some());
 
@@ -358,7 +366,11 @@ fn a_wallet_whose_only_co_owner_is_a_ledger_account_accepts_reads_and_shares_the
     let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
     let plan = recipient
         .clone()
-        .prepare_multisig_privacy_read(id.clone(), pair.read_for(recipient))
+        .prepare_multisig_privacy_read(
+            id.clone(),
+            pair.read_for(recipient),
+            crate::TokenPreferences::new(None),
+        )
         .unwrap();
     assert!(plan.viewing_key(&chain, &route.pool_address).is_some());
     let back = recipient

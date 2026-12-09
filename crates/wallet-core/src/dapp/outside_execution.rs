@@ -15,6 +15,7 @@
 use std::iter;
 
 use super::error::WalletRpcError;
+use super::sign_rows::SignBlock;
 use super::typed_data::{describe_typed_data, CheckedTypedData, Revision};
 use super::typed_data_scalars::{snip12_scalar, Encoded};
 use crate::js::json::JsValue;
@@ -119,6 +120,24 @@ pub fn outside_execution_terms(value: &JsValue) -> Option<OutsideExecutionTerms>
 
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// Names an `ANY_CALLER` caller on the card's caller row, which otherwise shows only the felt
+/// (audit L11; the extension prints the felt alone). Leaves any other document as it is.
+pub(super) fn name_any_caller(value: &JsValue, message: &mut SignBlock) {
+    let Some(terms) = outside_execution_terms(value) else {
+        return;
+    };
+    if terms.caller != Felt::from_bytes_be_slice(b"ANY_CALLER") {
+        return;
+    }
+    let key = match terms.revision {
+        Revision::Zero => V1_TERMS[1].0,
+        Revision::One => V2_TERMS[1].0,
+    };
+    if let Some(row) = message.signed.iter_mut().find(|row| row.key == key) {
+        row.value.push_str(" = ANY_CALLER: anyone may submit it");
+    }
+}
 
 /// Where the review runs: when the card is queued, or again just before the key is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

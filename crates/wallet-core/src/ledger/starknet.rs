@@ -85,7 +85,9 @@ pub fn public_key_request(path: &LedgerPath) -> Vec<u8> {
 /// byte then `X ‖ Y` (32 bytes each), as the Rust signer's `PUBLIC_KEY_SIZE` requires; only X is
 /// kept. The leading byte is not checked: `docs/apdu.md` calls it a length (64) and the
 /// extension's test a format byte (0x04), and neither Rust nor JavaScript reads it. The library
-/// swallows every throw here into `ExecutionError`.
+/// swallows every throw here into `ExecutionError`. An x that is no curve point's (zero
+/// included) is refused as unexpected: no device key can be one, so it came from a faulty or
+/// tampered link, and no key read here may reach a picker or a vault unchecked (audit L8).
 pub fn parse_public_key(reply: Reply<'_>) -> Result<Felt, LedgerRejection> {
     match outcome(reply) {
         Outcome::Thrown(_) => Err(device_status(STATUS_EXECUTION_ERROR)),
@@ -94,6 +96,7 @@ pub fn parse_public_key(reply: Reply<'_>) -> Result<Felt, LedgerRejection> {
             .get(1..33)
             .filter(|_| data.len() == 65)
             .and_then(|x| felt::from_be_bytes(x.try_into().ok()?))
+            .filter(crate::kms::is_stark_public_key)
             .ok_or_else(unexpected),
     }
 }

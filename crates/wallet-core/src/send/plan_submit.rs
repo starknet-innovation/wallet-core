@@ -143,31 +143,33 @@ impl Plan {
                 ChainAnswer::Mismatch => self.fail(Code::WrongChain, None),
                 ChainAnswer::Unreadable => self.fail(Code::PreparationUnavailable, None),
             },
-            Expect::SubmitNonce => match judge::nonce(answer) {
-                Some(nonce) => {
-                    self.work.nonce = nonce;
-                    if let Some(step) = self.sign_recovery_query(host, true) {
-                        return step;
+            Expect::SubmitNonce => {
+                match judge::nonce(answer, self.is_invoke() && self.work.submit_deployed) {
+                    Some(nonce) => {
+                        self.work.nonce = nonce;
+                        if let Some(step) = self.sign_recovery_query(host, true) {
+                            return step;
+                        }
+                        if self.is_invoke() {
+                            let deployed = self.work.submit_deployed;
+                            self.rpc(
+                                Expect::SubmitEstimate,
+                                RpcPurpose::EstimateFee,
+                                false,
+                                |s, id| s.invoke_estimate_body(id, deployed),
+                            )
+                        } else {
+                            self.estimate_deployment(
+                                host,
+                                Expect::DeployEstimate(DeploymentFor::Standalone),
+                            )
+                        }
                     }
-                    if self.is_invoke() {
-                        let deployed = self.work.submit_deployed;
-                        self.rpc(
-                            Expect::SubmitEstimate,
-                            RpcPurpose::EstimateFee,
-                            false,
-                            |s, id| s.invoke_estimate_body(id, deployed),
-                        )
-                    } else {
-                        self.estimate_deployment(
-                            host,
-                            Expect::DeployEstimate(DeploymentFor::Standalone),
-                        )
-                    }
+                    None => self.fail(Code::PreparationUnavailable, None),
                 }
-                None => self.fail(Code::PreparationUnavailable, None),
-            },
+            }
             Expect::SubmitEstimate => self.on_invoke_estimate(answer),
-            Expect::DeployNonce(bounds) => match judge::nonce(answer) {
+            Expect::DeployNonce(bounds) => match judge::nonce(answer, false) {
                 Some(nonce) => {
                     self.work.nonce = nonce;
                     self.estimate_deployment(
@@ -181,7 +183,7 @@ impl Plan {
             Expect::DeployWrite { hash, purpose } => self.on_deploy_write(hash, purpose, answer),
             Expect::DeployStatus(poll) => self.on_deploy_status(host, poll, answer),
             Expect::DeployReceipt(poll) => self.on_deploy_receipt(host, poll, answer),
-            Expect::InvokeNonce { bounds, deployment } => match judge::nonce(answer) {
+            Expect::InvokeNonce { bounds, deployment } => match judge::nonce(answer, true) {
                 Some(nonce) => self.sign_and_send_invoke(host, nonce, bounds, deployment),
                 None => self.after_deployment(deployment, Code::PreparationUnavailable, None),
             },

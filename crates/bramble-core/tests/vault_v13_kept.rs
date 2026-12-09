@@ -111,7 +111,8 @@ fn kept_records_are_never_listed_selected_or_signed() {
             Err(SendError::UnknownAccount)
         ));
         assert!(matches!(
-            core.clone().prepare_privacy_read(id.clone()),
+            core.clone()
+                .prepare_privacy_read(id.clone(), bramble_core::TokenPreferences::new(None)),
             Err(PrivacyError::UnknownAccount)
         ));
     }

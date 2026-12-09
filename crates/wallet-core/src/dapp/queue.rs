@@ -176,7 +176,10 @@ impl<T> ApprovalQueue<T> {
     }
 
     /// `approvalCapacityVictim` over the queued approvals: at the cap, the oldest approval of the
-    /// site holding the most, if that site holds more than one.
+    /// site holding the most, if that site holds more than one. Among sites tied for the most,
+    /// the one that queued last gives up its oldest: a site that queued before a flood of tied
+    /// origins keeps its cards (audit L10). The extension takes the oldest approval of any tied
+    /// site instead.
     fn victim(&self) -> Option<usize> {
         if self.entries.len() < self.limits.max_pending {
             return None;
@@ -185,9 +188,16 @@ impl<T> ApprovalQueue<T> {
         if largest < 2 {
             return None;
         }
+        let origin = &self
+            .entries
+            .iter()
+            .rev()
+            .find(|entry| self.share(&entry.approval.origin, &[]) == largest)?
+            .approval
+            .origin;
         self.entries
             .iter()
-            .position(|entry| self.share(&entry.approval.origin, &[]) == largest)
+            .position(|entry| entry.approval.origin == *origin)
     }
 
     /// `canAdmit`: whether `origin` could queue now, reservations included.

@@ -5,8 +5,11 @@
 //! whether a document's `removedTokens` loads. The `held` block is `readAccountPortfolio` with a
 //! probe due, replayed as mobile reads it: the candidates' balances in a read of their own
 //! (`balance_requests`, `discovery_judge`), then `track_held`; `probe` steps `curatedProbe` on an
-//! injected clock, and `heldRegistry` is the curated registry. `privateRead` and `privateHeld`
-//! are not read: privately held tokens wait (audit A11c).
+//! injected clock, and `heldRegistry` is the curated registry. `privateRead` is
+//! `privateReadTokens` (`private_read_tokens`); `privateHeld` is `trackPrivatelyHeldTokens`
+//! (`privately_held`, then `track_held`) over a discovered list (audit A11c). Its `-1` and `1.5`
+//! balances cannot come from the core's private totals (non-negative integers); the filter is
+//! the extension's `BigInt` anyway, so they replay as there (`1.5` refused, the `SyntaxError`).
 //!
 //! Read with three departures, each deliberate: mobile has no devnet, so devnet rows are dropped
 //! from every document; a removal also drops the id from `dappTokenIds`; and a document the
@@ -17,6 +20,7 @@ use crate::portfolio_support::catalogs;
 use bramble_core::PORTFOLIO_POLICY;
 use serde_json::{json, Value};
 use starknet_wallet_core::js::felt::same_felt;
+use starknet_wallet_core::portfolio::held_tokens::{private_read_tokens, privately_held};
 use starknet_wallet_core::portfolio::model::network_from_code;
 use starknet_wallet_core::portfolio::registry::{is_token_config, token_spam_reasons};
 use starknet_wallet_core::portfolio::token_meta::{
@@ -265,5 +269,49 @@ fn the_curated_registry_is_the_extensions() {
             let spam = !token_spam_reasons(catalogs().registry, token.clone()).is_empty();
             assert_eq!(json!(spam), row["spam"], "{row}");
         }
+    }
+}
+
+#[test]
+fn the_private_read_covers_tracked_then_curated_tokens_as_the_extensions() {
+    let configs = |value: &Value| -> Vec<_> {
+        let addresses = strings(value);
+        let config = |a: &String| with_token_id(NetworkId::Mainnet, a, "T", "Token", 18);
+        addresses.iter().map(config).collect()
+    };
+    for case in lines("privateRead") {
+        let limit = case["limit"].as_u64().unwrap() as usize;
+        let read = private_read_tokens(
+            &configs(&case["tracked"]),
+            &configs(&case["curated"]),
+            limit,
+        );
+        let read: Vec<String> = read.into_iter().map(|t| t.address).collect();
+        assert_eq!(read, strings(&case["out"]), "limit {limit}");
+    }
+}
+
+#[test]
+fn privately_held_curated_tokens_are_tracked_as_the_extension_tracks_them() {
+    for case in lines("privateHeld") {
+        let name = &case["name"];
+        let net = NetworkId::Mainnet;
+        let mut prefs = load(&case["before"]);
+        let curated = prefs.discovery_candidates(net);
+        let discovered: Vec<(&str, &str)> = case["discovered"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["token"].as_str().unwrap(), e["balance"].as_str().unwrap()))
+            .collect();
+        let Some(held) = privately_held(&curated, discovered) else {
+            assert_eq!(case["out"], json!({ "error": "SyntaxError" }), "{name}");
+            assert_eq!(stored(&prefs), expected(&case["after"]), "{name}");
+            continue;
+        };
+        prefs.track_held(net, &held);
+        let tracked: Vec<_> = prefs.tracked(net).into_iter().map(|t| t.token).collect();
+        assert_eq!(json!(ids(&tracked)), case["out"], "{name}");
+        assert_eq!(stored(&prefs), expected(&case["after"]), "{name}");
     }
 }

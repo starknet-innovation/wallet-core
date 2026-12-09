@@ -127,3 +127,23 @@ fn an_unreadable_key_is_retried_then_unchecked() {
         }
     );
 }
+
+#[test]
+fn a_token_list_replaces_the_catalogs_only_when_the_extension_would_read_it() {
+    let token = |address: &str| TokenInfo {
+        address: address.into(),
+        decimals: 6,
+        name: "T".into(),
+        symbol: "T".into(),
+    };
+    let plan = plan()
+        .with_tokens(vec![token("0x1"), token("0xa")])
+        .unwrap();
+    assert_eq!(plan.tokens.len(), 2);
+    for bad in [vec![token("0x0")], vec![token("0x1"), token("0x01")]] {
+        assert!(matches!(
+            self::plan().with_tokens(bad),
+            Err(PrivacyError::NotConfigured)
+        ));
+    }
+}

@@ -24,12 +24,13 @@ pub(crate) fn sources() -> Vec<(String, String)> {
     out
 }
 
-/// `#[uniffi::export]`, written plainly or under `cfg_attr(feature = "mobile", ..)` (the catalog
-/// exports shared with the extension's build); a mention in a comment or path is not one.
+/// `#[uniffi::export]`, with or without arguments or a leading `::`, written plainly or under
+/// `cfg_attr(feature = "mobile", ..)` (the catalog exports shared with the extension's build); a
+/// mention in a comment or path is not one.
 fn is_export_attribute(line: &str) -> bool {
-    let line = line.trim_start();
+    let line = line.trim_start().replacen("#[::", "#[", 1);
     line.starts_with("#[uniffi::export")
-        || (line.starts_with("#[cfg_attr(") && line.contains("uniffi::export)"))
+        || (line.starts_with("#[cfg_attr(") && line.contains("uniffi::export"))
 }
 
 /// One exported function, its signature up to the body (or the `;` of a trait method).
@@ -117,7 +118,7 @@ pub(crate) fn exported_signatures(source: &str) -> Vec<Exported> {
         };
         // A builtin trait exported on a type (`#[uniffi::export(Display)]` on a refusal) hands
         // out only that impl's text, which the no-secret rule already bounds: no function here.
-        if line.trim_start().starts_with("#[uniffi::export(Display)]")
+        if line.contains("uniffi::export(Display)")
             && (lines[head].starts_with("pub enum ") || lines[head].starts_with("pub struct "))
         {
             continue;

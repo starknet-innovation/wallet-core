@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use wallet_core::portfolio::held_tokens::CuratedProbe;
+use wallet_core::portfolio::held_tokens::{private_read_tokens, privately_held, CuratedProbe};
 use wallet_core::portfolio::tokens as port;
 pub use wallet_core::portfolio::tokens::{AddTokenOutcome, HomeRows, TrackedToken};
 
@@ -75,6 +75,39 @@ impl TokenPreferences {
         token: TokenConfig,
     ) -> Result<Option<AddTokenOutcome>, CoreError> {
         Ok(self.prefs().add_from_dapp(token)?)
+    }
+
+    /// A private balance read's tokens on `network` (`privateReadTokens` over the tracked tokens
+    /// and `discovery_candidates`, cut at `limit`) and the curated candidates among them.
+    pub(crate) fn private_read(
+        &self,
+        network: NetworkId,
+        limit: usize,
+    ) -> (Vec<TokenConfig>, Vec<TokenConfig>) {
+        let prefs = self.prefs();
+        let tracked: Vec<_> = prefs
+            .tracked(network)
+            .into_iter()
+            .map(|t| t.token)
+            .collect();
+        let curated = prefs.discovery_candidates(network);
+        (private_read_tokens(&tracked, &curated, limit), curated)
+    }
+
+    /// `trackPrivatelyHeldTokens` after a private read that covered `curated`: tracks each one
+    /// `discovered` (`(token, balance)`) holds, then returns the network's tracked addresses.
+    pub(crate) fn track_privately_held<'a>(
+        &self,
+        network: NetworkId,
+        curated: &[TokenConfig],
+        discovered: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Vec<String> {
+        let mut prefs = self.prefs();
+        // The core's totals are non-negative integers, so the filter never refuses one.
+        let held = privately_held(curated, discovered).unwrap_or_default();
+        prefs.track_held(network, &held);
+        let tracked = prefs.tracked(network).into_iter();
+        tracked.map(|t| t.token.address).collect()
     }
 
     /// `explorerFallbackAllowed` given whether `network` has an RPC override. Not exported: the
