@@ -193,6 +193,14 @@ fn a_stored_record_that_fails_validation_is_dropped_on_load() {
         storage.write("allowances.json", bytes).unwrap();
         assert!(log.list().unwrap().is_empty());
     }
+    // Audit L14: a value past `MAX_LOG_BYTES` is not parsed; it reads as empty like any invalid one.
+    let mut padded = json!([good]).to_string().into_bytes();
+    padded.splice(1..1, vec![b' '; MAX_LOG_BYTES - padded.len()]);
+    storage.write("allowances.json", &padded).unwrap();
+    assert_eq!(log.list().unwrap().len(), 1, "at the cap it still loads");
+    padded.insert(1, b' ');
+    storage.write("allowances.json", &padded).unwrap();
+    assert!(log.list().unwrap().is_empty());
 }
 
 struct Broken;

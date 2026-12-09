@@ -445,20 +445,26 @@ fn display(text: &str) -> String {
     )
 }
 
+/// `escapeDisplay`'s set: controls, and the code points that move or hide text on screen (bidi
+/// marks, overrides and isolates, zero-width characters, the soft hyphen, line separators).
+pub fn moves_or_hides_text(c: char) -> bool {
+    let code = u32::from(c);
+    code < 0x20
+        || (0x7f..=0x9f).contains(&code)
+        || matches!(code, 0xad | 0x61c | 0x2028 | 0x2029 | 0xfeff)
+        || (0x200b..=0x200f).contains(&code)
+        || (0x202a..=0x202e).contains(&code)
+        || (0x2066..=0x2069).contains(&code)
+}
+
 /// `escapeDisplay`: backslashes doubled, code points that move or hide text spelled `\uXXXX`.
 fn escape_display(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         let code = u32::from(c);
-        let hostile = code < 0x20
-            || (0x7f..=0x9f).contains(&code)
-            || matches!(code, 0xad | 0x61c | 0x2028 | 0x2029 | 0xfeff)
-            || (0x200b..=0x200f).contains(&code)
-            || (0x202a..=0x202e).contains(&code)
-            || (0x2066..=0x2069).contains(&code);
         match c {
             '\\' => out.push_str("\\\\"),
-            _ if hostile => out.push_str(&format!("\\u{code:04x}")),
+            _ if moves_or_hides_text(c) => out.push_str(&format!("\\u{code:04x}")),
             _ => out.push(c),
         }
     }
