@@ -155,13 +155,10 @@ impl Plan {
                 })
             }
             // Braavos names the reason (`requireCompatibleBraavosSigner`), and so does a multisig
-            // running another class (the extension shows it as already deployed). Ready keeps a
-            // fee-failed review: its wire fixture stops on that screen, not on a thrown code.
-            Outcome::Refused(failure)
-                if self.account.is_braavos() || self.account.is_multisig() =>
-            {
-                self.refuse(failure)
-            }
+            // or OpenZeppelin account running another class (the extension shows the multisig as
+            // already deployed, and reads no OpenZeppelin class). Ready keeps a fee-failed
+            // review: its wire fixture stops on that screen, not on a thrown code.
+            Outcome::Refused(failure) if !self.account.is_argent() => self.refuse(failure),
             Outcome::Refused(_) => {
                 self.work.deployed = Some(true);
                 self.review()

@@ -1,5 +1,6 @@
 //! The send plan's account-state reads past the extension's: a deployed account's nonce read
-//! never falls back to 0 (audit L5).
+//! never falls back to 0, and an OpenZeppelin account's class must be the one it deploys (audit
+//! L5, L6).
 
 use crate::plan_support;
 
@@ -46,5 +47,28 @@ fn a_nonce_error_at_review_of_a_deployed_account_leaves_no_fee() {
         plan.advance(&host, reply(id, &internal)).unwrap(),
         SendStep::Review
     );
+    assert!(!plan.current_review().unwrap().can_confirm);
+}
+
+#[test]
+fn an_openzeppelin_account_running_another_class_is_refused() {
+    let host = Host::new();
+    let mut plan = transfer_plan(&host, ACCOUNT_1);
+    let id = class_read(&host, &mut plan);
+    let step = plan
+        .advance(&host, reply(id, &json!({"result": "0x1"})))
+        .unwrap();
+    assert_eq!(failure(step).code, Code::AccountClassUnrecognised);
+}
+
+#[test]
+fn an_openzeppelin_class_that_is_not_a_felt_is_unreadable() {
+    let host = Host::new();
+    let mut plan = transfer_plan(&host, ACCOUNT_1);
+    let id = class_read(&host, &mut plan);
+    let step = plan
+        .advance(&host, reply(id, &json!({"result": {}})))
+        .unwrap();
+    assert_eq!(step, SendStep::Review);
     assert!(!plan.current_review().unwrap().can_confirm);
 }
