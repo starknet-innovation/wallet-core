@@ -83,11 +83,10 @@ here. Earlier entries in this plan that name `feature/mobile-wallet` are histori
 mechanism, export and tag, then the mobile PR.
 
 - **The audit's open findings**: A15b–c (address import), and the decisions owed (see
-  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c (#311, #312) wait on Bramble
-  #1167, the address-import fixture. Once it merges, each needs `main` merged in, its fixtures
-  README entries renumbered (twenty-second and twenty-third exceptions) and #311's cite moved to
-  #1167's merge commit. #312 also needs a person's key-custody sign-off: it reverses P3's
-  coordinates-only rule and the rule that every vault record re-derives from the phrase.
+  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c's fixture, Bramble
+  #1167, merged 2026-12-09 (`51ff6d7`, the twenty-second exception). #312 still needs a person's
+  key-custody sign-off: it reverses P3's coordinates-only rule and the rule that every vault
+  record re-derives from the phrase.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -967,7 +966,7 @@ recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
 A11 (#301, #302; A11c, privately held tokens, deferred); A14–A18 (decided 2026-12-08) merged
 2026-12-09: A18 (#303, #304), A17 (#305–#307), A16 (#313, #314), A14 (#308, #309) and A15a (#310);
-A15b–c (#311, #312) wait on Bramble #1167.
+A15b–c (#311, #312): #1167, their fixture, merged 2026-12-09; #312 awaits key-custody sign-off.
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity

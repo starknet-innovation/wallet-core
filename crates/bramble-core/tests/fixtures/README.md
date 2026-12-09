@@ -261,9 +261,10 @@ background's message handler over that service (each refusal also through the se
 `candidateState` with the row's enabled and note rules read from `recovery-account-ui.ts`. The
 second phrase is BIP-39's published reference phrase.
 
-An eighteenth exception: `extension-address-import.jsonl` (audit A15b and A15c, importing an
-account by its pasted address) comes from Bramble `98b92d296` (`fixtures/a15-address-import`,
-stacked on `fixtures/a15-own-accounts`, PR not yet opened), which adds
+A twenty-second exception: `extension-address-import.jsonl` (audit A15b and A15c, importing an
+account by its pasted address) comes from Bramble `98b92d296` (`fixtures/a15-address-import`;
+#1167, merged into `main` as `51ff6d7b5fff880237be6c40caf1b56edfebafda`, byte-identical there),
+which adds
 `scripts/mobile-parity-address-import/`, wires it into `generate-mobile-parity-vectors.ts`, adds a
 drift test and changes no other code. Its `read` block runs `getAccountOwner` over a scripted node
 (every request as sent and the answer given); `sources` and `verdict` run `readOwner` with a
