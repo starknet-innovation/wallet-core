@@ -46,12 +46,14 @@ jobs:
           test "$tag" = "$pkg" && test "$tag" = "$crate" && test "$tag" = "$core"
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bash tools/check.sh wasm
+      - run: bash tools/check.sh npm-audit
       - name: Pack the package and its digests
         run: |
           mkdir release
           sha256sum js/dist/generated/bramble_core.wasm js/dist/generated/bramble_core_bg.js > release/SHA256SUMS
           (cd js && npm pack --pack-destination ../release)
           mv release/*.tgz release/package.tgz
+          (cd release && sha256sum package.tgz >> SHA256SUMS)
       # js/package.json stays `private` until Phase 3.1; until then a tag is a GitHub release only.
       - id: npm
         run: echo "private=$(node -p "require('./js/package.json').private === true")" >> "$GITHUB_OUTPUT"

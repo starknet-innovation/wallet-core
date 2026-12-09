@@ -23,8 +23,10 @@ Usage: bash tools/check.sh <mode>...
   test        cargo test: test-default, then test-mobile
   test-default  cargo test with default features
   test-mobile   mobile's suite as it ships (--no-default-features --features mobile,testing)
-  deny        cargo deny check + npm-audit
-  npm-audit   npm audit over js/package-lock.json, dev dependencies too (ubrn runs at release)
+  deny        cargo deny check
+  npm-audit   npm audit over js/package-lock.json, dev dependencies too (ubrn runs at release);
+              run by release.yml before an npm release and weekly by advisories.yml, not by
+              deny, so an npm advisory never blocks a PR or a crates.io release
   secrets     gitleaks over the whole git history (CI pins the version and hash)
   package     cargo package: both crates build from what crates.io would receive
   wasm        build the npm package through ubrn, then type-check and test it
@@ -120,7 +122,7 @@ check_test() { check_test_default; check_test_mobile; }
 # security updates; this is their advisory sweep, as cargo deny is for ignored crates. Reads the
 # lockfile only, so no install runs.
 check_npm_audit() { (cd js && run npm audit --audit-level=low); }
-check_deny() { run cargo deny check; check_npm_audit; }
+check_deny() { run cargo deny check; }
 check_secrets() { run gitleaks git --no-banner --redact --verbose .; }
 
 # Builds each crate from its .crate file, as crates.io would. bramble-core resolves wallet-core
