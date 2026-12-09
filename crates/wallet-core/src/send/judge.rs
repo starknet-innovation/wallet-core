@@ -242,11 +242,13 @@ pub fn block_timestamp(answer: Option<Answer>) -> Result<u64, bool> {
 }
 
 /// A `starknet_getNonce` reply through `getNonceSafe`: a JSON-RPC error reads as 0 (how an
-/// undeployed account answers). A missing or malformed reply is `None`: the core does not sign
-/// on a nonce it could not read, which is stricter than starknet.js.
-pub fn nonce(answer: Option<Answer>) -> Option<Felt> {
+/// undeployed account answers), but only while the account-state read found it `deployed:
+/// false`; once it was deployed an error is no nonce (audit L5), where starknet.js would sign at
+/// 0. A missing or malformed reply is `None`: the core does not sign on a nonce it could not
+/// read, which is stricter than starknet.js.
+pub fn nonce(answer: Option<Answer>, deployed: bool) -> Option<Felt> {
     match answer? {
-        Answer::Error { .. } => Some(Felt::ZERO),
+        Answer::Error { .. } if !deployed => Some(Felt::ZERO),
         answer => deployed_nonce(Some(answer)),
     }
 }

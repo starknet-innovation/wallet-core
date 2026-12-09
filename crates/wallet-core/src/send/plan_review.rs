@@ -211,7 +211,7 @@ impl Plan {
             },
             Expect::ReviewNonce => {
                 let deployed = self.work.deployed == Some(true);
-                match judge::nonce(answer) {
+                match judge::nonce(answer, deployed) {
                     Some(nonce) => {
                         self.work.nonce = nonce;
                         if let Some(step) = self.sign_recovery_query(host, false) {
@@ -242,7 +242,7 @@ impl Plan {
                     self.review_deployment()
                 }
             }
-            Expect::ReviewDeployNonce => match judge::nonce(answer) {
+            Expect::ReviewDeployNonce => match judge::nonce(answer, false) {
                 Some(nonce) => {
                     self.work.nonce = nonce;
                     self.estimate_deployment(host, Expect::ReviewDeployEstimate)
