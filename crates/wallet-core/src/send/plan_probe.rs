@@ -25,7 +25,7 @@
 use crate::Felt;
 
 use super::fees::Bounds;
-use super::judge::{self, Answer, CallAnswer, ClassHashAnswer, ClassValue};
+use super::judge::{self, Answer, CallAnswer, ClassValue};
 use super::plan::{ArgentClass, Authorization, Expect, Kind, Plan};
 use super::rpc_bodies;
 use super::types::{RpcPurpose, SendFailure, SendFailureCode as Code, SendStep};
@@ -228,11 +228,19 @@ impl Plan {
             Expect::MultisigThreshold(probe) => self.multisig_threshold(probe, answer),
             Expect::MultisigSigners(probe) => self.multisig_signers(probe, answer),
             Expect::Class(probe) if !self.account.is_argent() && !self.account.is_braavos() => {
-                let outcome = match judge::class_hash(answer) {
-                    ClassHashAnswer::Deployed => Outcome::Deployed,
-                    ClassHashAnswer::Undeployed => Outcome::Undeployed,
-                    ClassHashAnswer::NodeError => Outcome::NodeError,
-                    ClassHashAnswer::Unreadable => Outcome::Unreadable,
+                // OpenZeppelin. The extension takes any result as deployed (`anyClass`); here the
+                // class must be a non-zero felt and, when the wallet deploys the account, the
+                // class it deploys (audit L6).
+                let outcome = match judge::class_value(answer) {
+                    ClassValue::Class(class) => match &self.account.deployment {
+                        Some(deployment) if deployment.class_hash != class => {
+                            refused(Code::AccountClassUnrecognised, None)
+                        }
+                        _ => Outcome::Deployed,
+                    },
+                    ClassValue::Undeployed => Outcome::Undeployed,
+                    ClassValue::NodeError => Outcome::NodeError,
+                    ClassValue::Unreadable => Outcome::Unreadable,
                 };
                 self.probed(probe, outcome)
             }
