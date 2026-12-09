@@ -138,6 +138,10 @@ fn a_request_bramble_would_not_store_is_refused() {
     let mut bad_key = oz_0();
     bad_key.public_key_x = "0x0".into();
     assert!(refused(bad_key));
+    // No curve point has x = 5: no device's key, so no account to store (audit L8).
+    let mut off_curve = oz_0();
+    off_curve.public_key_x = "0x5".into();
+    assert!(refused(off_curve));
     let mut not_hex = oz_0();
     not_hex.public_key_x = "words".into();
     assert!(refused(not_hex));

@@ -61,7 +61,10 @@ pub(crate) fn record(request: &LedgerAccountRequest) -> Result<StoredAccount, Co
         .scheme
         .device(request.account_index)
         .ok_or_else(|| invalid("Ledger account index out of range"))?;
+    // Off the curve (zero included) is no device's key: it would place an address nothing signs
+    // for (audit L8).
     let public_key = felt::parse_non_zero(request.public_key_x.trim())
+        .filter(wallet_core::is_stark_public_key)
         .ok_or_else(|| invalid("invalid public key"))?;
     record_at(
         request.family,

@@ -220,6 +220,11 @@ fn public_key_keeps_x() {
     assert_eq!(parse_public_key(Ok(&reply(&key[..64], 0x9000))), unexpected);
     let big = [vec![0x04], vec![0xff; 64]].concat();
     assert_eq!(parse_public_key(Ok(&reply(&big, 0x9000))), unexpected);
+    // Zero and 5 are no curve point's x: no device reports them (audit L8).
+    for off_curve in [0, 5] {
+        let key = [vec![0x04], felt32(off_curve), vec![0xff; 32]].concat();
+        assert_eq!(parse_public_key(Ok(&reply(&key, 0x9000))), unexpected);
+    }
 }
 
 #[test]

@@ -43,7 +43,7 @@ fn a_page_of_keys_becomes_candidates_and_a_wallet() {
         apdu(reader.reply(key_reply(KEY_0))),
         public_key_request(&path(1))
     );
-    let LedgerReadStep::Keys { keys } = reader.reply(key_reply("0x1234")) else {
+    let LedgerReadStep::Keys { keys } = reader.reply(key_reply("0x1236")) else {
         panic!("expected the page's keys");
     };
     assert_eq!(
@@ -57,7 +57,7 @@ fn a_page_of_keys_becomes_candidates_and_a_wallet() {
             LedgerKey {
                 scheme: LedgerScheme::Bramble,
                 account_index: 1,
-                public_key_x: "0x1234".into(),
+                public_key_x: "0x1236".into(),
             },
         ]
     );
@@ -102,13 +102,18 @@ fn a_second_start_ends_the_reader() {
     ));
 }
 
-/// A refusing status or a short key mid-page returns no key; a device reporting a zero key
-/// reaches no candidate.
+/// A refusing status, a short key, a key off the Stark curve (zero included) or a key already
+/// read at another index, mid-page, returns no key (audit L8); a candidate whose key is off the
+/// curve is refused too, so neither reaches the vault.
 #[test]
 fn a_bad_reply_mid_page_returns_no_key() {
+    // 5 is no curve point's x.
     for bad in [
         vec![0x69, 0x85],
         [&[0x04][..], &[0x11; 63], &[0x90, 0x00]].concat(),
+        key_reply("0x0"),
+        key_reply("0x5"),
+        key_reply(KEY_0),
     ] {
         let reader = LedgerKeyReader::new(LedgerScheme::Bramble, 0, 2).unwrap();
         reader.start();
@@ -119,16 +124,17 @@ fn a_bad_reply_mid_page_returns_no_key() {
             "{bad:?}"
         );
     }
-    let reader = LedgerKeyReader::new(LedgerScheme::Bramble, 0, 1).unwrap();
-    reader.start();
-    reader.reply(vec![2, 4, 0, 0x90, 0x00]);
-    let LedgerReadStep::Keys { keys } = reader.reply(key_reply("0x0")) else {
-        panic!("expected the page's keys");
-    };
-    assert_eq!(keys[0].public_key_x, "0x0");
-    assert!(
-        ledger_account_candidates(NetworkId::Sepolia, AccountFamily::OpenZeppelin, keys).is_err()
-    );
+    for off_curve in ["0x0", "0x5"] {
+        let keys = vec![LedgerKey {
+            scheme: LedgerScheme::Bramble,
+            account_index: 0,
+            public_key_x: off_curve.into(),
+        }];
+        assert!(matches!(
+            ledger_account_candidates(NetworkId::Sepolia, AccountFamily::OpenZeppelin, keys),
+            Err(CoreError::InvalidInput { .. })
+        ));
+    }
 }
 
 #[test]
