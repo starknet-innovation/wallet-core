@@ -63,13 +63,14 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
-`publish-crates.yml` runs for `v0.4.0` through `v0.15.0` are waiting for the `crates-io`
-environment's reviewer (checked 2026-12-08), and the runs for `v0.3.0` and `v0.9.0` were cancelled.
+`publish-crates.yml` runs for `v0.4.0` through `v0.16.0` are waiting for the `crates-io`
+environment's reviewer (checked 2026-12-09), and the runs for `v0.3.0` and `v0.9.0` were cancelled.
+GitHub drops a waiting run after 30 days, so `v0.4.0`'s (2026-11-19) lapses about 2026-12-19.
 Mobile pins a git tag, so it does not depend on crates.io.
 From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
 that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
 The latest tag is `v0.16.0` (2026-12-09, #293–#310, #313, #314: A11, A13b–c, A14, A15a and
-A16–A20).
+A16–A20). Since then `main` has M1–M3 (#315, #316, #318); they ship in the next tag.
 Breaking changes that mobile took without a migration, because it had no users yet: `v0.4.0`'s
 v13 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys
 changing for about 0.4% of phrases under Krusty 3 (#58, #59).
@@ -81,8 +82,25 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A15b–c (address import; waits on Bramble #1167), and the decisions owed (see
-  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
+- **The audit's open findings**: A15b–c (address import), and the decisions owed (see
+  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c (#311, #312) wait on Bramble
+  #1167, the address-import fixture. Once it merges, each needs `main` merged in, its fixtures
+  README entries renumbered (twenty-second and twenty-third exceptions) and #311's cite moved to
+  #1167's merge commit. #312 also needs a person's key-custody sign-off: it reverses P3's
+  coordinates-only rule and the rule that every vault record re-derives from the phrase.
+- **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
+  - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
+    discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
+    wraps that never open and drops wraps dated more than an hour ahead.
+  - M2's known limit: a wrap's event id is not verified, so a hostile relay can send junk under
+    a real share's id; the junk is receipted and the real share then skipped as seen. The fix
+    verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
+    `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
+- **Mobile adopts `v0.16.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
+  `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
+  `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
+  removal), A15a, A16, A17, A18 and A11 follow. Run sponsored deployment once on Sepolia before
+  enabling it, as the extension asks.
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
 - **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
@@ -3387,7 +3405,9 @@ Added 2026-11-09 after reviewing the first day's work. Items marked *proposed* a
   judge drops wraps dated more than `NOSTR_WRAP_FUTURE_SKEW_SECONDS` (one hour) past the sync's
   clock; a page of them still counts as full, and the next page starts at that bound. The
   extension skips an unopened wrap unreceipted and keeps any date, so fifty such wraps newer
-  than a real share fill its candidates every sync. The extension owes the same fix.
+  than a real share fill its candidates every sync. The extension owes the same fix. Known limit:
+  the wrap's event id is not verified before it is receipted (see M1–M3 follow-ups under
+  [Next PRs](#next-prs)).
 - Which modules count as mobile-only glue, and whether they live in the app or in `bramble-core`
   behind mobile's build (Phase 2).
 - What makes a STRK20 proof on a phone (P15). Settled 2026-11-23: nothing on the phone; the
