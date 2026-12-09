@@ -194,6 +194,23 @@ fn delete_requires_the_password() {
     assert_eq!(core.status(), WalletStatus::NoWallet);
 }
 
+// Audit L3: an interrupted write's copy is the old ciphertext; it goes with the wallet.
+#[test]
+fn delete_removes_interrupted_vault_and_security_writes() {
+    let (dir, core) = core();
+    core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
+    let vault = std::fs::read(dir.path().join("vault.json")).unwrap();
+    for file in ["vault.json.tmp", "security.json.tmp"] {
+        std::fs::write(dir.path().join(file), &vault).unwrap();
+    }
+    core.delete_wallet(PASSWORD.into()).unwrap();
+    assert_eq!(core.status(), WalletStatus::NoWallet);
+    for file in ["vault.json", "vault.json.tmp", "security.json.tmp"] {
+        assert!(!dir.path().join(file).exists(), "{file}");
+    }
+    core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
+}
+
 #[test]
 fn a_new_wallet_never_inherits_metadata_left_without_a_vault() {
     let (dir, core) = core();

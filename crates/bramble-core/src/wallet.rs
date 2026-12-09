@@ -278,9 +278,9 @@ impl WalletCore {
             if self.vault_path().exists() {
                 return Err(CoreError::WalletExists);
             }
-            // Metadata without a vault belongs to no wallet (an interrupted delete); a new wallet
-            // must never inherit its contacts, shared accounts, relay choice or labels. Its own
-            // preferences go before the vault, so a vault never exists without its backup flag.
+            // Metadata and an interrupted vault write belong to no wallet; a new one inherits none.
+            // Its own preferences go before the vault, so it never lacks its backup flag.
+            public_store::remove(&self.data_dir, VAULT_FILE)?;
             public_store::remove_all(&self.data_dir)?;
             public_store::save_preferences(&self.data_dir, &payload)?;
             self.write_vault(&file)?;
@@ -464,7 +464,7 @@ impl WalletCore {
             // Public metadata goes first so a failure leaves the wallet intact and retryable.
             // Preferences go after the vault so a wallet left behind still owes its backup.
             public_store::remove_all(&self.data_dir)?;
-            fs::remove_file(self.vault_path()).map_err(|_| storage("remove vault"))?;
+            public_store::remove(&self.data_dir, VAULT_FILE)?;
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
             crate::activity::remove(&self.data_dir);
             crate::privacy::maturity::remove(&self.data_dir);
