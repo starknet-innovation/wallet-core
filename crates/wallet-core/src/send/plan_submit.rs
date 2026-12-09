@@ -13,6 +13,7 @@ use super::judge::{self, Answer, ChainAnswer, EstimateAnswer, Observation, Write
 use super::plan::{
     DeploymentFor, Expect, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal,
 };
+use super::plan_deploy::refusal_code;
 use super::plan_device::{InvokeWrite, SignFor};
 use super::plan_probe::{Outcome, Probe};
 use super::plan_review::with_reason;
@@ -27,16 +28,6 @@ use crate::kms::StarkSignature;
 pub(super) enum Settled {
     Bounds(Bounds),
     Refused(Code),
-}
-
-pub(super) fn refusal_code(refusal: FeeRefusal) -> Code {
-    match refusal {
-        FeeRefusal::BoundsOutOfRange => Code::BoundsOutOfRange,
-        FeeRefusal::UnrecognisedUnit => Code::UnrecognisedFeeUnit,
-        // A malformed estimate throws a non-RPC error in starknet.js, which `withRpcWrite`
-        // reports as a preparation failure.
-        FeeRefusal::Malformed => Code::PreparationUnavailable,
-    }
 }
 
 /// `settledResourceBounds` / `checkedDeploymentBounds`: the entry's bounds, only when the spend
@@ -155,6 +146,9 @@ impl Plan {
             Expect::SubmitNonce => match judge::nonce(answer) {
                 Some(nonce) => {
                     self.work.nonce = nonce;
+                    if let Some(step) = self.sign_recovery_query(host, true) {
+                        return step;
+                    }
                     if self.is_invoke() {
                         let deployed = self.work.submit_deployed;
                         self.rpc(
@@ -264,6 +258,9 @@ impl Plan {
     }
 
     fn on_invoke_estimate(&mut self, answer: Option<Answer>) -> SendStep {
+        if self.recovery_fee_changed(&answer) {
+            return self.refuse_recovery(super::recovery::RecoveryRefusal::FeeChanged);
+        }
         let deployed = self.work.submit_deployed;
         let Some(reviewed) = self.work.reviewed_fee else {
             return self.fail(Code::ReviewedFeeRequired, None);

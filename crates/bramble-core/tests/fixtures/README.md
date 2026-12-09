@@ -197,7 +197,59 @@ blocks run `readAccountPortfolio` over a stubbed balance read, `curatedProbe` on
 clock, the curated registry, `privateReadTokens` and `trackPrivatelyHeldTokens`. The documents'
 custom tokens and balances are the generator's.
 
-A seventeenth exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own accounts
+A seventeenth exception: `extension-relay-signatures.jsonl` (audit A18, outside executions signed
+for relay) comes from Bramble `0e9c04682942ee28688e22befd487b6ee09a70f8`
+(`fixtures/a18-relay-signatures`, cut from `main` at `c53fee765`; #1163, merged into `main` as
+`ba40d57085d35fd19035ef56d5db38175373e995`, byte-identical there), which adds
+`scripts/mobile-parity-relay-{signatures,status}.ts`, wires them into
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `terms` block
+is `outsideExecutionTerms` over starknet.js's `outsideExecution.getTypedData` documents and
+hand-changed ones; `record` drives `recordRelaySignature` (with each account family),
+`updateStatuses` and `list` over `createRelaySignatureLog` and a memory store on an injected clock,
+with the stored array after each step; `refresh` runs `refreshRelaySignatures` over a seeded log and
+a provider stub that logs each read in order (a `node` throw is starknet.js's `RpcError`, a
+`transport` throw a failed POST); `rows` is each record's words from the side panel's catalog and
+formatters, checked present in `relayRow`'s HTML. Hashes, nonces, sites and replies are the
+generator's.
+A eighteenth exception: `extension-sponsored-deploy.jsonl` (audit A17, sponsored account
+deployment) comes from Bramble `615720418d47d0c38bc2cb0a5d73e9437bc9cbd4`
+(`fixtures/a17-sponsored-deploy`, cut from `main` at `c53fee765`; #1164, merged into `main` as
+`b96cecc8b46f069e191cdb1819e9d6fdf44f68bd`, byte-identical there), which adds
+`scripts/mobile-parity-sponsored-deploy/`, wires it into `generate-mobile-parity-vectors.ts`, adds a
+drift test and changes no other code. Its `classes`, `deployments` and `data` blocks run
+`isSponsorableAccountClass`, `isSponsorableDeployment` and `sponsoredDeploymentData`; `wire` records
+the exact quote and broadcast requests, `postSponsoredRelay`'s classification of each scripted
+answer and `quoteSponsoredDeploy` and `submitSponsoredDeploy` over echo and broadcast variants;
+`refusalWindow`, `store` and `hold` run `refusalWindowEnd`, `createPendingDeployments` over a
+scripted key-value store (each operation's answer and the value stored after it) and
+`sponsoredAttemptState` with `guardDeployments`; `offer` and `submit` run `wallet.deploySponsorship`
+and `wallet.deployAccountSponsored` through the background's handlers over the extension's
+sponsored-deploy harness. Accounts are keyed by the parity phrase's first Sepolia public key; the
+relay is the harness's test URL.
+A nineteenth exception: `extension-flags.jsonl` (audit A16, remote feature flags) comes from
+Bramble `ff0f48467a425ae2dda1c094d3889979282aeb31` (`fixtures/a16-flags`, cut from `main` at
+`c53fee765`; #1168, merged into `main` as `a1e6d9ba3e41514ad349390c9646d3e1f7fa801f`, byte-identical
+there), which adds `scripts/mobile-parity-flags/` (`index`, `publisher`, `verify`, `evaluate`,
+`client`), wires it into `generate-mobile-parity-vectors.ts`, adds a drift test and changes no other
+code. Its blocks run the build's catalog constants, `canonicalBytes`, `decodeBase64url`,
+`importTrustedFlagKeys`, `verifyFlagDocument`, `flagBucket`, `drawInstallBucket` (over a scripted
+`crypto.getRandomValues`), `evaluateFlags` and `createFeatureFlagClient` over a scripted store,
+clock and fetch. Every document is signed by one of two fixture-only Ed25519 keys whose seeds the
+script derives from the parity phrase and never writes out; the fixture holds only their public
+keys, and no bundled key signs anything.
+A twentieth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
+Braavos 2FA, and Home's signability read) comes from Bramble
+`8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a` (`fixtures/a14-account-recovery`, cut from `main` at
+`c53fee765`; #1165, merged into `main` as `8e988a8179deb045e074acf46b7c3007fc81f4fc`, byte-identical
+there), which adds `scripts/mobile-parity-account-recovery/`, wires it into
+`generate-mobile-parity-vectors.ts`, adds a drift test and changes no other code. Its `escape` block
+runs `readEscapeState` over each escape shape; `argentReview`, `argentSubmit`, `braavosReview` and
+`braavosSubmit` drive the background's own review and submit handlers (the hashes signed, the
+writes, the activity rows); `signability` drives `wallet.accountSignability`. Every read is the
+production one over a canned node, each request recorded with the reply fed; a request whose fetch
+failed is named in `transport`. The guardian, 2FA signer, escape times, delays and clocks are the
+generator's.
+A twenty-first exception: `extension-own-accounts.jsonl` (audit A15, adding the wallet's own accounts
 after onboarding) comes from Bramble `0863922ba05064cdad270714ffc105ffcca9c9c9`
 (`fixtures/a15-own-accounts`, cut from `main` at `c53fee765`; #1166, merged into `main` as
 `40109503b60cf7d3bb855ac98346562ce5239c2c`, byte-identical there), which adds
@@ -297,6 +349,10 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-multisig-refresh.jsonl` | `mobile-parity-multisig-refresh/` | `5642986e165f138bbb80a13d4ace3a555d03c38a0f048e4abaafc49417eb4e1b` |
 | `extension-strk20-requests.jsonl` | `mobile-strk20-requests.ts` | `7a02843ece81e819fe0422db1a796498e6ce13d4880692e6718e0142830b4cf0` |
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
+| `extension-relay-signatures.jsonl` | `mobile-parity-relay-signatures.ts` | `ceb23a7cef5d0a49ba08f3f6c46c3090823fe3a35a213039cb53cbe7b374fce7` |
+| `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
+| `extension-flags.jsonl` | `mobile-parity-flags/` | `e197021e015d36d757f78a69fcb9db7a858d39908f2ca801528fcaedb9d87c15` |
+| `extension-account-recovery.jsonl` | `mobile-parity-account-recovery/` | `ce72c30ba1333e7d3ae38be83bcf6e77ff11e72cbfc4c703b34dadf22d5248d9` |
 | `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `c5fb8a0c0aa908f6c6654e25c5fff9ec86a6adb5f685e2fdff6d22f52d592cc2` |
 | `extension-address-import.jsonl` | `mobile-parity-address-import/` | `5c4f57491b009501bfeea6a8903af58aecde9df51cdde2eb489c8999de44d854` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
@@ -338,6 +394,13 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
+`extension-relay-signatures.jsonl` (every line: `relay_signatures_parity.rs` its `terms` and
+`record` blocks, `relay_status_parity.rs` `refresh`, and `ffi_relay_signatures.rs`'s unit test
+`rows`),
+`extension-sponsored-deploy.jsonl` (`sponsored_deploy_parity.rs`: `classes`, `deployments`,
+`data` and `wire` but its `networks` line; the other blocks are not read yet),
+`extension-account-recovery.jsonl` (`account_recovery_parity.rs`, its `escape` and `signability`
+blocks; `account_recovery_plan_parity.rs`, its review and submit blocks),
 `extension-own-accounts.jsonl` (`own_accounts_parity.rs`),
 `extension-address-import.jsonl` (`address_import_tests.rs` in `src/` for its `read`, `sources`
 and `verdict` blocks, `address_import_parity.rs` for `find`; the `write` block is read from A15c),

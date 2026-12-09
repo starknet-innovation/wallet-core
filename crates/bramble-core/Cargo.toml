@@ -53,12 +53,12 @@ mobile = ["dep:bip39", "dep:zeroize"]
 testing = ["mobile"]
 
 [dependencies]
-starknet-wallet-core = { version = "=0.15.0", path = "../wallet-core" }
+starknet-wallet-core = { version = "=0.16.0", path = "../wallet-core" }
 # Bindings for Swift, Kotlin and (through uniffi-bindgen-react-native's wasm2 flavour) TypeScript.
 uniffi = { version = "=0.31.2" }
 thiserror = { version = "=2.0.21" }
 # Bramble's catalogs (`generated/*.json`); the versions wallet-core pins.
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
 # BIP-39 English word list for the recovery-phrase word assist (the version Krusty depends on).
 bip39 = { version = "=3.0.0", default-features = false, features = ["std"], optional = true }

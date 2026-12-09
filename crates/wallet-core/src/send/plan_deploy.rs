@@ -8,17 +8,19 @@
 
 use crate::Felt;
 
-use super::fees::Bounds;
+use super::fees::{Bounds, FeeQuote, FeeRefusal};
 use super::judge::TxStatus;
 use super::judge::{self, Answer, EstimateAnswer, Observation, WriteAnswer};
 use super::plan::{
-    AfterWait, Authorization, Expect, Plan, PlanHost, DEPLOY_POLL_ATTEMPTS, DEPLOY_POLL_INTERVAL_MS,
+    AfterWait, Authorization, Expect, Plan, PlanHost, Stage, DEPLOY_POLL_ATTEMPTS,
+    DEPLOY_POLL_INTERVAL_MS,
 };
 use super::plan_device::{DeployWrite, SignFor};
-use super::plan_submit::{refusal_code, settle, Settled};
+use super::plan_submit::{settle, Settled};
 use super::rpc_bodies::{self, DeployTx};
 use super::sign;
-use super::types::{RpcPurpose, SendFailureCode as Code, SendStep};
+use super::types::{Kind, RpcPurpose, SendFailureCode as Code, SendStep};
+use crate::kms::NetworkId;
 
 /// What a deployment estimate is for: a standalone deployment, or the one before an invoke
 /// signed at these bounds.
@@ -36,7 +38,46 @@ pub(crate) struct DeploymentPoll {
     pub attempts: u32,
 }
 
+/// A reviewed standalone deployment, as a sponsored deployment's offer reads it (audit A17): the
+/// account the review read undeployed, its own deployment, and the review's deploy fee.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentBasis {
+    pub network: NetworkId,
+    pub address: Felt,
+    pub deployment: sign::Deployment,
+    /// The review's deploy fee (`reviewedSpendFor(estimate, "standard")`).
+    pub fee: FeeQuote,
+}
+
+/// The plan's failure for an estimate entry that cannot become signed bounds. Here, not in
+/// `fees`: `fees` is read by `history`, which must not reach the plan's types.
+pub(super) fn refusal_code(refusal: FeeRefusal) -> Code {
+    match refusal {
+        FeeRefusal::BoundsOutOfRange => Code::BoundsOutOfRange,
+        FeeRefusal::UnrecognisedUnit => Code::UnrecognisedFeeUnit,
+        // A malformed estimate throws a non-RPC error in starknet.js, which `withRpcWrite`
+        // reports as a preparation failure.
+        FeeRefusal::Malformed => Code::PreparationUnavailable,
+    }
+}
+
 impl Plan {
+    /// The basis while this plan is a reviewed, unconfirmed standalone deployment whose account
+    /// the review read undeployed and priced; `None` otherwise.
+    pub fn deployment_basis(&self) -> Option<DeploymentBasis> {
+        let reviewed = matches!(self.kind, Kind::Deployment)
+            && matches!(self.stage, Stage::Reviewed)
+            && self.work.deployed == Some(false)
+            && !self.work.already_deployed;
+        reviewed.then_some(())?;
+        Some(DeploymentBasis {
+            network: self.account.network,
+            address: self.account.address,
+            deployment: self.account.deployment.clone()?,
+            fee: self.work.deploy_fee?,
+        })
+    }
+
     /// The parameters Braavos's extended deploy authorization carries for this account.
     fn braavos_params(&self) -> Result<Vec<Felt>, Code> {
         let Authorization::Braavos { implementation, .. } = self.account.authorization else {
@@ -86,7 +127,15 @@ impl Plan {
     /// signature and OpenZeppelin skips validation; Braavos validates a real signature over the
     /// query-version hash, since its constructor checks the deploy authorization even in an
     /// estimate. A Braavos account on a device signs it there first (`braavos_on_device`).
+    ///
+    /// A submit's deployment (standalone, or before an invoke) first asks whether a sponsored
+    /// attempt holds the account (`guardDeployments`): then it fails `DeploymentInProgress`
+    /// having sent and signed nothing of the deployment. The review's estimate is not a deploy
+    /// route and goes ahead, as the extension's quote does.
     pub(crate) fn estimate_deployment(&mut self, host: &dyn PlanHost, expect: Expect) -> SendStep {
+        if expect != Expect::ReviewDeployEstimate && host.deployment_held() {
+            return self.fail(Code::DeploymentInProgress, None);
+        }
         let nonce = self.work.nonce;
         let (signature, skip) = match self.account.deployment.as_ref() {
             Some(deployment) if self.account.is_braavos() => {

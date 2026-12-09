@@ -123,8 +123,10 @@ impl DappSession {
                 )
             },
         );
-        sign.approved
-            .answer(json.unwrap_or_else(|_| Err(refused_rpc())))
+        match json.unwrap_or_else(|_| Err(refused_rpc())) {
+            Ok(json) => sign.approved.signed(self.wallet.data_dir(), json),
+            Err(refusal) => sign.approved.answer(Err(refusal)),
+        }
     }
 
     /// One step of `approval_id`'s device signing, if one waits on the device.

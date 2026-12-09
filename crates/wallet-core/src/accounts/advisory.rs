@@ -19,9 +19,9 @@ use super::scan::{Found, ScanConfig};
 use super::{AccountFamily, Ladder};
 use crate::kms::{self, NetworkId};
 use crate::rpc::{self, Request};
-use crate::send::judge;
 use crate::send::plan_probe::{self as probe, braavos_signers, selector};
 use crate::send::types::Authorization;
+use crate::send::{escape, judge};
 use crate::{felt, Error};
 
 /// `RecoverySigningRestriction`: why this wallet could not sign for a deployed account.
@@ -43,6 +43,12 @@ pub enum Read {
     Signers,
     Deferred,
     PoolKey,
+    /// Ready's guardian escape (`send::escape`), read for Home's verdict (`signability`).
+    EscapeAndStatus,
+    SecurityPeriod,
+    GuardianBackup,
+    /// Braavos's 2FA-removal delay.
+    ExecutionDelay,
 }
 
 /// What the reads gathered for one deployed candidate: its live class from the class-hash round,
@@ -62,7 +68,11 @@ impl Gathered {
 /// Whether this wallet signs for an account of `family` running `live_class`, by the wallet's
 /// `authorizations`: an Argent class whose authorization is the signer array
 /// (`requireAuthorizableArgentClass`) or a Braavos implementation (`isBraavosSigningClass`).
-fn signs_for(authorizations: &[Authorization], family: AccountFamily, live_class: &Felt) -> bool {
+pub(crate) fn signs_for(
+    authorizations: &[Authorization],
+    family: AccountFamily,
+    live_class: &Felt,
+) -> bool {
     authorizations
         .iter()
         .any(|authorization| match (family, authorization) {
@@ -125,7 +135,7 @@ pub fn needs_block(
 }
 
 /// The `starknet_call` body for `read` at `latest`. `pool` is required for `Read::PoolKey`.
-fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
+pub(crate) fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
     let (contract, entry_point, calldata) = match read {
         Read::Owner => (address, probe::GET_OWNER, vec![]),
         Read::OwnerType => (address, probe::GET_OWNER_TYPE, vec![]),
@@ -133,6 +143,10 @@ fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
         Read::Signers => (address, probe::GET_SIGNERS, vec![]),
         Read::Deferred => (address, probe::GET_DEFERRED_REMOVE_SIGNERS, vec![]),
         Read::PoolKey => (pool, probe::GET_PUBLIC_KEY, vec![felt::canonical(address)]),
+        Read::EscapeAndStatus => (address, escape::GET_ESCAPE_AND_STATUS, vec![]),
+        Read::SecurityPeriod => (address, escape::GET_ESCAPE_SECURITY_PERIOD, vec![]),
+        Read::GuardianBackup => (address, escape::GET_GUARDIAN_BACKUP, vec![]),
+        Read::ExecutionDelay => (address, escape::GET_EXECUTION_TIME_DELAY, vec![]),
     };
     rpc::envelope(
         id,

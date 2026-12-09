@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 
 use super::{config, plan::PrivacyReadPlan, types::PrivacyError};
 use crate::account_store::VaultPayload;
+use crate::clock::ClockReading;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::WalletCore;
@@ -48,11 +49,12 @@ fn signer_guids(
     core: &WalletCore,
     record: &Record,
     read: &MultisigAuthorityRead,
+    now: &ClockReading,
 ) -> Result<Vec<String>, CoreError> {
     if !read.in_session(
         core,
         core.lock_epoch.load(Ordering::SeqCst),
-        &core.now(),
+        now,
         AUTHORITY_MAX_AGE_MS,
     ) {
         return Err(refused("a fresh multisig authority read is required"));
@@ -183,13 +185,14 @@ impl WalletCore {
         self: Arc<Self>,
         multisig_id: String,
     ) -> Result<Arc<MultisigAuthorityRead>, CoreError> {
+        let now = self.now();
         self.with_session(false, |_| {
             let record = self.multisig_record(&multisig_id)?;
             let (_, route) = scope_for(&record)?;
             MultisigAuthorityRead::for_wallet(
                 &self,
                 self.lock_epoch.load(Ordering::SeqCst),
-                self.now(),
+                now,
                 route.network,
                 &record.address,
             )
@@ -213,11 +216,12 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<MultisigStrk20KeyStatus, CoreError> {
+        let now = self.now();
         let _file = super::maturity::lock_file();
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let (scope, _) = scope_for(&record)?;
-            signer_guids(self, &record, &read)?;
+            signer_guids(self, &record, &read, &now)?;
             let status = scope.status(&session.payload);
             if status != MultisigStrk20KeyStatus::Absent {
                 return Ok(status);
@@ -237,12 +241,13 @@ impl WalletCore {
         read: Arc<MultisigAuthorityRead>,
         now: u64,
     ) -> Result<MultisigStrk20KeyShare, CoreError> {
+        let now_reading = self.now();
         let saved = contacts::load(self.data_dir())?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let (scope, _) = scope_for(&record)?;
-            let guids = signer_guids(self, &record, &read)?;
+            let guids = signer_guids(self, &record, &read, &now_reading)?;
             let vault = &session.payload;
             if scope.status(vault) != MultisigStrk20KeyStatus::Held {
                 return Err(refused("multisig viewing key is absent or in conflict"));
@@ -332,13 +337,15 @@ impl WalletCore {
         multisig_id: &str,
         read: &MultisigAuthorityRead,
     ) -> Result<(Record, KeyBinding, config::Route, u64), PrivacyError> {
+        let now = self.now();
         self.with_session(false, |session| {
             Ok((|| {
                 let record = self
                     .multisig_record(multisig_id)
                     .map_err(|_| PrivacyError::UnknownAccount)?;
                 let (scope, route) = scope_for(&record).map_err(|_| PrivacyError::NotConfigured)?;
-                signer_guids(self, &record, read).map_err(|_| PrivacyError::UnknownAccount)?;
+                signer_guids(self, &record, read, &now)
+                    .map_err(|_| PrivacyError::UnknownAccount)?;
                 let identity = scope
                     .usable_key(&session.payload)
                     .and_then(|key| scope.identity(&key))

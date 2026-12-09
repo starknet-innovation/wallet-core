@@ -184,3 +184,29 @@ fn an_all_owed_log_still_sheds_to_fit() {
     let body = fitted(&big.scopes, &big.sync, None);
     assert!(body.is_some_and(|b| b.len() as u64 <= MAX_FILE_BYTES));
 }
+
+// Audit M1: a discovered row (no `origin`) goes before the wallet's own, however new it is.
+#[test]
+fn wallet_recorded_rows_outrank_newer_discovered_ones() {
+    let s = scope(0);
+    let full = MAX_ENTRIES_PER_SCOPE as u64;
+    let mut rows: Vec<Entry> = (0..full).map(|n| row(&s, n, "accepted", n + 1)).collect();
+    let mut discovered = row(&s, 999, "accepted", 10_000);
+    discovered.origin = None;
+    rows.push(discovered);
+    keep_best(&mut rows, MAX_ENTRIES_PER_SCOPE);
+    assert!(
+        rows.iter().all(|e| e.origin.is_some()),
+        "the discovered row goes"
+    );
+
+    // The byte budget sheds in the same order: one byte over sheds the discovered row only.
+    let mut discovered = row(&s, 999, "accepted", 10_000);
+    discovered.origin = None;
+    let scopes = BTreeMap::from([(s.clone(), vec![row(&s, 0, "accepted", 1), discovered])]);
+    let left = within_byte_budget(&scopes, 1, None);
+    assert_eq!(
+        left[&s].iter().map(|e| e.hash.clone()).collect::<Vec<_>>(),
+        vec![hash(0)]
+    );
+}

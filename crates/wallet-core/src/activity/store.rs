@@ -136,7 +136,7 @@ fn detail_ok(value: &Option<String>) -> bool {
 }
 
 // `isActivityEntry`.
-fn valid(entry: &Entry, scope: &str) -> bool {
+pub(super) fn valid(entry: &Entry, scope: &str) -> bool {
     let network_ok = matches!(entry.network_id.as_str(), "SN_MAIN" | "SN_SEPOLIA");
     let account_ok = entry
         .account_id
@@ -197,7 +197,7 @@ fn quarantine(storage: &dyn Storage) -> bool {
 pub struct ActivityLog<'a> {
     storage: &'a dyn Storage,
     /// The last load found a file it could neither read nor set aside; saving would destroy it.
-    stuck: bool,
+    pub(super) stuck: bool,
 }
 
 impl<'a> ActivityLog<'a> {
