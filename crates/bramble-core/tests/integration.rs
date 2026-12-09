@@ -112,6 +112,7 @@ mod multisig_signer_account;
 mod multisig_signers_parity;
 mod multisig_sync_import;
 mod multisig_sync_junk;
+mod multisig_sync_trust;
 mod multisig_tx_binding;
 mod multisig_tx_export;
 mod multisig_tx_refresh;
