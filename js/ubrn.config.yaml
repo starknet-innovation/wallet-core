@@ -7,3 +7,5 @@ bindings:
   ts: src/generated
 wasm2:
   ts: src/generated
+  # Build what Cargo.lock pins, never a fresh resolution.
+  cargoExtras: ["--locked"]

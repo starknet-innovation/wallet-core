@@ -5,15 +5,18 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write # attach the digests to the GitHub release
-  id-token: write # npm trusted publishing (OIDC); no stored token
+  contents: read
 
 env:
   RUST_TOOLCHAIN: 1.97.1
 
 jobs:
-  publish:
+  # npm ci, ubrn and node run third-party code, so this job holds no write token and no OIDC
+  # token; it hands the packed tarball to `publish`, which runs none of them.
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      private: ${{ steps.npm.outputs.private }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,7 +35,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - name: Tag must equal the package and both crate versions
         run: |
           tag="${GITHUB_REF_NAME#v}"
@@ -44,13 +46,50 @@ jobs:
           test "$tag" = "$pkg" && test "$tag" = "$crate" && test "$tag" = "$core"
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bash tools/check.sh wasm
-      - run: sha256sum js/dist/generated/bramble_core.wasm js/dist/generated/bramble_core_bg.js > SHA256SUMS
+      - name: Pack the package and its digests
+        run: |
+          mkdir release
+          sha256sum js/dist/generated/bramble_core.wasm js/dist/generated/bramble_core_bg.js > release/SHA256SUMS
+          (cd js && npm pack --pack-destination ../release)
+          mv release/*.tgz release/package.tgz
       # js/package.json stays `private` until Phase 3.1; until then a tag is a GitHub release only.
       - id: npm
         run: echo "private=$(node -p "require('./js/package.json').private === true")" >> "$GITHUB_OUTPUT"
-      - if: steps.npm.outputs.private != 'true'
-        run: npm publish --provenance --access public
-        working-directory: js
-      - run: gh release create "$GITHUB_REF_NAME" SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    # Required reviewer, as publish-crates.yml's crates-io; checked below before npm publishes.
+    environment: npm
+    permissions:
+      actions: read # the environment / deployment-policy API calls below
+      contents: write # the GitHub release
+      id-token: write # npm trusted publishing (OIDC); no stored token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - if: needs.build.outputs.private != 'true'
+        name: Require a protected npm environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/require-environment.sh npm
+      - if: needs.build.outputs.private != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - if: needs.build.outputs.private != 'true'
+        run: npm publish release/package.tgz --provenance --access public
+      - run: gh release create "$GITHUB_REF_NAME" release/SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

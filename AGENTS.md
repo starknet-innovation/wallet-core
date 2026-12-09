@@ -449,6 +449,9 @@ Grep first; extend in place rather than adding a sibling.
 - While `js/package.json` is `private` (until Phase 3.1), `release.yml` makes a GitHub release
   only; the crates still go to crates.io from the same tag, and mobile pins `wallet-core` by that
   tag.
+- npm publishes from `release.yml`'s `publish` job behind the `npm` environment, which (like
+  `crates-io`) needs a required reviewer, self-review prevented, no admin bypass and a `v*`-tag
+  policy before the package leaves `private` (`tools/require-environment.sh` checks).
 - npm and crates.io publish through OIDC trusted publishing only. Never add a registry token or
   publish locally. crates.io publishing also waits on a reviewer in the `crates-io` environment,
   which admins cannot bypass.
