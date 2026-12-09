@@ -71,6 +71,7 @@ mod ffi_surface_nfts;
 mod ffi_surface_signatures;
 mod ffi_surface_strk20;
 mod fixtures;
+mod flags_parity;
 mod gasless;
 mod gasless_journal;
 mod gasless_ledger;

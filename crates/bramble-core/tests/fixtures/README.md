@@ -226,6 +226,17 @@ scripted key-value store (each operation's answer and the value stored after it)
 and `wallet.deployAccountSponsored` through the background's handlers over the extension's
 sponsored-deploy harness. Accounts are keyed by the parity phrase's first Sepolia public key; the
 relay is the harness's test URL.
+A seventeenth exception: `extension-flags.jsonl` (audit A16, remote feature flags) comes from
+Bramble `ff0f48467a425ae2dda1c094d3889979282aeb31` (`fixtures/a16-flags`, cut from `main` at
+`c53fee765`; #1168, merged into `main` as `a1e6d9ba3e41514ad349390c9646d3e1f7fa801f`, byte-identical
+there), which adds `scripts/mobile-parity-flags/` (`index`, `publisher`, `verify`, `evaluate`,
+`client`), wires it into `generate-mobile-parity-vectors.ts`, adds a drift test and changes no other
+code. Its blocks run the build's catalog constants, `canonicalBytes`, `decodeBase64url`,
+`importTrustedFlagKeys`, `verifyFlagDocument`, `flagBucket`, `drawInstallBucket` (over a scripted
+`crypto.getRandomValues`), `evaluateFlags` and `createFeatureFlagClient` over a scripted store,
+clock and fetch. Every document is signed by one of two fixture-only Ed25519 keys whose seeds the
+script derives from the parity phrase and never writes out; the fixture holds only their public
+keys, and no bundled key signs anything.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
@@ -305,6 +316,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
 | `extension-relay-signatures.jsonl` | `mobile-parity-relay-signatures.ts` | `ceb23a7cef5d0a49ba08f3f6c46c3090823fe3a35a213039cb53cbe7b374fce7` |
 | `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
+| `extension-flags.jsonl` | `mobile-parity-flags/` | `e197021e015d36d757f78a69fcb9db7a858d39908f2ca801528fcaedb9d87c15` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
