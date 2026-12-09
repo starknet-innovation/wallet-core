@@ -9,6 +9,10 @@
 //! The DEK is generated, wrapped, unwrapped and zeroized here. Every part of the file is bound to
 //! one lineage; a container of the wrong shape fails closed as `Storage { "vault file is invalid" }`
 //! before any key is derived.
+//!
+//! Rollback: each re-seal raises the file's AEAD-bound `generation`, the host keeps the highest
+//! seen in a side record, and an older file is refused (`check_generation`). Restoring the side
+//! record with the vault defeats it; it stops a lone older `vault.json` put back, nothing more.
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -74,6 +78,10 @@ pub struct VaultFile {
     pub password_slot: Envelope,
     pub biometric_slot: Option<BiometricSlot>,
     pub payload: SealedPayload,
+    /// How many times the payload was re-sealed; absent is 0. Bound into the payload's AEAD
+    /// data when present, so it can be neither raised nor stripped without the DEK.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
 }
 
 /// What is on disk.
@@ -146,15 +154,24 @@ pub fn domain_hash(state: &[u8]) -> String {
         .collect()
 }
 
+/// Additional data for the payload; a file without a generation keeps the original binding.
+fn payload_aad(lineage: &str, commit: &str, generation: Option<u64>) -> Vec<u8> {
+    match generation {
+        None => additional_data(PAYLOAD_SCOPE, lineage, commit),
+        Some(n) => additional_data(PAYLOAD_SCOPE, lineage, &format!("{commit}\0{n}")),
+    }
+}
+
 fn seal_payload(
     dek: &[u8; 32],
     lineage: &str,
+    generation: Option<u64>,
     plaintext: &[u8],
     iv: &[u8; 12],
     commit: &[u8; 16],
 ) -> Result<SealedPayload, Error> {
     let commit = BASE64.encode(commit);
-    let aad = additional_data(PAYLOAD_SCOPE, lineage, &commit);
+    let aad = payload_aad(lineage, &commit, generation);
     Ok(SealedPayload {
         scope: PAYLOAD_SCOPE.into(),
         iv: BASE64.encode(iv),
@@ -198,6 +215,7 @@ pub fn seal_new(
     let payload = seal_payload(
         dek,
         &lineage,
+        None,
         payload,
         &randomness.payload_iv,
         &randomness.payload_commit,
@@ -209,6 +227,7 @@ pub fn seal_new(
         password_slot,
         biometric_slot: None,
         payload,
+        generation: None,
     })
 }
 
@@ -230,6 +249,59 @@ pub fn read(
 pub fn write(storage: &dyn Storage, key: &str, file: &VaultFile) -> Result<(), Error> {
     let body = serde_json::to_vec(file).map_err(|_| Error::storage("serialise vault"))?;
     storage.write(key, &body)
+}
+
+/// The side record: the highest generation written of the vault of `lineage`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GenerationRecord {
+    lineage: String,
+    generation: u64,
+}
+
+/// The generation recorded under `record` for `file`'s lineage; 0 when there is none, it names
+/// another wallet, or it does not parse (deleting it defeats the check anyway).
+fn recorded_generation(
+    storage: &dyn Storage,
+    record: &str,
+    file: &VaultFile,
+) -> Result<u64, Error> {
+    Ok(storage
+        .read(record)?
+        .and_then(|bytes| serde_json::from_slice::<GenerationRecord>(&bytes).ok())
+        .filter(|seen| seen.lineage == file.lineage)
+        .map_or(0, |seen| seen.generation))
+}
+
+/// Raises the side record `record` to `file`'s generation; never lowers it. Write it after the
+/// vault: a crash between the two leaves a vault newer than the record, which opens and raises it.
+pub fn record_generation(
+    storage: &dyn Storage,
+    record: &str,
+    file: &VaultFile,
+) -> Result<(), Error> {
+    if file.generation() > recorded_generation(storage, record, file)? {
+        let seen = GenerationRecord {
+            lineage: file.lineage.clone(),
+            generation: file.generation(),
+        };
+        let body = serde_json::to_vec(&seen).map_err(|_| Error::storage("serialise record"))?;
+        storage.write(record, &body)?;
+    }
+    Ok(())
+}
+
+/// Refuses `file` when it is older than the side record `record` holds for its wallet (an older
+/// copy put back over a newer one); otherwise raises the record to it.
+pub fn check_generation(
+    storage: &dyn Storage,
+    record: &str,
+    file: &VaultFile,
+) -> Result<(), Error> {
+    if file.generation() < recorded_generation(storage, record, file)? {
+        return Err(Error::storage("vault is older than the last one written"));
+    }
+    record_generation(storage, record, file)
 }
 
 impl VaultFile {
@@ -276,13 +348,18 @@ impl VaultFile {
         ) else {
             return Err(invalid());
         };
-        let aad = additional_data(PAYLOAD_SCOPE, &self.lineage, &self.payload.commit);
+        let aad = payload_aad(&self.lineage, &self.payload.commit, self.generation);
         aead_open(dek, &iv, &aad, &data).ok_or_else(invalid)
     }
 
-    /// The same file with a `version` `payload` re-sealed under a fresh IV and commit; no KDF,
-    /// same DEK, same slots. Re-sealing an older container at the current version is how it is
-    /// upgraded in place.
+    /// The file's generation; 0 for a file without one.
+    pub fn generation(&self) -> u64 {
+        self.generation.unwrap_or(0)
+    }
+
+    /// The same file with a `version` `payload` re-sealed under a fresh IV and commit, one
+    /// generation on; no KDF, same DEK, same slots. Re-sealing an older container at the current
+    /// version is how it is upgraded in place.
     ///
     /// Fails closed unless `dek` opens the current payload. The slots are kept, so a DEK they
     /// do not wrap would leave a file the passphrase (and biometric) unlock can no longer read.
@@ -293,9 +370,18 @@ impl VaultFile {
         payload: &[u8],
     ) -> Result<Self, Error> {
         self.require_dek(dek)?;
+        let generation = Some(self.generation().saturating_add(1));
         Ok(Self {
             version,
-            payload: seal_payload(dek, &self.lineage, payload, &random()?, &random()?)?,
+            payload: seal_payload(
+                dek,
+                &self.lineage,
+                generation,
+                payload,
+                &random()?,
+                &random()?,
+            )?,
+            generation,
             ..self.clone()
         })
     }
@@ -350,103 +436,5 @@ impl VaultFile {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_container_seals_the_current_version_and_opens_only_under_its_dek() {
-        let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
-        let dek = [3u8; 32];
-        let file = seal_new(&key, &dek, 5, b"{}", &Randomness::draw().unwrap()).unwrap();
-        assert_eq!(file.version, 5);
-        assert_eq!(file.open_payload(&dek).unwrap().as_slice(), b"{}");
-        let (opened, reopened) = file.open_dek("fixture passphrase").unwrap();
-        assert_eq!(*opened, dek);
-        assert_eq!(*file.open_dek_with(&reopened).unwrap(), dek);
-        assert!(matches!(
-            file.open_dek("wrong passphrase"),
-            Err(Error::WrongPassword)
-        ));
-        assert!(file.open_payload(&[4u8; 32]).is_err());
-    }
-
-    #[test]
-    fn a_payload_is_resealed_only_under_the_dek_the_slots_wrap() {
-        let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
-        let dek = [3u8; 32];
-        let file = seal_new(&key, &dek, 4, b"{}", &Randomness::draw().unwrap()).unwrap();
-        assert!(matches!(
-            file.with_payload(&[4u8; 32], 5, b"{}"),
-            Err(Error::InvalidInput { .. })
-        ));
-        assert!(matches!(
-            file.seal_biometric(&[4u8; 32], &[9; 32], String::new()),
-            Err(Error::InvalidInput { .. })
-        ));
-        let upgraded = file.with_payload(&dek, 5, b"[]").unwrap();
-        let (opened, _) = upgraded.open_dek("fixture passphrase").unwrap();
-        assert_eq!(upgraded.open_payload(&opened).unwrap().as_slice(), b"[]");
-    }
-
-    #[test]
-    fn only_known_container_versions_parse() {
-        let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
-        let file = seal_new(&key, &[3u8; 32], 5, b"{}", &Randomness::draw().unwrap()).unwrap();
-        for (version, ok) in [
-            (1, false),
-            (2, true),
-            (3, true),
-            (4, true),
-            (5, true),
-            (6, false),
-        ] {
-            let text = serde_json::to_string(&VaultFile {
-                version,
-                ..file.clone()
-            })
-            .unwrap();
-            assert_eq!(parse(&text, 5).is_ok(), ok, "container version {version}");
-        }
-    }
-
-    #[test]
-    fn the_biometric_slot_is_bound_to_its_lineage_and_id() {
-        let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
-        let dek = [3u8; 32];
-        let mut file = seal_new(&key, &dek, 5, b"{}", &Randomness::draw().unwrap()).unwrap();
-        let slot = file.seal_biometric(&dek, &[9; 32], String::new()).unwrap();
-        file.biometric_slot = Some(slot.clone());
-        assert_eq!(*file.open_biometric(&[9; 32]).unwrap(), dek);
-        let mut renamed = file.clone();
-        renamed.biometric_slot = Some(BiometricSlot {
-            id: "00".repeat(16),
-            ..slot
-        });
-        assert!(matches!(
-            renamed.open_biometric(&[9; 32]),
-            Err(Error::BiometricInvalidated)
-        ));
-        let relined = VaultFile {
-            lineage: "00".repeat(16),
-            ..file
-        };
-        assert!(matches!(
-            relined.open_biometric(&[9; 32]),
-            Err(Error::BiometricInvalidated)
-        ));
-    }
-
-    #[test]
-    fn a_container_round_trips_through_storage() {
-        let storage = crate::host::testing::Memory::default();
-        assert!(read(&storage, "vault.json", 5).unwrap().is_none());
-        let key = SealingKey::from_parts("fixture passphrase", [1; 16], &"ef".repeat(16));
-        let file = seal_new(&key, &[3u8; 32], 5, b"{}", &Randomness::draw().unwrap()).unwrap();
-        write(&storage, "vault.json", &file).unwrap();
-        let Some(StoredVault::Container(stored)) = read(&storage, "vault.json", 5).unwrap() else {
-            panic!("expected a container");
-        };
-        assert_eq!(*stored, file);
-        assert!(read(&storage, "vault.json", 4).is_err());
-    }
-}
+#[path = "container_tests.rs"]
+mod tests;

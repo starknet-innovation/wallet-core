@@ -17,7 +17,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::clock::ClockReading;
+use crate::container::StoredVault;
 use crate::files::{storage, write_atomic};
+use crate::wallet::{expire, SecurityStatus, WalletCore, IDLE_LOCK_MS};
 use crate::CoreError;
 
 pub(crate) const SECURITY_FILE: &str = "security.json";
@@ -166,6 +168,33 @@ pub(crate) fn status(dir: &Path, now: &ClockReading) -> (u32, u64) {
 /// Removes the state, and any interrupted write of it, with the wallet it belonged to.
 pub(crate) fn remove(dir: &Path) -> Result<(), CoreError> {
     crate::public_store::remove(dir, SECURITY_FILE).map_err(|_| storage("remove security state"))
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// Lock and backoff state for the UI. Passive: never renews and never writes.
+    pub fn security_status(&self) -> SecurityStatus {
+        let now = self.now();
+        let session_remaining_ms = expire(&mut self.lock_session(), &now);
+        let (failed_attempts, retry_after_ms) = status(&self.data_dir, &now);
+        let biometric_enabled = matches!(
+            self.read_vault(),
+            Ok(StoredVault::Container(file)) if file.biometric_slot.is_some()
+        );
+        SecurityStatus {
+            biometric_enabled,
+            retry_after_ms,
+            failed_attempts,
+            idle_lock_ms: IDLE_LOCK_MS,
+            session_remaining_ms,
+        }
+    }
+
+    /// Time left before the idle lock, for the host's UI timer; `None` while locked. Passive.
+    pub fn session_remaining_ms(&self) -> Option<u64> {
+        let now = self.now();
+        expire(&mut self.lock_session(), &now)
+    }
 }
 
 #[cfg(test)]

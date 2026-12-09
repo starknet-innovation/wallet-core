@@ -33,6 +33,8 @@ use crate::vault_v13::{self, open_stored, Opened, NEW_VAULT_SCHEMA, PROVENANCE_S
 use crate::{kms, public_store, CoreError};
 
 pub(crate) const VAULT_FILE: &str = "vault.json";
+/// Rollback's side record: the vault's highest generation written (`container::check_generation`).
+pub(crate) const GENERATION_FILE: &str = "vault-generation.json";
 /// The extension's rolling unlock window (`DEFAULT_TTL_MS`, `core/generated/policy.json`).
 pub const IDLE_LOCK_MS: u64 = 1_800_000;
 
@@ -104,13 +106,13 @@ impl WalletCore {
             .ok_or(CoreError::NoWallet)
     }
 
-    /// Call with the file lock held.
+    /// Call with the file lock held. The side record follows the vault, best effort: one left
+    /// behind is raised by the next unlock, which accepts a vault newer than it.
     pub(crate) fn write_vault(&self, file: &VaultFile) -> Result<(), CoreError> {
-        Ok(container::write(
-            &Directory(&self.data_dir),
-            VAULT_FILE,
-            file,
-        )?)
+        let dir = Directory(&self.data_dir);
+        container::write(&dir, VAULT_FILE, file)?;
+        let _ = container::record_generation(&dir, GENERATION_FILE, file);
+        Ok(())
     }
 
     /// One throttled, counted passphrase attempt that opens the vault, with `then` run under the
@@ -165,10 +167,13 @@ impl WalletCore {
         }
         let file_lock = self.lock_file(); // None is live; idle expiry moves no epoch.
         let on_disk = self.read_vault()?;
-        drop(file_lock); // `reseal` takes it again.
         if !matches!(on_disk, StoredVault::Container(file) if *file == opened.container) {
             return Err(storage("vault changed on disk"));
         }
+        // An older copy of this wallet's vault put back is refused (audit L2).
+        let dir = Directory(&self.data_dir);
+        container::check_generation(&dir, GENERATION_FILE, &opened.container)?;
+        drop(file_lock); // `reseal` takes it again.
         if opened.payload.schema_version < PROVENANCE_SCHEMA {
             opened.payload.schema_version = PROVENANCE_SCHEMA;
             let slot = &opened.container.password_slot;
@@ -281,6 +286,7 @@ impl WalletCore {
             // Metadata and an interrupted vault write belong to no wallet; a new one inherits none.
             // Its own preferences go before the vault, so it never lacks its backup flag.
             public_store::remove(&self.data_dir, VAULT_FILE)?;
+            public_store::remove(&self.data_dir, GENERATION_FILE)?;
             public_store::remove_all(&self.data_dir)?;
             public_store::save_preferences(&self.data_dir, &payload)?;
             self.write_vault(&file)?;
@@ -465,6 +471,7 @@ impl WalletCore {
             // Preferences go after the vault so a wallet left behind still owes its backup.
             public_store::remove_all(&self.data_dir)?;
             public_store::remove(&self.data_dir, VAULT_FILE)?;
+            let _ = public_store::remove(&self.data_dir, GENERATION_FILE);
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
             crate::activity::remove(&self.data_dir);
             crate::privacy::maturity::remove(&self.data_dir);
@@ -472,29 +479,5 @@ impl WalletCore {
             let _ = public_store::remove(&self.data_dir, crate::allowances::ALLOWANCE_FILE);
             security::remove(&self.data_dir)
         })
-    }
-
-    /// Lock and backoff state for the UI. Passive: never renews and never writes.
-    pub fn security_status(&self) -> SecurityStatus {
-        let now = self.now();
-        let session_remaining_ms = expire(&mut self.lock_session(), &now);
-        let (failed_attempts, retry_after_ms) = security::status(&self.data_dir, &now);
-        let biometric_enabled = matches!(
-            self.read_vault(),
-            Ok(StoredVault::Container(file)) if file.biometric_slot.is_some()
-        );
-        SecurityStatus {
-            biometric_enabled,
-            retry_after_ms,
-            failed_attempts,
-            idle_lock_ms: IDLE_LOCK_MS,
-            session_remaining_ms,
-        }
-    }
-
-    /// Time left before the idle lock, for the host's UI timer; `None` while locked. Passive.
-    pub fn session_remaining_ms(&self) -> Option<u64> {
-        let now = self.now();
-        expire(&mut self.lock_session(), &now)
     }
 }

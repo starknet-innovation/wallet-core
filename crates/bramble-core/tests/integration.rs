@@ -201,6 +201,7 @@ mod ui_parity;
 mod vault_match;
 mod vault_migration;
 mod vault_parity;
+mod vault_rollback;
 mod vault_v13;
 mod vault_v13_accounts;
 mod vault_v13_imported;

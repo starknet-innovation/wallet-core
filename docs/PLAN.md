@@ -3439,6 +3439,17 @@ Added 2026-11-09 after reviewing the first day's work. Items marked *proposed* a
   than a real share fill its candidates every sync. The extension owes the same fix. Known limit:
   the wrap's event id is not verified before it is receipted (see M1–M3 follow-ups under
   [Next PRs](#next-prs)).
+- *Departure, audit L2 (2026-12-09)*: mobile refuses a vault older than the last one it wrote,
+  so an older copy cannot bring back a revoked grant or drop a later account. Mobile's DEK
+  container (not the v13/v14 payload, whose validator refuses unknown keys) carries an optional
+  `generation`, raised on every payload re-seal and bound into the payload's AEAD data;
+  `vault-generation.json` beside it records the highest generation written for that lineage,
+  after the vault. Unlock refuses an older file with `Storage { "vault is older than the last one
+  written" }` (deleting the wallet still works). A file without one (every earlier vault, the
+  extension's fixtures) is 0; one newer than the record (a crash between the two writes) opens
+  and raises it. Creating and deleting a wallet clear the record. Limit: it stops a lone older
+  `vault.json` put back; restoring the side record with it (a whole-directory restore) defeats
+  it. The extension keeps no counter.
 - Which modules count as mobile-only glue, and whether they live in the app or in `bramble-core`
   behind mobile's build (Phase 2).
 - What makes a STRK20 proof on a phone (P15). Settled 2026-11-23: nothing on the phone; the
