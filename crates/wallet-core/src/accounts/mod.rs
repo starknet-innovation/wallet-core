@@ -19,6 +19,7 @@ pub mod multisig_records;
 pub mod multisig_signers;
 pub mod scan;
 mod scan_rules;
+pub mod signability;
 pub mod signer_account;
 
 use krusty_kms::{

@@ -79,6 +79,8 @@ pub struct Host {
     pub storage: MemoryStorage,
     pub live: Arc<LiveSends>,
     pub clock: TestClock,
+    /// What `deployment_held` answers: a sponsored deployment's hold on this account.
+    pub held: Cell<bool>,
 }
 
 /// In-memory `Storage`; `fail_writes` makes every write fail.
@@ -145,6 +147,7 @@ impl Host {
             storage: MemoryStorage::default(),
             live: Arc::default(),
             clock: TestClock::default(),
+            held: Cell::new(false),
         }
     }
 
@@ -156,6 +159,9 @@ impl Host {
 impl PlanHost for Host {
     fn session_current(&self) -> bool {
         self.session.get()
+    }
+    fn deployment_held(&self) -> bool {
+        self.held.get()
     }
     fn sign(&self, hash: &Felt, _renew: bool) -> Result<StarkSignature, SignRefusal> {
         self.signed.borrow_mut().push(*hash);

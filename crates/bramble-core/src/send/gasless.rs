@@ -184,7 +184,7 @@ pub(super) fn offer_step(step: RoundStep) -> GaslessOfferStep {
 }
 
 /// `STRK_TOKEN_ADDRESS`: STRK in Bramble's bundled catalog for `network`.
-pub(super) fn strk_address(network: crate::NetworkId) -> Option<Felt> {
+pub(crate) fn strk_address(network: crate::NetworkId) -> Option<Felt> {
     crate::networks::info(network)
         .tokens
         .iter()

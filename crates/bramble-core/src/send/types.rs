@@ -266,6 +266,10 @@ pub enum SendError {
     PlanClosed,
     #[error("unknown transaction")]
     UnknownTransaction,
+    /// A recovery the account's family refuses (audit A14b): `reason` is the closed id;
+    /// show `recovery_refusal_message(reason)`.
+    #[error("recovery refused")]
+    RecoveryRefused { reason: String },
 }
 
 impl From<wallet_core::send::types::SendError> for SendError {
@@ -294,6 +298,9 @@ pub enum SendFailureCode {
     DeploymentUnconfirmed,
     DeploymentThenInvokeUnconfirmed,
     AutoDeploymentFailed,
+    /// A sponsored deployment attempt holds the account (audit A17): nothing was sent. The
+    /// extension's "Deploying your account. This can take a few minutes."
+    DeploymentInProgress,
     AlreadyDeployed,
     BoundsOutOfRange,
     UnrecognisedFeeUnit,
@@ -337,6 +344,9 @@ pub enum SendFailureCode {
     /// The wallet gateway refused the write before forwarding it: nothing was submitted and no
     /// activity row is kept. `detail` is its code; show `gateway_refusal_message(detail)`.
     GatewayRefused,
+    /// A recovery (audit A14b) the account or the review refused before anything was signed:
+    /// `detail` is the closed reason id; show `recovery_refusal_message(detail)`.
+    RecoveryRefused,
 }
 
 /// A failure, with the hash of anything already accepted (a deployment, or an ambiguous write).

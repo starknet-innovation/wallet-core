@@ -197,6 +197,12 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   | `DeviceRetry { reason }` | show `reason` (the extension's rejection code); on the person's retry `retry_sign_device(approval_id)`, on their cancel (or the host's sign timeout) `cancel_sign_device(approval_id)` |
   | `Settled { settled }` | deliver each reply |
 
+  A signed SNIP-9 outside execution is recorded as signed for relay before the pages are
+  answered (best effort; never withholds the signature). The Activity screen lists those rows
+  apart from transactions: `WalletCore::relay_signatures(account_id)`, refreshed on Activity
+  open or refresh through `relay_signature_refresh(account_id, now_ms)` (post its `requests()`,
+  then `answer(replies)` until `Done`).
+
   The host never passes a hash or a document: the core signs only the card's hash, computed
   after every check.
 

@@ -151,6 +151,60 @@ fn deploy_hash_at(
     ])
 }
 
+/// `"invoke"`, the INVOKE hash prefix.
+const INVOKE_PREFIX: Felt = Felt::from_hex_unchecked("0x696e766f6b65");
+
+/// The INVOKE hash at `version`, composed as Krusty composes a v3 one with no proof facts: tip 0,
+/// no paymaster or deployment data, L1 data availability.
+fn invoke_hash_at(
+    version: Felt,
+    network: NetworkId,
+    sender: &Felt,
+    calldata: &[Felt],
+    nonce: &Felt,
+    bounds: &Bounds,
+) -> Felt {
+    let fee_hash = Poseidon::hash_array(&[
+        Felt::ZERO,
+        packed(b"L1_GAS", &bounds.l1_gas),
+        packed(b"L2_GAS", &bounds.l2_gas),
+        packed(b"L1_DATA", &bounds.l1_data_gas),
+    ]);
+    Poseidon::hash_array(&[
+        INVOKE_PREFIX,
+        version,
+        *sender,
+        fee_hash,
+        Poseidon::hash_array(&[]),
+        network.chain_id(),
+        *nonce,
+        Felt::ZERO,
+        Poseidon::hash_array(&[]),
+        Poseidon::hash_array(calldata),
+    ])
+}
+
+/// The query-version INVOKE hash of the estimate `rpc_bodies::estimate` sends: zero resource
+/// bounds, at `nonce`. Signed only for a Braavos recovery's validated estimate (audit A14b);
+/// never broadcastable.
+pub fn invoke_query_hash(
+    network: NetworkId,
+    sender: &Felt,
+    calldata: &[Felt],
+    nonce: &Felt,
+) -> Felt {
+    let zero = Bound {
+        max_amount: 0,
+        max_price_per_unit: 0,
+    };
+    let bounds = Bounds {
+        l1_gas: zero,
+        l2_gas: zero,
+        l1_data_gas: zero,
+    };
+    invoke_hash_at(QUERY_VERSION_3, network, sender, calldata, nonce, &bounds)
+}
+
 /// The query-version DEPLOY_ACCOUNT hash of the estimate `rpc_bodies::estimate` sends: zero
 /// resource bounds, at `nonce`. Signed only for a Braavos estimate; never broadcastable.
 pub fn deploy_query_hash(
@@ -262,6 +316,37 @@ mod tests {
                     deploy_hash(network, &address, &deployment, &bounds).unwrap()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn invoke_query_hash_is_the_version_3_hash_with_the_query_bit() {
+        let bound = |amount: u128, price: u128| Bound {
+            max_amount: amount,
+            max_price_per_unit: price,
+        };
+        let bounds = Bounds {
+            l1_gas: bound(0, 0x440a),
+            l2_gas: bound(0x1b4ef0, 0x10c388d00),
+            l1_data_gas: bound(0x240, 0x870),
+        };
+        let (sender, calldata) = (Felt::from(0xaddu32), [Felt::ONE, Felt::from(7u8)]);
+        for network in [NetworkId::Mainnet, NetworkId::Sepolia] {
+            let nonce = Felt::from(4u8);
+            assert_eq!(
+                invoke_hash_at(Felt::THREE, network, &sender, &calldata, &nonce, &bounds),
+                invoke_hash(network, &sender, &calldata, &nonce, &bounds).unwrap()
+            );
+            let zero = Bounds {
+                l1_gas: bound(0, 0),
+                l2_gas: bound(0, 0),
+                l1_data_gas: bound(0, 0),
+            };
+            // Dropping the query bit would sign a broadcastable v3 hash at review.
+            assert_ne!(
+                invoke_query_hash(network, &sender, &calldata, &nonce),
+                invoke_hash_at(Felt::THREE, network, &sender, &calldata, &nonce, &zero)
+            );
         }
     }
 

@@ -20,6 +20,8 @@
 //! So does native staking (`staking`): pinned chain reads, Starkscan's directory and positions,
 //! and actions built into a reviewed `send::invoke::Invoke` for the plan to sign. The Ledger
 //! device protocol (`ledger`) is sans-IO APDU bytes, the wallet's minimum versions passed in.
+//! Remote feature flags (`flags`) verify a publisher's signed document against the wallet's
+//! bundled public keys and catalog; they never gate signing, keys or endpoints.
 
 #![forbid(unsafe_code)]
 // A panic in a wallet is a crash: library code returns errors (unit tests may unwrap: clippy.toml).
@@ -33,6 +35,7 @@ pub mod container;
 pub mod dapp;
 pub mod envelope;
 pub mod felt;
+pub mod flags;
 pub mod gasless;
 pub mod history;
 pub mod host;

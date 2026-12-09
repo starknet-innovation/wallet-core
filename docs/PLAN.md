@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A19, A20 done (A11c deferred); A14–A18 open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A18–A20 done (A11c deferred); A14–A17 open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -80,7 +80,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A14–A18 (A16 waits for a flag), and the decisions owed (see
+- **The audit's open findings**: A14, A15, A17 and A18 (A16 done: core and export; the apps' wiring is Bramble's), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -530,6 +530,52 @@ but are recorded nowhere.
   *Port.* Two `Plan` kinds through `send::invoke::Invoke::reviewed` (escape trigger and finish,
   2FA removal), Argent's escape state read beside `advisory`'s 2FA read, and a signability read
   for Home; or a departure if mobile only refuses.
+  *Corrections* (2026-12-08): Home's verdict is `account-signability.ts:55-160` (the recovery
+  state is `:116-160`). "Two `Plan` kinds through `Invoke::reviewed`" cannot work as written:
+  `invoke::check` refuses a call to the account itself, and the probe refuses a guardian and an
+  active 2FA signer; the core's Braavos invoke estimate also skips validation, where the
+  recovery's must be validated.
+  *Decided* 2026-12-08 (product owner): port both flows and Home's read. The host picks the Ready
+  step from the Home verdict (ready: complete, else start) and the plan refuses "The recovery
+  step changed" if the live step differs at review or submit; Confirm acknowledges the escape the
+  review showed, and submit refuses if its kind or `ready_at` moved; the review shows
+  `min(floor(spend × 3/2), cap)` and submit is held to the reviewed headroom and the cap; one new
+  `SendFailureCode::RecoveryRefused` with a closed reason id in `detail`; Ledger refused before any
+  read; undeployed Braavos included in the Home verdict. This reverses the absolute guardian and
+  2FA refusals for exactly three fixed self-calls, and so takes the recorded key-custody second
+  review (Process).
+  *Done (A14a, Home's read)*: `send::escape` (the view selectors, `escape_state`,
+  `guardian_backup`, `braavos_delay`, the accounts' defaults), `advisory::Read`'s escape, period,
+  backup and delay reads, and `accounts::signability::SignabilityRead` (the class at `latest`, the
+  restriction over `advisory::restriction` in the extension's read order, then a guardian's escape,
+  period and backup or a 2FA signer's delay), exported as `WalletCore::account_signability`
+  (`AccountSignabilityRead`, passive). A failed deployment or restriction read signs, a failed
+  recovery read drops only the recovery state, as there. The core reads the class once where the
+  extension reads it twice, and reuses the restriction's `get_deferred_remove_signers`. Pinned by
+  `extension-account-recovery.jsonl`'s `escape` and `signability` blocks
+  (`account_recovery_parity.rs`).
+  *Done (A14b, the recovery plan)*: `send::recovery` (`Recovery`, `RecoveryRefusal` with its
+  closed ids and the extension's sentences, the 5 and 100 STRK caps, `RecoveryReview`) and
+  `Invoke::recovery`, the only constructor of a batch that calls its own account: the plan's
+  `recovery_gate` refuses the other family, then Ledger, before any read, and holds the batch to
+  exactly the step's call (`Recovery::matches`); every other batch still meets `invoke::check`'s
+  self-call refusal. `send::plan_probe_recovery` reads past the probe's guardian and 2FA refusals
+  (backup, escape and period, the live step and the reviewed escape, the 12-hour limit at the
+  pinned block; the deferred removal), validates a Braavos estimate over
+  `sign::invoke_query_hash` signed for real, refuses a non-fri fee and one over the cap, states
+  `max_fee = min(floor(spend × 3/2), cap)` and the window from the latest block, and holds submit
+  to that maximum and the cap. `SendFailureCode::RecoveryRefused` (detail: the id); mobile's
+  `WalletCore::prepare_recovery`, `TransferPlan::recovery_review` and `recovery_refusal_message`.
+  Pinned by the fixture's review and submit blocks (`account_recovery_plan_parity.rs`).
+  *Departures (A14b)*: Confirm is the acknowledgement of the escape the review showed, so the
+  extension's "not acknowledged" and "acknowledged as another kind" submissions cannot be made;
+  an undeployed account is refused as having nothing to remove (the extension throws the node's
+  error); an estimate that reverts on the 12-hour limit ends as the node's error with its reason,
+  since the plan refuses that limit from the pinned read first; the backup guardian is read once
+  and Braavos's pending removal is the restriction read's own; the plan records its pending row
+  before broadcast (as every plan does) and neither waits for the transaction nor re-reads the
+  escape after it. *Process*: this reverses the guardian and strong-signer refusals for exactly
+  three fixed self-calls, so the PR takes the recorded key-custody second review.
 
 - **A15 Adding accounts after onboarding (accounts).**
   *Extension.* (1) An account the phrase alone does not reproduce (a guardian, another salt, a
@@ -590,6 +636,40 @@ but are recorded nowhere.
   *Port.* Verify and evaluate as sans-IO in `wallet-core` (the document is a body and a judge
   like the phishing feed), Bramble's keys, URL and catalog in `bramble-core`. Ed25519 is not in
   the lockfile today: a new pinned dependency needs its justification, or Krusty has to offer it.
+  *Decided 2026-12-08*: build now; `ed25519-dalek =3.0.0` with default features off
+  (`VerifyingKey::from_bytes`, then `verify_strict`). It verifies a publisher's public document
+  against bundled public keys and never signs, derives or holds a wallet key, so it is outside
+  what "Krusty owns wallet crypto" covers (the owner confirms in the PR). Mobile reads the
+  extension's own document; local overrides are not ported (no flag allows one), but a
+  snapshot's `killed` keeps the kill-beats-override order visible. A kill hides the journey's
+  entry in the app; the core refuses nothing.
+  *A16a done* (`parity/a16a-flags`): `wallet-core`'s `flags` (`contract`: the closed-world payload;
+  `verify`: `canonical_json`, `decode_base64url`, `TrustedKeys`, `verify_document`;
+  `evaluate`: `flag_bucket`, `draw_bucket`, `evaluate`, `kills`, `killed_defaults`; `client`:
+  `FlagClient` with `refresh`, `answer`, `snapshot`), unit tests with RFC 8032's vectors.
+  Corrections to the entry above: the order is size, shape, key id, signature, schema, payload,
+  channel, rollback, then the time window (rollback before expiry, so an older copy never keeps
+  its kills); a non-forced refresh waits 30 minutes from the last check, failed or not; an
+  install bucket is drawn on the first snapshot, never on a refresh. Departures: a request is
+  outstanding until answered or `HTTP_DEADLINE_MS` passes (the extension shares one in-flight
+  promise); a bucket source that fails 64 draws in a row gives no bucket (the extension draws
+  forever); JSON nested past `js::json`'s 128 levels is `malformed` before the key id is read,
+  where the extension would say `unknown-key` for an untrusted id; a lone surrogate (`\ud800`)
+  reads as U+FFFD, so such a document's canonical bytes differ and it is refused as
+  `bad-signature` where the extension says `malformed` (no field the contract accepts can hold
+  one, so both refuse it).
+  *A16b done* (this PR): `bramble-core`'s `flags.rs` (`BUNDLED_FLAGS`, `TRUSTED_FLAG_KEYS`,
+  `FEATURE_FLAG_URL`, `FLAG_POLICY`) and, behind `mobile`, `ffi_flags.rs`: `FeatureFlags`
+  (`new(data_dir)`, `refresh(now_ms, force)`, `answer(outcome, now_ms)`,
+  `snapshot(chain, version, now_ms)` into `FeatureFlagSnapshot { flags, killed, sequence,
+  source }`), state in `feature-flags.json` and `feature-flag-bucket.json`. Replayed by
+  `flags_parity.rs` against Bramble's `extension-flags.jsonl` (every line; the lone-surrogate
+  document compared as refused only). The apps refresh on foreground and every 30 minutes
+  while in the foreground (forced); the core throttles. Mobile reads the shared
+  `production.json` and passes no version: any version-gated rule then never turns a flag on
+  here, so a kill-only flag under one reads off on mobile. A document of mobile's own would
+  need a publisher change; the URL is one constant. Kill-only `swap.enabled` is the one flag,
+  and nothing in the apps reads it yet (as in the extension).
 
 - **A17 Sponsored account deployment (issues 431/706, PRs #768/#806; P14).**
   *Extension.* `background/accounts/sponsored-deployment.ts`: the foundation pays a new
@@ -598,11 +678,55 @@ but are recorded nowhere.
   gateway quotes it; each attempt holds `pending-deployments` so no route deploys twice, and is
   never offered again once accepted or lost. Nothing is signed; no fee is recorded as the
   person's.
-  Both networks are on in the extension (`privacy/src/sponsored-deploy.ts:109-112`).
+  Both networks are on in the extension
+  (`packages/features/privacy/src/paymaster/sponsored-deploy.ts:109-112`). The hold guards the
+  four deploy-capable `RuntimeRpc` submissions (`guardDeployments`), not the gasless
+  deploy-and-invoke.
   *Here.* Gasless deploy-and-invoke only (P14); the sponsored row shape is already read
   (`FeePayer::Sponsor`, `history/activity_rules.rs`). The sponsor quote of the sponsored shield
   (`sponsored_shield.rs`) and the paymaster bodies in `gasless/` are the nearest reuse.
   *Port.* The offer rule, quote, hold and the deployment row, or a departure in P14.
+  *Decided* 2026-12-08 (product owner): port it, both networks on, in three PRs. A17a, the wire
+  (`gasless::sponsored_deploy`: the sponsored classes, the deployment data, both requests, the
+  answer's classification and the quote and broadcast judges); A17b, the attempt store and its
+  hold over the plan's deploy routes; A17c, the offer and submission export. Evidence:
+  `extension-sponsored-deploy.jsonl` (Bramble `fixtures/a17-sponsored-deploy`).
+  *A17a done* (this PR): `gasless::sponsored_deploy` (`SponsoredClass`, `ConstructorShape`,
+  `sponsorable`, `deployment_data` over `gasless::request`'s deployment body, `Relay`'s
+  `quote_request` and `execute_request`, `classify`, `judge_quote`, `judge_execute`), replayed
+  by `sponsored_deploy_parity.rs` (`classes`, `deployments`, `data`, `wire`). A broadcast's hash
+  is held as a felt, so a relay's padded spelling comes back canonical where the extension hands
+  the relay's text on; the value is the same.
+  *A17b done* (this PR): the attempt store is `gasless::sponsored_pending` (`PendingDeployments`
+  over `pending-deployments.json`, `{"version":1,"entries":[...]}`, 256 entries; `reserve`,
+  `record_hash`, `record_refusal`, `end_hold`, `forget`, `attempt_state`), Activity's reads
+  across every scope are `activity::record_new` (`record_if_absent`, `failed_anywhere`), and the
+  plan refuses its deploy routes during a hold through `PlanHost::deployment_held`
+  (`SendFailureCode::DeploymentInProgress`), replayed by `sponsored_deploy_hold_parity.rs`
+  (`store`, `hold`). Departures: the hold runs on the monotonic clock and its boot, so a reboot
+  ends it (D2), while refusal windows and `since` use wall time; a stored value that is not this
+  store's file, or one over the limit, is unreadable rather than empty (D6), and is never
+  written; an `SN_DEVNET` entry is dropped; addresses and hashes are kept canonical. The hold
+  is checked by the plan after its own deployment read and before anything is signed or sent
+  (`estimate_deployment` past the review), not by a wrapper before the submission; the
+  review's own read still runs, as the extension's estimate does. The review's undeployed
+  verdict and deploy fee reach the offer as `Plan::deployment_basis` (D5).
+  *A17c done* (this PR), so A17 is done: `bramble-core`'s `sponsored_deploy.rs` (the gateways,
+  both on; the sponsored classes from the catalog; the store's file, limit and hold; the
+  sponsor and texts; `refusal_window_end`) and `sponsored_deploy_submit.rs`, exported as
+  `WalletCore::deploy_sponsorship(plan, strk_balance, now_unix_ms)` → `SponsoredDeployment`
+  (`advance`, `cancel`; `DeploySponsorship`, `SponsoredDeployReply`, `SponsoredDeployStep`), and
+  `TransferPlan`'s `PlanHost::deployment_held`. Replayed by `sponsored_deploy_offer.rs` and
+  `sponsored_deploy_submit.rs` (`offer`, `submit`), with `refusalWindow` and the gateway table in
+  the module's unit tests. Departures, beyond A17b's: the offer reads the reviewed Deploy plan's
+  undeployed verdict and deploy fee rather than reading them again, and the host passes the
+  STRK balance (D5); the hold blocks only the plan's deploy routes, as the extension's guard
+  does, never the gasless deploy-and-invoke (D3); the hold is on the monotonic clock and its
+  boot while refusal windows and `since` are on the wall clock `Confirm` passes (D2); a
+  submission follows an `Available` offer on the Deploy screen (D4), so a class the sponsor
+  does not take is never confirmed, and the session generation is checked at the offer, at
+  `Confirm` and again before the broadcast is handed out (D7); a vault record always reproduces
+  its address, so the extension's data error cannot arise. A Ledger account is eligible (D8).
 
 - **A18 Relay rows for a site's outside execution (#766; P16).**
   *Extension.* When `wallet_signTypedData` signs a SNIP-9 outside execution
@@ -620,6 +744,42 @@ but are recorded nowhere.
   or fields.
   *Port.* A relay-signature log of its own over `host::Storage` with the read and settle rule,
   or a departure.
+  *Corrections* (read again at Bramble `c53fee765`). The presented multisig records too
+  (`provider/multisig-dapp-sign.ts:155-162`, uncheckable as `argent-multisig`). The log keeps the
+  newest 100 across every account (`MAX_RELAY_SIGNATURES`); the same message (account, network,
+  hash by value) signed again replaces its row but keeps its status and check time; a stored
+  record carries the gasless fee it signed (`userFee`); and anything `isRelaySignature` refuses
+  is dropped, on read and on write. A refresh reads at most 4 due rows (never read first, then
+  the oldest read), none read in the last 60 s, and stamps a failed read as checked, so it is
+  not retried on every repaint. The extension's gasless send writes the relay row before it
+  posts (`recordRequiredRelaySignature`, `INVOKE_NOT_JOURNALED` when it cannot) and its
+  transaction row only after the relay answers; mobile's journal row (the activity row under the
+  message hash, with its `relay` field) is an existing departure, kept.
+  *Decided* 2026-12-08 (product owner). The log is `activity::relay_signatures` (its numbers
+  beside it), in `relay-signatures.v1.json` in the wallet directory, public, under its own lock,
+  removed with the wallet. A site's signature records best effort and never fails; a gasless send
+  writes the relay row first, then its journal row, and either failure is
+  `INVOKE_NOT_JOURNALED` with nothing posted. The core builds the row's words. Departure: a
+  site's row is stamped with the approval's `now_ms`, where the extension stamps the moment its
+  unawaited write runs.
+  *A18a done* (`parity/a18a-relay-log`): `dapp::outside_execution_terms` (`OutsideExecutionTerms`,
+  `OUTSIDE_EXECUTION_DOMAIN`), `activity::relay_signatures::RelaySignatureLog` (`list`,
+  `record`, `update_statuses`), `bramble-core`'s `activity/relay_signatures.rs` (the file, its
+  lock, `Approved::signed` for the vault, Ledger and multisig signatures, removal with the
+  activity files), and the gasless journal's relay row. Pinned by Bramble `0e9c04682`
+  (`fixtures/a18-relay-signatures`, not yet merged; `extension-relay-signatures.jsonl`'s `terms` and `record` blocks,
+  `relay_signatures_parity.rs`). Departure: starknet.js reads a boolean as a felt for any type,
+  so a nonce spelled `true` has terms there and none here; the sign gate refuses such a document
+  either way. The status reads and the rows' export are A18b.
+  *A18b done* (this PR): `activity::relay_status::RelayStatusRead` (the due rule, the 4-read cap
+  and its order, the block read only past a local deadline, each nonce read at the clock's block
+  when it can expire, a failed read stamped as `signed`), and `bramble-core`'s
+  `ffi_relay_signatures.rs`: `WalletCore::relay_signatures` and `relay_signature_refresh`
+  (`RelaySignatureRefresh`, `RelayRefreshStep`), with `RelaySignatureRow`'s words built in the core
+  (the extension's English). Pinned by the fixture's `refresh` (`relay_status_parity.rs`, each
+  read compared by method, block, contract, selector and calldata) and `rows` blocks. A failed
+  POST of the block read ends the refresh with nothing read, as the extension's endpoint cooldown
+  does; a failed nonce read is a failed read, as there.
 
 - **A19 STRK20 requests from a site (P15, P16).**
   *Extension.* `wallet-protocol/src/privacy/strk20.ts:316-336` and `strk20-batch.ts:85-108`
@@ -761,7 +921,7 @@ screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279)
 recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293);
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
 A11 (#301, #302; A11c, privately held tokens, deferred); the rest as product decides;
-A16 waits until a flag gates something mobile ships.
+A16 was decided 2026-12-08 and built (`flags`, `FeatureFlags`).
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity

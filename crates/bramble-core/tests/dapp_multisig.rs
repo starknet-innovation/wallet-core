@@ -189,6 +189,27 @@ fn a_one_signer_multisig_returns_the_aggregate_a_login_check_accepts() {
     assert!(kms::stark_signature_is_valid(&felt(&own), &hash, &r, &s));
 }
 
+// A presented multisig's outside execution is listed for relay under the multisig, never read
+// on chain: Argent multisig's nonce view is not verified (`CHECKABLE_FAMILIES`).
+#[test]
+fn a_multisigs_outside_execution_is_listed_but_not_tracked() {
+    let (dir, core, dapp) = presenting(1);
+    connect(&dapp);
+    let document = outside_execution(&[]);
+    let card = pending_id(sign_request(&dapp, SITE, &document, 5));
+    let own = own_key(&core);
+    let chain = multisig_chain(class().class_hash(), 1, std::slice::from_ref(&own));
+    assert_eq!(
+        signature(&approved_on(&dapp, card, multisig_id(), &chain)).len(),
+        5
+    );
+    let rows = relay_rows(dir.path());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["accountId"], multisig_id());
+    assert_eq!(rows[0]["messageHash"], message_hash(&document, MULTISIG));
+    assert_eq!(rows[0]["checkable"], false);
+}
+
 // "a changed on-chain signer set is not signed"
 #[test]
 fn a_changed_on_chain_signer_set_is_not_signed() {

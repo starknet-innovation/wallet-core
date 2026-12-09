@@ -75,9 +75,13 @@ impl Plan {
     /// `[INVOKE]` when deployed, `[DEPLOY_ACCOUNT nonce, INVOKE nonce + 1]` when not.
     pub(crate) fn invoke_estimate_body(&self, id: u64, deployed: bool) -> String {
         let nonce = self.work.nonce;
-        let query = self.account.query_signature();
-        // Ready and a multisig validate their query signature (`argentQueryAccount`).
-        let skip = !self.account.is_argent() && !self.account.is_multisig();
+        // A Braavos recovery's estimate carries its signed query hash (`sign_recovery_query`).
+        let query =
+            (self.work.query_signature.clone()).unwrap_or_else(|| self.account.query_signature());
+        // Ready and a multisig validate their query signature (`argentQueryAccount`); a
+        // recovery's estimate is always validated.
+        let skip =
+            self.recovery().is_none() && !self.account.is_argent() && !self.account.is_multisig();
         if deployed {
             return rpc_bodies::estimate(id, self.invoke_tx(&nonce, &query).as_ref(), None, skip);
         }
@@ -210,6 +214,9 @@ impl Plan {
                 match judge::nonce(answer) {
                     Some(nonce) => {
                         self.work.nonce = nonce;
+                        if let Some(step) = self.sign_recovery_query(host, false) {
+                            return step;
+                        }
                         self.rpc(
                             Expect::ReviewEstimate,
                             RpcPurpose::EstimateFee,
@@ -221,6 +228,7 @@ impl Plan {
                     None => self.review_deployment(),
                 }
             }
+            Expect::ReviewEstimate if self.recovery().is_some() => self.recovery_estimated(answer),
             Expect::ReviewEstimate => {
                 let deployed = self.work.deployed == Some(true);
                 self.work.fee_rejection = judge::node_reason(&answer);

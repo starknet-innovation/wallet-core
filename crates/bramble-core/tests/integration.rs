@@ -1,6 +1,8 @@
 //! Every integration test, as one binary: one link of bramble-core instead of one per file.
 //! Run one file's tests with `cargo test -p bramble-core --test integration <file>::`.
 
+mod account_recovery_parity;
+mod account_recovery_plan_parity;
 mod accounts_support;
 mod allowances_support;
 #[cfg(feature = "testing")]
@@ -71,6 +73,7 @@ mod ffi_surface_nfts;
 mod ffi_surface_signatures;
 mod ffi_surface_strk20;
 mod fixtures;
+mod flags_parity;
 mod gasless;
 mod gasless_journal;
 mod gasless_ledger;
@@ -132,10 +135,20 @@ mod privacy_parity;
 mod privacy_plan;
 mod recovery;
 mod recovery_notes;
+mod relay_signatures_parity;
+mod relay_status_parity;
 mod row_parity;
 mod rpc_override;
 mod sepolia_dataset;
 mod settings_parity;
+#[cfg(feature = "testing")]
+mod sponsored_deploy_harness;
+mod sponsored_deploy_hold_parity;
+#[cfg(feature = "testing")]
+mod sponsored_deploy_offer;
+mod sponsored_deploy_parity;
+#[cfg(feature = "testing")]
+mod sponsored_deploy_submit;
 mod staking;
 mod staking_action_parity;
 mod staking_parity;
