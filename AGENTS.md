@@ -272,7 +272,9 @@ Grep first; extend in place rather than adding a sibling.
   relay are `activity::relay_signatures` (`RelaySignatureLog`, its own file, never the activity
   log), their terms `dapp::outside_execution_terms`; mobile's file, lock and writers are
   `bramble-core`'s `activity/relay_signatures.rs` (`Approved::signed` for a site's, best effort;
-  `record` for a gasless send's, required before its execute in `send::gasless_sign`).
+  `record` for a gasless send's, required before its execute in `send::gasless_sign`). Their
+  chain reads are `activity::relay_status::RelayStatusRead`; the rows and the refresh mobile
+  calls are `bramble-core`'s `ffi_relay_signatures.rs` (`relay_row` holds the words).
 - Privacy reads live in `crates/wallet-core/src/privacy/`: the read plan
   (`plan::PrivacyReadPlan`, whose viewing key reaches it only through `PrivacyHost`, each reply in
   `plan_steps.rs`), the discovery and pool-fee bodies (`bodies.rs`, the only writer of the key),

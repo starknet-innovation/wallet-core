@@ -328,8 +328,9 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-strk20-requests.jsonl` (`strk20_requests_parity.rs`, its `read` block),
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
-`extension-relay-signatures.jsonl` (`relay_signatures_parity.rs`: its `terms` and `record`
-blocks; `refresh` and `rows` wait for A18b),
+`extension-relay-signatures.jsonl` (every line: `relay_signatures_parity.rs` its `terms` and
+`record` blocks, `relay_status_parity.rs` `refresh`, and `ffi_relay_signatures.rs`'s unit test
+`rows`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up

@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A19, A20 done (A11c deferred); A18a done; A14–A18 open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A18–A20 done (A11c deferred); A14–A17 open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -80,7 +80,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A14–A18 (A16 waits for a flag), and the decisions owed (see
+- **The audit's open findings**: A14–A17 (A16 waits for a flag), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -615,7 +615,7 @@ but are recorded nowhere.
   `INVOKE_NOT_JOURNALED` with nothing posted. The core builds the row's words. Departure: a
   site's row is stamped with the approval's `now_ms`, where the extension stamps the moment its
   unawaited write runs.
-  *A18a done* (this PR): `dapp::outside_execution_terms` (`OutsideExecutionTerms`,
+  *A18a done* (`parity/a18a-relay-log`): `dapp::outside_execution_terms` (`OutsideExecutionTerms`,
   `OUTSIDE_EXECUTION_DOMAIN`), `activity::relay_signatures::RelaySignatureLog` (`list`,
   `record`, `update_statuses`), `bramble-core`'s `activity/relay_signatures.rs` (the file, its
   lock, `Approved::signed` for the vault, Ledger and multisig signatures, removal with the
@@ -624,6 +624,15 @@ but are recorded nowhere.
   `relay_signatures_parity.rs`). Departure: starknet.js reads a boolean as a felt for any type,
   so a nonce spelled `true` has terms there and none here; the sign gate refuses such a document
   either way. The status reads and the rows' export are A18b.
+  *A18b done* (this PR): `activity::relay_status::RelayStatusRead` (the due rule, the 4-read cap
+  and its order, the block read only past a local deadline, each nonce read at the clock's block
+  when it can expire, a failed read stamped as `signed`), and `bramble-core`'s
+  `ffi_relay_signatures.rs`: `WalletCore::relay_signatures` and `relay_signature_refresh`
+  (`RelaySignatureRefresh`, `RelayRefreshStep`), with `RelaySignatureRow`'s words built in the core
+  (the extension's English). Pinned by the fixture's `refresh` (`relay_status_parity.rs`, each
+  read compared by method, block, contract, selector and calldata) and `rows` blocks. A failed
+  POST of the block read ends the refresh with nothing read, as the extension's endpoint cooldown
+  does; a failed nonce read is a failed read, as there.
 
 - **A19 STRK20 requests from a site (P15, P16).**
   *Extension.* `wallet-protocol/src/privacy/strk20.ts:316-336` and `strk20-batch.ts:85-108`
