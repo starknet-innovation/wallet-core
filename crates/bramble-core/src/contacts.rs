@@ -438,7 +438,16 @@ mod tests {
         // Junk that is not JSON reads as no address book too, and a save replaces it.
         std::fs::write(&path, "x").unwrap();
         assert!(load(dir.path(), KEY).unwrap().is_empty());
-        save(dir.path(), KEY, NetworkId::Sepolia, "Rent", "0x1", None, None).unwrap();
+        save(
+            dir.path(),
+            KEY,
+            NetworkId::Sepolia,
+            "Rent",
+            "0x1",
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(list(dir.path(), KEY, NetworkId::Sepolia).unwrap().len(), 1);
     }
 }
