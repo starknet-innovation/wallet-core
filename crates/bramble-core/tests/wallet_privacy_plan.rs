@@ -87,20 +87,28 @@ fn preparing_needs_an_unlocked_wallet_a_known_account_and_routing() {
     let (_dir, core) = wallet();
     assert_eq!(
         core.clone()
-            .prepare_privacy_read(account_id(&core, NetworkId::Sepolia))
+            .prepare_privacy_read(
+                account_id(&core, NetworkId::Sepolia),
+                bramble_core::TokenPreferences::new(None)
+            )
             .err(),
         Some(PrivacyError::NotConfigured)
     );
     assert_eq!(
         core.clone()
-            .prepare_privacy_read("SN_MAIN:0x5".into())
+            .prepare_privacy_read(
+                "SN_MAIN:0x5".into(),
+                bramble_core::TokenPreferences::new(None)
+            )
             .err(),
         Some(PrivacyError::UnknownAccount)
     );
     let mainnet = account_id(&core, NetworkId::Mainnet);
     core.lock();
     assert_eq!(
-        core.clone().prepare_privacy_read(mainnet).err(),
+        core.clone()
+            .prepare_privacy_read(mainnet, bramble_core::TokenPreferences::new(None))
+            .err(),
         Some(PrivacyError::Locked)
     );
 }
@@ -157,4 +165,54 @@ fn the_ffi_plan_delegates_and_redacts_the_key_in_debug() {
         plan.advance(PrivacyReply::Start { now_ms: NOW }),
         Err(PrivacyError::PlanClosed)
     );
+}
+
+/// `trackPrivatelyHeldTokens` through the export (audit A11c): the read covers the curated
+/// tokens too; a curated one held privately (USDC.e) is tracked and reported, one not held
+/// (USDT) stays untracked and is not reported.
+#[test]
+fn a_privately_held_curated_token_is_tracked_and_reported() {
+    const USDC_E: &str = "0x053c91253bc9682c04929ca02ed00b3e423f6710d2ee7e0d5ebb06f3ecf368a8";
+    const USDT: &str = "0x068f5c6a61780768455de69077e07e89787839bf8166decfbf92b645209c0fb8";
+    let (_dir, core) = wallet();
+    let prefs = bramble_core::TokenPreferences::new(None);
+    let plan = core
+        .clone()
+        .prepare_privacy_read(account_id(&core, NetworkId::Mainnet), prefs.clone())
+        .unwrap();
+    let note = |token: &str, n: u64| {
+        json!({ "amount": "5", "block_number": 7, "index": n, "note_id": format!("0x{:x}", n + 1),
+                "salt": "12345", "sender_addr": privacy_support::SENDER, "token": token })
+    };
+    let page = json!({
+        "block_ref": "0x5a1f00d",
+        "channels": [{ "channel_key": "0x77", "sender_addr": privacy_support::SENDER }],
+        "cursor": { "channel_discovery_complete": true },
+        "notes": [note(privacy_support::ETH, 0), note(USDC_E, 1)],
+        "subchannels": [],
+    });
+    let script = privacy_support::Script {
+        preflight: vec![registered()].into(),
+        pages: vec![http(200, page)].into(),
+        fee: vec![r#"{"jsonrpc":"2.0","id":0,"result":["0x5"]}"#.into()].into(),
+        pool_key: None,
+    };
+    let run = privacy_support::drive(&plan, script, &mut privacy_support::steady);
+    let Some(Ok(state)) = run.outcome else {
+        panic!("expected a finished read, got {:?}", run.outcome);
+    };
+    let reported: Vec<(&str, &str)> = state
+        .balances
+        .iter()
+        .map(|b| (b.symbol.as_str(), b.balance.as_str()))
+        .collect();
+    assert_eq!(reported, [("ETH", "5"), ("STRK", "0"), ("USDC.e", "5")]);
+    let tracked = |address: &str| {
+        prefs
+            .tracked(NetworkId::Mainnet)
+            .iter()
+            .any(|t| starknet_wallet_core::js::felt::same_felt(&t.token.address, address))
+    };
+    assert!(tracked(USDC_E) && !tracked(USDT));
+    assert!(prefs.persisted().unwrap().contains("USDC.e"));
 }

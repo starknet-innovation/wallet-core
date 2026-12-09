@@ -11,11 +11,15 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
+use wallet_core::js::felt::same_felt;
 use wallet_core::privacy::plan::{PrivacyHost, PrivacyReadPlan as Plan};
 use wallet_core::SecretFelt;
 
 use super::multisig_key::KeyBinding;
 use super::types::{PrivacyError, PrivacyReply, PrivacyStep};
+use crate::networks::NetworkId;
+use crate::portfolio::model::TokenConfig;
+use crate::portfolio::tokens::TokenPreferences;
 use crate::wallet::WalletCore;
 
 /// One read. Closed on lock, backgrounding, or a scope change; a new read means a new plan.
@@ -27,6 +31,51 @@ pub struct PrivacyReadPlan {
     generation: u64,
     plan: Mutex<Plan>,
     pub(crate) dapp_origin: Option<String>,
+    upkeep: Option<TokenUpkeep>,
+}
+
+/// The preferences a balance read tracks privately held curated tokens in.
+pub(crate) struct TokenUpkeep {
+    pub preferences: Arc<TokenPreferences>,
+    pub network: NetworkId,
+    /// The curated untracked tokens the read covers (`untrackedCuratedTokens`).
+    pub curated: Vec<TokenConfig>,
+}
+
+impl TokenUpkeep {
+    /// Opens `plan` over the tracked tokens and curated ones (`privateReadTokens`).
+    pub(crate) fn read(
+        preferences: Arc<TokenPreferences>,
+        network: NetworkId,
+        plan: Plan,
+    ) -> Result<(Plan, Self), PrivacyError> {
+        let limit = super::config::routing().limits.balances;
+        let (tokens, curated) = preferences.private_read(network, limit);
+        let tokens = tokens.into_iter().map(|t| wallet_core::catalog::TokenInfo {
+            address: t.address,
+            decimals: t.decimals,
+            name: t.name,
+            symbol: t.symbol,
+        });
+        let plan = plan.with_tokens(tokens.collect())?;
+        let upkeep = Self {
+            preferences,
+            network,
+            curated,
+        };
+        Ok((plan, upkeep))
+    }
+
+    /// Tracks the privately held curated tokens and keeps only the tracked tokens' balances.
+    fn finish(&self, state: &mut wallet_core::privacy::types::PrivacyState) {
+        let discovered = state.balances.iter();
+        let discovered = discovered.map(|b| (b.token_address.as_str(), b.balance.as_str()));
+        let tracked =
+            self.preferences
+                .track_privately_held(self.network, &self.curated, discovered);
+        let is_tracked = |address: &str| tracked.iter().any(|t| same_felt(t, address));
+        state.balances.retain(|b| is_tracked(&b.token_address));
+    }
 }
 
 enum Account {
@@ -40,6 +89,7 @@ impl PrivacyReadPlan {
         account_id: String,
         generation: u64,
         plan: Plan,
+        upkeep: Option<TokenUpkeep>,
     ) -> Arc<Self> {
         Arc::new(Self {
             core: Arc::downgrade(core),
@@ -47,6 +97,7 @@ impl PrivacyReadPlan {
             generation,
             plan: Mutex::new(plan),
             dapp_origin: None,
+            upkeep,
         })
     }
 
@@ -55,6 +106,7 @@ impl PrivacyReadPlan {
         generation: u64,
         plan: Plan,
         binding: KeyBinding,
+        upkeep: TokenUpkeep,
     ) -> Arc<Self> {
         Arc::new(Self {
             core: Arc::downgrade(core),
@@ -62,6 +114,7 @@ impl PrivacyReadPlan {
             generation,
             plan: Mutex::new(plan),
             dapp_origin: None,
+            upkeep: Some(upkeep),
         })
     }
 
@@ -85,10 +138,17 @@ impl PrivacyReadPlan {
             plan.close();
             return Err(PrivacyError::Locked);
         }
-        let result = plan.advance(self, reply).map_err(PrivacyError::from)?;
+        let mut result = plan.advance(self, reply).map_err(PrivacyError::from)?;
         if !key_held() {
             plan.close();
             return Err(PrivacyError::Locked);
+        }
+        // The preferences lock is taken after the plan's is released, never under the session's.
+        drop(plan);
+        if let (Some(upkeep), wallet_core::privacy::types::PrivacyStep::Finished { state }) =
+            (&self.upkeep, &mut result)
+        {
+            upkeep.finish(state);
         }
         Ok(result)
     }

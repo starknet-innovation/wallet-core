@@ -17,8 +17,8 @@ pub const PHRASE: &str =
 pub const PASSWORD: &str = "parity password";
 pub const NOW: u64 = 1_790_000_000_000;
 pub const MAINNET_CHAIN: &str = "0x534e5f4d41494e";
-const SENDER: &str = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3";
-const ETH: &str = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
+pub const SENDER: &str = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3";
+pub const ETH: &str = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7";
 const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 
 fn decode_rows(value: &mut Value, keys: &[&str]) {
@@ -272,7 +272,10 @@ pub fn steady(now: u64) -> u64 {
 
 pub fn mainnet_plan(core: &Arc<WalletCore>) -> Arc<PrivacyReadPlan> {
     core.clone()
-        .prepare_privacy_read(account_id(core, NetworkId::Mainnet))
+        .prepare_privacy_read(
+            account_id(core, NetworkId::Mainnet),
+            bramble_core::TokenPreferences::new(None),
+        )
         .unwrap()
 }
 

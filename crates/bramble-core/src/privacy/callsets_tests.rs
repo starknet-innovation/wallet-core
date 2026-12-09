@@ -172,16 +172,13 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     assert_eq!(request["params"]["block_id"]["block_number"], 7000);
     let record = restarted.multisig_record(account).unwrap();
     let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
+    let prefs = crate::TokenPreferences::new(None);
     let plan = restarted
         .clone()
-        .prepare_multisig_privacy_read(account.clone(), pair.read_for(&restarted))
+        .prepare_multisig_privacy_read(account.clone(), pair.read_for(&restarted), prefs)
         .unwrap();
-    let key = plan
-        .viewing_key(
-            &felt::canonical(&NetworkId::Mainnet.chain_id()),
-            &route.pool_address,
-        )
-        .unwrap();
+    let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
+    let key = plan.viewing_key(&chain, &route.pool_address).unwrap();
     let viewing_public_key = wallet_core::stark_public_key(&key).unwrap();
     let reply = proof_reply(
         request["id"].as_u64().unwrap(),
