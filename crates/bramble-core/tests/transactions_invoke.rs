@@ -329,20 +329,6 @@ fn a_lost_nonce_read_before_signing_signs_nothing() {
 }
 
 #[test]
-fn a_fee_past_the_reviewed_headroom_signs_nothing() {
-    let host = Host::new();
-    let mut node = Node::sepolia(true);
-    let mut plan = batch_plan(&host, two_calls());
-    review(&mut plan, &host, &mut node);
-    // Twice the L2 gas the review was quoted: past REVIEWED_FEE_HEADROOM (3/2).
-    node.invoke_estimate["l2_gas_consumed"] = json!("0x246940");
-    let step = plan.advance(&host, StepReply::Confirm).unwrap();
-    let failed = failure(run_until(&mut plan, &host, &mut node, step, never));
-    assert_eq!(failed.code, Code::ReviewedFeeExceeded);
-    assert_eq!(plan.signatures_made(), 0);
-}
-
-#[test]
 fn a_different_broadcast_hash_is_a_mismatch_carrying_the_signed_hash() {
     let host = Host::new();
     let mut node = Node::sepolia(true);

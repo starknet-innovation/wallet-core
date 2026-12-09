@@ -102,6 +102,10 @@ pub struct TransferReview {
     pub affordability: FeeAffordability,
     pub flags: Vec<ReviewFlag>,
     pub can_confirm: bool,
+    /// The submit's re-estimate came back above the fee last confirmed (audit L7): nothing was
+    /// signed, and this review shows the higher fee to confirm again ("The fee went up").
+    #[uniffi(default = false)]
+    pub fee_increased: bool,
 }
 
 /// What a JSON-RPC step is for; the host uses it only for progress copy and to refuse redirects

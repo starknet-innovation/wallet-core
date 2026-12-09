@@ -41,6 +41,8 @@ pub(crate) struct Work {
     pub already_deployed: bool,
     pub reviewed_fee: Option<FeeQuote>,
     pub reviewed_deploy_fee: Option<FeeQuote>,
+    /// The submit's re-estimate rose past the reviewed fee and the plan returned to review.
+    pub fee_increased: bool,
     pub submit_deployed: bool,
     /// Signed deploy hash retained for standalone confirmation and interruption reporting.
     pub deploy_hash: Option<Felt>,

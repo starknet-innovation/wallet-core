@@ -51,6 +51,9 @@ pub struct TransferReview {
     pub affordability: FeeAffordability,
     pub flags: Vec<ReviewFlag>,
     pub can_confirm: bool,
+    /// The submit's re-estimate came back above the fee last confirmed: nothing was signed, and
+    /// this review shows the higher fee to confirm again ("The fee went up").
+    pub fee_increased: bool,
 }
 
 /// What a JSON-RPC step is for; the host uses it only for progress copy and to refuse redirects
@@ -255,7 +258,8 @@ pub enum SendCancelOutcome {
 pub struct Policy {
     /// Added to every estimated amount and price before signing (starknet.js's overhead).
     pub fee_margin_percent: u32,
-    /// How far a submit-time fee may exceed the reviewed one.
+    /// How far above its estimate a recovery's review states its maximum fee. Every other submit
+    /// is held to the reviewed fee itself (`fees::NO_HEADROOM`, audit L7).
     pub reviewed_fee_headroom: Headroom,
     /// When to read a broadcast transaction's status, as delays between reads.
     pub confirmation_delays_ms: &'static [u32],

@@ -18,7 +18,7 @@
 use super::escape::{
     self, braavos_delay, escape_state, guardian_backup, EscapeState, EscapeStatus, GuardianBackup,
 };
-use super::fees::{self, FeeUnit};
+use super::fees::{self, FeeQuote, FeeUnit};
 use super::judge::{self, Answer, EstimateAnswer};
 use super::plan::{Expect, Kind, Plan, PlanHost};
 use super::plan_probe::{selector, Outcome, Probe};
@@ -404,6 +404,17 @@ impl Plan {
             max_fee: self.work.recovery.max_fee,
         });
         self.review()
+    }
+
+    /// A recovery's submit is held to the maximum its review stated (`recovery_fee_changed`
+    /// checks it first), not to the estimate under it; `None` for any other plan.
+    pub(super) fn recovery_ceiling(&self) -> Option<FeeQuote> {
+        self.recovery()?;
+        let review = self.work.recovery.review.as_ref()?;
+        Some(FeeQuote {
+            spend: review.max_fee,
+            unit: FeeUnit::Fri,
+        })
     }
 
     /// `requireWithinReviewedRecoveryFee`: the submit's estimate must be in fri, within the

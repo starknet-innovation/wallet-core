@@ -16,8 +16,7 @@ use super::plan::{
 use super::plan_deploy::refusal_code;
 use super::plan_device::{InvokeWrite, SignFor};
 use super::plan_probe::{Outcome, Probe};
-use super::plan_review::with_reason;
-use super::plan_review::DEPLOY_SUMMARY;
+use super::plan_review::{with_reason, DEPLOY_SUMMARY};
 use super::rpc_bodies::{self, InvokeTx};
 use super::sign;
 use super::types::{RpcPurpose, SendError, SendFailureCode as Code, SendStep};
@@ -27,11 +26,13 @@ use crate::kms::StarkSignature;
 /// What a re-estimate at submit produced.
 pub(super) enum Settled {
     Bounds(Bounds),
+    /// Above the reviewed fee, or in another unit: nothing is signed; review it again.
+    Raised(FeeQuote),
     Refused(Code),
 }
 
-/// `settledResourceBounds` / `checkedDeploymentBounds`: the entry's bounds, only when the spend
-/// they authorise is within the policy's headroom over the reviewed spend in the same unit.
+/// `settledResourceBounds` / `checkedDeploymentBounds`, without the extension's headroom (audit
+/// L7): the entry's bounds only when the spend they authorise is at most `reviewed`, in its unit.
 pub(super) fn settle(
     plan: &Plan,
     entry: Option<&serde_json::Value>,
@@ -42,12 +43,9 @@ pub(super) fn settle(
     let Some(entry) = entry else {
         return Settled::Refused(missing);
     };
-    let policy = plan.policy;
-    match fees::quote(entry, policy.fee_margin_percent) {
-        Ok((_, quoted))
-            if fees::exceeds_reviewed(reviewed, &quoted, policy.reviewed_fee_headroom) =>
-        {
-            Settled::Refused(exceeded)
+    match fees::quote(entry, plan.policy.fee_margin_percent) {
+        Ok((_, quoted)) if fees::exceeds_reviewed(reviewed, &quoted, fees::NO_HEADROOM) => {
+            Settled::Raised(quoted)
         }
         Ok((bounds, _)) => match fees::krusty_bounds(&bounds) {
             Ok(_) => Settled::Bounds(bounds),
@@ -264,7 +262,7 @@ impl Plan {
             return self.refuse_recovery(super::recovery::RecoveryRefusal::FeeChanged);
         }
         let deployed = self.work.submit_deployed;
-        let Some(reviewed) = self.work.reviewed_fee else {
+        let Some(reviewed) = self.recovery_ceiling().or(self.work.reviewed_fee) else {
             return self.fail(Code::ReviewedFeeRequired, None);
         };
         let reason = judge::node_reason(&answer);
@@ -284,6 +282,10 @@ impl Plan {
             Code::NodeError,
         ) {
             Settled::Refused(code) => self.fail(code, None),
+            Settled::Raised(fee) => {
+                self.work.fee = Some(fee);
+                self.review_raised_fee()
+            }
             Settled::Bounds(bounds) => {
                 if deployed {
                     self.read_nonce(Expect::InvokeNonce {

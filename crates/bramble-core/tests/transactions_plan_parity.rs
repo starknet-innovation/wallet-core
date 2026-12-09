@@ -94,7 +94,7 @@ fn a_lock_after_review_refuses_confirm_before_signing() {
 }
 
 #[test]
-fn a_fee_past_the_reviewed_headroom_is_refused_before_signing() {
+fn a_fee_past_the_reviewed_one_returns_to_review_before_signing() {
     let wire = capture("wire");
     let scenario = &wire["scenarios"][0];
     let host = Host::new();
@@ -105,7 +105,8 @@ fn a_fee_past_the_reviewed_headroom_is_refused_before_signing() {
     let step = plan.advance(&host, StepReply::Start).unwrap();
     let step = drive(&mut plan, &host, step, &review_calls(scenario), scenario);
     assert_eq!(step, SendStep::Review);
-    // The submit re-estimate quotes every price doubled: past 3/2, so nothing is signed.
+    // The submit re-estimate quotes every price doubled: above the reviewed fee, so nothing is
+    // signed and the plan returns to review (audit L7; the extension refuses past 3/2).
     let mut submit = phase(scenario, "submit");
     let at = submit
         .iter()
@@ -119,12 +120,10 @@ fn a_fee_past_the_reviewed_headroom_is_refused_before_signing() {
         }
     }
     let step = plan.advance(&host, StepReply::Confirm).unwrap();
-    let SendStep::Failed { failure } = drive(&mut plan, &host, step, &submit, scenario) else {
-        panic!("signed past the reviewed fee");
-    };
     assert_eq!(
-        failure.code,
-        starknet_wallet_core::send::types::SendFailureCode::ReviewedFeeExceeded
+        drive(&mut plan, &host, step, &submit, scenario),
+        SendStep::Review
     );
+    assert!(plan.current_review().unwrap().fee_increased);
     assert!(host.signed.borrow().is_empty() && host.records.borrow().is_empty());
 }

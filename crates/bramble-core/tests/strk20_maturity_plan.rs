@@ -71,7 +71,7 @@ pub(crate) fn reviewed(host: &dyn PlanHost, wallet: &Host, line: &Value) -> Plan
 }
 
 /// The recorded reply in `phase` to the request `body` names.
-fn recorded(line: &Value, phase: &str, body: &str) -> Value {
+pub(crate) fn recorded(line: &Value, phase: &str, body: &str) -> Value {
     let method = serde_json::from_str::<Value>(body).unwrap()["method"].clone();
     let exchanges = line[phase].as_array().unwrap();
     exchanges
@@ -81,7 +81,7 @@ fn recorded(line: &Value, phase: &str, body: &str) -> Value {
         .clone()
 }
 
-fn method(step: &SendStep) -> String {
+pub(crate) fn method(step: &SendStep) -> String {
     let (_, body) = rpc(step);
     serde_json::from_str::<Value>(body).unwrap()["method"]
         .as_str()

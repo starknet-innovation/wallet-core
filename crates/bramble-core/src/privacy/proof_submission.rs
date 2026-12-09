@@ -6,7 +6,6 @@ use wallet_core::privacy::config::Route;
 use wallet_core::privacy::prepare::Prepared;
 use wallet_core::send::call_decode::Known;
 use wallet_core::send::calls::erc20_approve;
-use wallet_core::send::fees::Headroom;
 use wallet_core::send::invoke::Invoke;
 use wallet_core::send::plan::{Kind, Plan};
 use wallet_core::send::proof_invoke::ProofSubmission;
@@ -119,25 +118,16 @@ fn reviewed_plan(
         )
         .map_err(|_| Strk20ProofError::Refused)
         .map(activity)?;
-    let (invoke, policy) = match fee_balance {
-        // The confirmation balance check reserves the reviewed fee. A higher submit
-        // estimate must be reviewed again before we can spend that reserve.
-        Some(balance) => (
-            invoke.with_fee_balance(balance),
-            wallet_core::send::plan::Policy {
-                reviewed_fee_headroom: Headroom {
-                    numerator: 1,
-                    denominator: 1,
-                },
-                ..SEND_POLICY
-            },
-        ),
-        None => (invoke, SEND_POLICY),
+    // The confirmation balance check reserves the reviewed fee; a higher submit estimate
+    // returns to review before it is signed (`Plan`, audit L7).
+    let invoke = match fee_balance {
+        Some(balance) => invoke.with_fee_balance(balance),
+        None => invoke,
     };
     let plan = Plan::new(
         acting.account.clone(),
         Kind::Invoke(Box::new(invoke)),
-        policy,
+        SEND_POLICY,
     )
     .with_scope_claim(claim);
     Ok(TransferPlan::with_plan(

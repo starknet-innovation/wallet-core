@@ -14,13 +14,20 @@ use starknet_wallet_core::send::call_decode::Known;
 use starknet_wallet_core::send::calls::Call;
 use starknet_wallet_core::send::plan::{Invoke, Kind, Plan};
 use starknet_wallet_core::send::review_flags::ReviewContext;
-use starknet_wallet_core::send::types::{FeeAffordability, SendStep, StepReply, TransferReview};
+use starknet_wallet_core::send::types::{
+    FeeAffordability, SendError, SendStep, StepReply, TransferReview,
+};
 use starknet_wallet_core::send::u256::U256;
 use starknet_wallet_core::Felt;
 
 /// A batch from the OpenZeppelin account that spends `amount` STRK, reviewed against `node`,
 /// with `balance` as the host's last STRK read.
 fn review(node: &mut Node, amount: u128, balance: Option<U256>) -> TransferReview {
+    let (_, plan) = reviewed(node, amount, balance);
+    plan.current_review().unwrap().clone()
+}
+
+fn reviewed(node: &mut Node, amount: u128, balance: Option<U256>) -> (Host, Plan) {
     let host = Host::new();
     let account = oz_account(&host);
     let tokens = [TokenInfo {
@@ -52,7 +59,7 @@ fn review(node: &mut Node, amount: u128, balance: Option<U256>) -> TransferRevie
         run_until(&mut plan, &host, node, first, never),
         SendStep::Review
     );
-    plan.current_review().unwrap().clone()
+    (host, plan)
 }
 
 fn spend(review: &TransferReview) -> U256 {
@@ -121,4 +128,66 @@ fn no_balance_no_fee_or_a_wei_fee_makes_no_claim() {
     let shown = review(&mut wei, 1, Some(U256::ZERO));
     assert!(shown.fee.is_some());
     assert_eq!(shown.affordability, FeeAffordability::Unknown);
+}
+
+#[test]
+fn a_known_shortfall_cannot_be_confirmed() {
+    // Audit L7: the extension only warns; the core refuses Confirm. `Unknown` stays confirmable.
+    let fee = spend(&review(&mut Node::sepolia(true), 1, None));
+    let mut node = Node::sepolia(true);
+    let (host, mut plan) = reviewed(&mut node, 1, Some(minus(1)(fee)));
+    let shown = plan.current_review().unwrap();
+    assert_eq!(shown.affordability, FeeAffordability::Insufficient);
+    assert!(!shown.can_confirm);
+    assert_eq!(
+        plan.advance(&host, StepReply::Confirm),
+        Err(SendError::OutOfOrder)
+    );
+    assert_eq!(plan.signatures_made(), 0);
+    assert!(review(&mut Node::sepolia(true), 1, None).can_confirm);
+    assert!(review(&mut Node::sepolia(true), 1, Some(fee)).can_confirm);
+}
+
+#[test]
+fn a_rising_submit_fee_returns_to_review_and_signs_nothing() {
+    // Audit L7: one more unit of L2 gas than reviewed, well inside the extension's 3/2 headroom.
+    for deployed in [true, false] {
+        let mut node = Node::sepolia(deployed);
+        let (host, mut plan) = reviewed(&mut node, 1, None);
+        let before = spend(plan.current_review().unwrap());
+        if deployed {
+            node.invoke_estimate["l2_gas_consumed"] = "0x1234a1".into();
+        } else {
+            node.deploy_estimate["l2_gas_consumed"] = "0xf4241".into();
+        }
+        let step = plan.advance(&host, StepReply::Confirm).unwrap();
+        assert_eq!(
+            run_until(&mut plan, &host, &mut node, step, never),
+            SendStep::Review
+        );
+        let shown = plan.current_review().unwrap().clone();
+        assert!(shown.fee_increased && shown.can_confirm, "{shown:?}");
+        assert!(spend(&shown) > before);
+        assert_eq!(plan.signatures_made(), 0);
+        assert!(host.records.borrow().is_empty());
+        // Confirming the higher figure signs it.
+        let step = plan.advance(&host, StepReply::Confirm).unwrap();
+        run_until(&mut plan, &host, &mut node, step, |method, _| {
+            method == "starknet_addInvokeTransaction"
+        });
+        assert_eq!(plan.signatures_made(), if deployed { 1 } else { 2 });
+    }
+}
+
+#[test]
+fn an_equal_or_lower_submit_fee_signs() {
+    for l2_gas in ["0x1234a0", "0x100000"] {
+        let mut node = Node::sepolia(true);
+        let (host, mut plan) = reviewed(&mut node, 1, None);
+        node.invoke_estimate["l2_gas_consumed"] = l2_gas.into();
+        let step = plan.advance(&host, StepReply::Confirm).unwrap();
+        run_until(&mut plan, &host, &mut node, step, |_, is_write| is_write);
+        assert_eq!(plan.signatures_made(), 1, "{l2_gas}");
+        assert!(!plan.current_review().unwrap().fee_increased);
+    }
 }

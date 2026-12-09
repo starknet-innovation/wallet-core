@@ -69,6 +69,14 @@ impl Plan {
         }
     }
 
+    /// The submit went back to review (`review_raised_fee`): the plan keeps its claim on the
+    /// scope, as a handed one, for the next `Confirm`.
+    pub(super) fn keep_claim_for_review(&mut self) {
+        if let Some(claim) = self.work.proof.take().and_then(|work| work.claim) {
+            self.handed_claim = Some(claim);
+        }
+    }
+
     fn refuse_proof(&mut self, refusal: MaturityRefusal) -> SendStep {
         self.release_scope();
         match self.fail(Code::PreparationUnavailable, None) {

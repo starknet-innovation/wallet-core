@@ -29,7 +29,7 @@ use starknet_wallet_core::send::invoke::{batch_flags, verify_calls_for_card};
 use starknet_wallet_core::send::multisig_review::CallReviewError;
 use starknet_wallet_core::send::plan::{Account, Invoke, InvokeRefusal, Kind, Plan};
 use starknet_wallet_core::send::review_flags::{ReviewContext, RiskFlag};
-use starknet_wallet_core::send::types::{SendFailureCode, SendStep, StepReply};
+use starknet_wallet_core::send::types::{SendStep, StepReply};
 use starknet_wallet_core::{Felt, NetworkId};
 
 fn cases(block: &str) -> Vec<Value> {
@@ -322,7 +322,7 @@ fn a_multicall_goes_on_the_wire_as_the_extension_sends_it() {
         let scenario = as_capture(&case);
         let name = text(&scenario["name"]);
         if let Some(refusal) = scenario["error"].as_str() {
-            // The fee rose past the reviewed ceiling: refused after the re-estimate, unsigned.
+            // The fee rose past the reviewed fee: the extension refuses after the re-estimate.
             assert_eq!(
                 refusal,
                 "The network fee for this transaction rose above the amount you reviewed. Nothing was submitted — review it again.",
@@ -353,10 +353,9 @@ fn a_multicall_goes_on_the_wire_as_the_extension_sends_it() {
                 &phase(&scenario, "submit"),
                 &scenario,
             );
-            let SendStep::Failed { failure } = step else {
-                panic!("{name}: not refused, {step:?}");
-            };
-            assert_eq!(failure.code, SendFailureCode::ReviewedFeeExceeded, "{name}");
+            // Audit L7 departure: the extension refuses; the core returns to review, unsigned.
+            assert_eq!(step, SendStep::Review, "{name}");
+            assert!(plan.current_review().unwrap().fee_increased, "{name}");
             assert!(host.signed.borrow().is_empty(), "{name}");
             refused += 1;
             continue;

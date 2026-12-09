@@ -2791,6 +2791,14 @@ Each phase names the crate a module lands in; the table above decides anything n
         request and builds the calldata, summary and verifier flags (mobile's
         `prepare_transfer` mechanism), and `Plan::new` drops a deployment that does not
         reproduce the account's address. A zero `Headroom` denominator fails closed.
+        *Departures (audit L7, 2026-12-09, product owner):* the extension signs a submit
+        re-estimate up to `REVIEWED_FEE_HEADROOM` (3/2) of the reviewed fee and only warns on an
+        `insufficient` affordability. The core signs no bounds above the reviewed fee
+        (`fees::NO_HEADROOM`, in `plan_submit::settle`, which every plan's invoke and deployment
+        pass): a higher one signs nothing and returns the plan to `Review` with the new fee and
+        `TransferReview::fee_increased`, to confirm again. `can_confirm` is false on
+        `Insufficient`; `Unknown` stays confirmable, as in the extension. The headroom survives
+        only as a recovery review's stated maximum, which submit is held to.
       - Tests, all over fixtures already here: `transactions_rules_parity.rs` (mobile's
         `send/fixture_tests.rs`, less explorer URLs and the activity store, which move with
         2.4); `transactions_wire_parity.rs` (every request body in the OpenZeppelin, Ready and

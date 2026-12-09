@@ -257,6 +257,15 @@ impl Plan {
         }
     }
 
+    /// The submit's re-estimate came back above the reviewed fee (audit L7; the extension signs
+    /// up to `REVIEWED_FEE_HEADROOM`): nothing was signed, and the plan returns to review with
+    /// the new fee, marked `fee_increased`, for the person to confirm the higher figure.
+    pub(super) fn review_raised_fee(&mut self) -> SendStep {
+        self.work.fee_increased = true;
+        self.keep_claim_for_review();
+        self.review()
+    }
+
     /// Deployment state unknown: both fees fail closed, as `reviewWalletFundedFees` does.
     fn review_unknown(&mut self) -> SendStep {
         self.work.requires_deployment = true;
@@ -269,13 +278,17 @@ impl Plan {
     pub(crate) fn can_confirm(&self) -> bool {
         let work = &self.work;
         match &self.kind {
+            // A known shortfall refuses (audit L7; the extension only warns); `Unknown` does not.
             Kind::Transfer(transfer) => {
                 !transfer.flags.contains(&ReviewFlag::AddressPoisoning)
                     && work.fee.is_some()
                     && (!work.requires_deployment || work.deploy_fee.is_some())
+                    && self.affordability() != FeeAffordability::Insufficient
             }
             Kind::Invoke(_) => {
-                work.fee.is_some() && (!work.requires_deployment || work.deploy_fee.is_some())
+                work.fee.is_some()
+                    && (!work.requires_deployment || work.deploy_fee.is_some())
+                    && self.affordability() != FeeAffordability::Insufficient
             }
             Kind::Deployment => !work.already_deployed && work.deploy_fee.is_some(),
             Kind::Refresh { .. } | Kind::Authorize => false,
@@ -339,6 +352,7 @@ impl Plan {
             affordability: self.affordability(),
             flags: Vec::new(),
             can_confirm: self.can_confirm(),
+            fee_increased: work.fee_increased,
         }
     }
 
@@ -377,6 +391,7 @@ impl Plan {
                     affordability: FeeAffordability::Unknown,
                     flags: Vec::new(),
                     can_confirm: self.can_confirm(),
+                    fee_increased: work.fee_increased,
                 }
             }
         };

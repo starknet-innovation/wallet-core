@@ -212,6 +212,10 @@ impl Plan {
             node,
         ) {
             Settled::Bounds(bounds) => bounds,
+            Settled::Raised(fee) => {
+                self.work.deploy_fee = Some(fee);
+                return self.review_raised_fee();
+            }
             Settled::Refused(Code::PreparationUnavailable) => return self.fail(transport, None),
             Settled::Refused(code) => return self.fail(code, None),
         };

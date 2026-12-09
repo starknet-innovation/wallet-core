@@ -62,6 +62,13 @@ pub struct Headroom {
     pub denominator: u64,
 }
 
+/// No headroom: a fee may reach the reviewed one and no further. What a plan signs at submit
+/// (audit L7), where the extension allows its `REVIEWED_FEE_HEADROOM`.
+pub const NO_HEADROOM: Headroom = Headroom {
+    numerator: 1,
+    denominator: 1,
+};
+
 /// One resource's signed bound, before the u64 check Krusty's `ResourceBounds` needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bound {
