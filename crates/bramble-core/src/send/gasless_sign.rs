@@ -9,6 +9,7 @@
 use std::sync::PoisonError;
 
 use wallet_core::activity::detail::gasless_fee_summary;
+use wallet_core::activity::relay_signatures::RelayUserFee;
 use wallet_core::gasless::{
     CheckedQuote, GaslessCode, GaslessError, GaslessFeeOffer, GaslessSubmission,
 };
@@ -16,12 +17,13 @@ use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
 use wallet_core::send::plan::{PendingKind, PendingRecord};
 use wallet_core::send::plan_gasless::RelayStep;
-use wallet_core::send::types::{SendError as CoreSendError, SendFailureCode};
+use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
 use super::gasless::{GaslessFee, GaslessFeeError, GaslessSubmitStep, Stage};
 use super::types::{SendCancelOutcome, SendStep, StepReply};
+use crate::activity::relay_signatures::{self, RelayRecord};
 use crate::activity::with_log;
 use crate::felt;
 use crate::wallet::WalletCore;
@@ -51,10 +53,11 @@ impl GaslessFee {
         Ok(self.account.signature(r, s))
     }
 
-    /// `recordRequiredRelaySignature`: files the transfer's row before its execute is posted,
-    /// under the signed message's hash with the execution's nonce and deadline, so a lost answer
-    /// still leaves a pending row that guards a second signature (`ActivityLog::relay_pending`).
-    /// Whether it is stored; when not, nothing may be posted.
+    /// `recordRequiredRelaySignature`: files the signed message in the relay log ("Bramble" its
+    /// origin, the signed fee on it), then the transfer's activity row, before its execute is
+    /// posted: under the signed message's hash with the execution's nonce and deadline, so a lost
+    /// answer still leaves a pending row that guards a second signature
+    /// (`ActivityLog::relay_pending`). Whether both are stored; when not, nothing may be posted.
     fn journal(
         &self,
         core: &WalletCore,
@@ -62,6 +65,25 @@ impl GaslessFee {
         offer: &GaslessFeeOffer,
         now_ms: u64,
     ) -> bool {
+        let relay_row = RelayRecord {
+            account_id: &self.plan.account_id,
+            network: self.plan.network,
+            checkable: matches!(
+                self.account.authorization,
+                Authorization::StarkPair | Authorization::ArgentSignerArray { .. }
+            ),
+            message_hash: quote.message_hash(),
+            origin: "Bramble",
+            typed_data: quote.typed_data(),
+            user_fee: Some(RelayUserFee {
+                amount: quote.user_fee().amount.clone(),
+                decimals: offer.decimals,
+                token: offer.label.clone(),
+            }),
+        };
+        if !relay_signatures::record(&core.data_dir, relay_row, now_ms) {
+            return false;
+        }
         let basis = &self.basis;
         let Some(nonce) = quote.nonce() else {
             return false;

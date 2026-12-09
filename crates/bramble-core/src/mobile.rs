@@ -61,6 +61,7 @@ mod ffi_nft_read;
 mod ffi_nft_send;
 mod ffi_nft_watched;
 mod ffi_nostr_multisig;
+mod ffi_relay_signatures;
 mod ffi_staking;
 mod ffi_staking_action;
 mod files;
@@ -103,6 +104,8 @@ mod rpc_override;
 mod rpc_request;
 mod security;
 mod send;
+mod sponsored_deploy;
+mod sponsored_deploy_submit;
 mod stark_name;
 mod ui;
 mod vault;
@@ -246,6 +249,10 @@ pub use send::{
     confirmation_checkpoints_ms, deployment_status_request, judge_deployment_status,
     parse_token_amount, validate_recipient,
 };
+pub use sponsored_deploy::{
+    refusal_window_end, DeploySponsorship, SponsoredDeployReply, SponsoredDeployStep,
+    SponsoredDeployment, SPONSOR,
+};
 pub use stark_name::{
     stark_name_address_request, stark_name_judge_address, stark_name_normalize, StarkNameAnswer,
 };
@@ -255,6 +262,9 @@ pub use wallet::{AccountInfo, RecoveryPhrase, SecurityStatus, WalletCore, Wallet
 pub use wallet_accounts::AccountRecord;
 
 // Portfolio and activity (mobile/docs/portfolio-activity.md).
+pub use ffi_relay_signatures::{
+    RelayRefreshStep, RelaySignatureRefresh, RelaySignatureRow, RelaySignatureStatus,
+};
 pub use history::activity::{
     activity_csv, activity_csv_file_name, activity_fee_text, activity_value_text, ActivityEntry,
     ActivityOrigin, FailureNotice, FeePayer, RelayExecution, SubmittedPrice, TransactionFee,

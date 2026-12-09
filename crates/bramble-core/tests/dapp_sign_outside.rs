@@ -14,54 +14,6 @@ use common::imported;
 const STRK: &str = "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 const MAX_U128: &str = "0xffffffffffffffffffffffffffffffff";
 
-/// starknet.js's SNIP-9 v2 `getTypedData` on Sepolia, with `calls` as `(to, entrypoint,
-/// calldata)`.
-fn outside_execution(calls: &[(&str, &str, Vec<String>)]) -> String {
-    let calls: Vec<serde_json::Value> = calls
-        .iter()
-        .map(|(to, entrypoint, calldata)| {
-            serde_json::json!({ "To": to, "Selector": entrypoint, "Calldata": calldata })
-        })
-        .collect();
-    serde_json::json!({
-        "types": {
-            "StarknetDomain": [
-                { "name": "name", "type": "shortstring" },
-                { "name": "version", "type": "shortstring" },
-                { "name": "chainId", "type": "shortstring" },
-                { "name": "revision", "type": "shortstring" },
-            ],
-            "OutsideExecution": [
-                { "name": "Caller", "type": "ContractAddress" },
-                { "name": "Nonce", "type": "felt" },
-                { "name": "Execute After", "type": "u128" },
-                { "name": "Execute Before", "type": "u128" },
-                { "name": "Calls", "type": "Call*" },
-            ],
-            "Call": [
-                { "name": "To", "type": "ContractAddress" },
-                { "name": "Selector", "type": "selector" },
-                { "name": "Calldata", "type": "felt*" },
-            ],
-        },
-        "primaryType": "OutsideExecution",
-        "domain": {
-            "name": "Account.execute_from_outside",
-            "version": "2",
-            "chainId": "SN_SEPOLIA",
-            "revision": "1",
-        },
-        "message": {
-            "Caller": "0x414e595f43414c4c4552",
-            "Nonce": "0x1",
-            "Execute After": "0x1",
-            "Execute Before": "0xe8d4a50fff",
-            "Calls": calls,
-        },
-    })
-    .to_string()
-}
-
 fn sign_card(dapp: &DappSession) -> (Vec<String>, Vec<RiskFlagCode>) {
     match dapp.pending_approvals(NOW)[0].card.clone() {
         DappCard::SignTypedData {
@@ -91,7 +43,7 @@ fn lookalike(address: &str) -> String {
 // and decoded summary", then signs on approval like any typed data.
 #[test]
 fn an_outside_execution_is_reviewed_as_an_invoke_and_signs_on_approval() {
-    let (_dir, _clock, core) = imported();
+    let (dir, _clock, core) = imported();
     let dapp = connected(&core);
     let spender = "0x0123000000000000000000000000000000000000000000000000000000000456";
     let document = outside_execution(&[(
@@ -109,6 +61,46 @@ fn an_outside_execution_is_reviewed_as_an_invoke_and_signs_on_approval() {
     let reply = approved(&dapp, card, account_id(&core));
     let signature = signature(&reply);
     assert!(verifies(&core, &document, &signature[0], &signature[1]));
+    // Listed as signed for relay (`recordRelaySignature`), under the hash just signed, at the
+    // approval's time; OpenZeppelin's nonce view is read.
+    let account = core.active_account().unwrap().unwrap();
+    assert_eq!(
+        relay_rows(dir.path()),
+        vec![serde_json::json!({
+            "accountId": account.id,
+            "callCount": 1,
+            "checkable": true,
+            "executeBefore": 0xe8d4a50fff_u64,
+            "messageHash": message_hash(&document, &account.address),
+            "networkId": "SN_SEPOLIA",
+            "nonce": "0x1",
+            "origin": SITE,
+            "revision": "2",
+            "signedAt": NOW as u64,
+            "status": "signed",
+        })]
+    );
+}
+
+// Only a signed outside execution is listed: plain typed data, a denied card and a refused one
+// leave the relay log as it was.
+#[test]
+fn nothing_but_a_signed_outside_execution_is_listed_for_relay() {
+    let (dir, _clock, core) = imported();
+    let dapp = connected(&core);
+    let card = pending_id(sign_request(&dapp, SITE, &sepolia_mail(), 1));
+    signature(&approved(&dapp, card, account_id(&core)));
+    let card = pending_id(sign_request(&dapp, SITE, &outside_execution(&[]), 2));
+    assert_eq!(dapp.deny(card, NOW).len(), 1);
+    let own = core.active_account().unwrap().unwrap().address;
+    let document = outside_execution(&[(
+        STRK,
+        "transfer",
+        vec![lookalike(&own), "0x1".into(), "0x0".into()],
+    )]);
+    let card = pending_id(sign_request(&dapp, SITE, &document, 3));
+    assert_eq!(code(&approved(&dapp, card, account_id(&core))), 163);
+    assert_eq!(relay_rows(dir.path()), Vec::<serde_json::Value>::new());
 }
 
 // An outside execution with no calls is still one: the card carries the flag (the extension's

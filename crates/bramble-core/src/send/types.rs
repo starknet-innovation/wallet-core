@@ -294,6 +294,9 @@ pub enum SendFailureCode {
     DeploymentUnconfirmed,
     DeploymentThenInvokeUnconfirmed,
     AutoDeploymentFailed,
+    /// A sponsored deployment attempt holds the account (audit A17): nothing was sent. The
+    /// extension's "Deploying your account. This can take a few minutes."
+    DeploymentInProgress,
     AlreadyDeployed,
     BoundsOutOfRange,
     UnrecognisedFeeUnit,
