@@ -131,10 +131,10 @@ pub use account_names::{
     account_display_name, account_label, account_preview_label, friendly_account_name,
     is_account_label,
 };
-pub use address_lookup::{AddressLookup, AddressLookupRequests};
 pub use account_signability::{
     AccountSignabilityRead, ReadOnlyReason, RecoveryStage, RecoveryState, Signability,
 };
+pub use address_lookup::{AddressLookup, AddressLookupRequests};
 pub use allowances::{
     allowance_entries_per_scope, AllowanceList, AllowanceListing, AllowanceNotice, AllowanceSource,
     AllowanceView,
