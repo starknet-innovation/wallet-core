@@ -403,7 +403,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 blocks; `account_recovery_plan_parity.rs`, its review and submit blocks),
 `extension-own-accounts.jsonl` (`own_accounts_parity.rs`),
 `extension-address-import.jsonl` (`address_import_tests.rs` in `src/` for its `read`, `sources`
-and `verdict` blocks, `address_import_parity.rs` for `find`; the `write` block is read from A15c),
+and `verdict` blocks, `address_import_parity.rs` for `find`, `address_write_parity.rs` for
+`write`),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up

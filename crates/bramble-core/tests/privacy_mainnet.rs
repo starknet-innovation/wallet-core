@@ -92,6 +92,7 @@ fn reads_private_balances_on_mainnet() {
                 account_index: 0,
                 ladder: None,
                 class_hash: None,
+                address: None,
             }],
         )
         .unwrap()[0]

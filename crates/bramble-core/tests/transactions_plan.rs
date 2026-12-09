@@ -177,18 +177,21 @@ fn braavos_records_plan_like_other_families() {
                     account_index: 0,
                     ladder: None,
                     class_hash: None,
+                    address: None,
                 },
                 bramble_core::RecoverySelection {
                     family: bramble_core::AccountFamily::Argent,
                     account_index: 0,
                     ladder: None,
                     class_hash: Some(class("argent 0.4.0")),
+                    address: None,
                 },
                 bramble_core::RecoverySelection {
                     family: bramble_core::AccountFamily::Braavos,
                     account_index: 0,
                     ladder: None,
                     class_hash: Some(class("braavos 1.0.0")),
+                    address: None,
                 },
             ],
         )

@@ -47,12 +47,12 @@ fn unlocked(payload: &Value) -> (tempfile::TempDir, Arc<WalletCore>) {
     (dir, core)
 }
 
-fn on_disk(dir: &tempfile::TempDir) -> Value {
+pub(crate) fn on_disk(dir: &tempfile::TempDir) -> Value {
     serde_json::from_str(&open_vault(&dir.path().to_string_lossy(), PASSWORD).unwrap()).unwrap()
 }
 
 /// The extension's selection, as the host passes it.
-fn selection(value: &Value) -> RecoverySelection {
+pub(crate) fn selection(value: &Value) -> RecoverySelection {
     let family = match value["accountContractType"].as_str().unwrap() {
         "openzeppelin" => AccountFamily::OpenZeppelin,
         "argent" => AccountFamily::Argent,
@@ -71,10 +71,11 @@ fn selection(value: &Value) -> RecoverySelection {
         account_index: value["accountIndex"].as_u64().unwrap() as u32,
         class_hash: value["classHash"].as_str().map(str::to_string),
         ladder,
+        address: value["address"].as_str().map(str::to_string),
     }
 }
 
-fn selections(value: &Value) -> Vec<RecoverySelection> {
+pub(crate) fn selections(value: &Value) -> Vec<RecoverySelection> {
     value.as_array().unwrap().iter().map(selection).collect()
 }
 

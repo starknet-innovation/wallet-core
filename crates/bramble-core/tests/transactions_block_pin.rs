@@ -32,6 +32,7 @@ fn account(family: AccountFamily, label: &str) -> (tempfile::TempDir, Arc<Wallet
                 account_index: 0,
                 ladder: matches!(family, AccountFamily::Argent).then_some(Ladder::Account),
                 class_hash: Some(class_hash(label)),
+                address: None,
             }],
         )
         .unwrap()

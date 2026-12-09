@@ -3,11 +3,14 @@
 //! `background/routing/account-creation-handlers.ts`) over the founding-phrase path of
 //! `importSeedVaultAccounts` (`vault/src/service/recovery.ts`). The host runs the same scan as at
 //! first run (`recovery_scan_next`, whose rows already here are `already_added`) and passes back
-//! coordinates only; every record is re-derived here from the vault's own phrase.
+//! coordinates, and a pick found by address also its address (`AddressLookup`, re-run just
+//! before this write); every record's key, class and salt are re-derived here from the vault's
+//! own phrase.
 
 use crate::account_store::push_active;
 use crate::networks::NetworkId;
 use crate::recovery::{derive_selections, RecoverySelection};
+use crate::recovery_scan::proofs;
 use crate::vault_provenance::Origin;
 use crate::wallet::WalletCore;
 use crate::wallet_accounts::{render, AccountRecord};
@@ -38,6 +41,8 @@ impl WalletCore {
         network: NetworkId,
         selections: Vec<RecoverySelection>,
     ) -> Result<Vec<AccountRecord>, CoreError> {
+        // Read before the session hold: a host clock may call back into the core (audit M3).
+        let now = self.now();
         self.with_session(true, |session| {
             if session.payload.mnemonic.is_none() {
                 return Err(invalid("this wallet has no recovery phrase to scan"));
@@ -45,7 +50,13 @@ impl WalletCore {
             if session.payload.recovery_pending() {
                 return Err(invalid("finish finding your accounts first"));
             }
-            let records = derive_selections(&session.payload, network, &selections)?;
+            let records = derive_selections(
+                &session.payload,
+                network,
+                &selections,
+                proofs(&session.scan),
+                &now,
+            )?;
             let ids: Vec<String> = records.iter().map(|record| record.id.clone()).collect();
             self.commit(session, |payload| {
                 for record in records {

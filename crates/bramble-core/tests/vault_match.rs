@@ -226,3 +226,57 @@ fn another_ladders_record_under_another_key_is_kept() {
     assert_eq!(unusable.len(), 1);
     assert_eq!(unusable[0].reason, UnusableReason::NotDerivedHere);
 }
+
+/// Moves record `index` (its id, sealed key and active mark with it) to `address`.
+fn moved(payload: &mut Value, index: usize, address: &str) -> String {
+    let (old_id, id) = (
+        payload["accounts"][index]["id"].clone(),
+        format!("SN_SEPOLIA:{address}"),
+    );
+    payload["accounts"][index]["address"] = address.into();
+    payload["accounts"][index]["id"] = id.clone().into();
+    for key in payload["signingKeys"].as_array_mut().unwrap() {
+        if key["accountId"] == old_id {
+            key["accountId"] = id.clone().into();
+        }
+    }
+    if payload["activeAccountId"] == old_id {
+        payload["activeAccountId"] = id.clone().into();
+    }
+    id
+}
+
+/// A15c: an Argent or Braavos phrase record at an address its key does not place (an account
+/// found by address) is operated only when everything else is what this phrase derives there: a
+/// record moved with another phrase's key is kept and never signs, and one naming another
+/// family's class is refused with its vault.
+#[test]
+fn a_record_found_by_address_is_operated_only_with_this_phrases_key_and_a_deployment_class() {
+    let elsewhere = "0x2cd1d9d3c7ab3b52b2b61327e14c5cfa4e9f2ec5d2de8ac6e7a3c1c1c7e0e4b";
+
+    let (dir, clock, mut payload) = ready_vault(PHRASE);
+    let id = moved(&mut payload, 0, elsewhere);
+    let core = reopened(&dir, &clock, &payload);
+    let records = core.account_records(NetworkId::Sepolia).unwrap();
+    assert_eq!(json!([records[0].id]), json!([id]));
+    assert!(core.unusable_accounts().unwrap().is_empty());
+
+    // Another family's class (Braavos's base) on a moved Argent record: the vault is refused.
+    let (dir, clock, mut payload) = ready_vault(PHRASE);
+    payload["accounts"][0]["classHash"] =
+        "0x13bfe114fb1cf405bfc3a7f8dbe2d91db146c17521d40dcf57e16d6b59fa8e6".into();
+    moved(&mut payload, 0, elsewhere);
+    seal_container_vault(&path(&dir), PASSWORD, 14, &payload.to_string()).unwrap();
+    assert!(open(dir.path(), &clock).unlock(PASSWORD.into()).is_err());
+
+    let (_donor_dir, _, mut donor) = ready_vault(OTHER_PHRASE);
+    let (dir, clock, mut payload) = ready_vault(PHRASE);
+    let id = moved(&mut donor, 0, elsewhere);
+    payload["accounts"][0] = donor["accounts"][0].clone();
+    payload["signingKeys"][0] = donor["signingKeys"][0].clone();
+    payload["activeAccountId"] = id.clone().into();
+    let core = reopened(&dir, &clock, &payload);
+    assert!(core.account_records(NetworkId::Sepolia).unwrap().is_empty());
+    assert_eq!(core.unusable_accounts().unwrap()[0].id, id);
+    assert!(core.sign_hash_for_account(id, HASH.into()).is_err());
+}

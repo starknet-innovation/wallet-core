@@ -78,6 +78,7 @@ pub fn wallet_with_clock(clock: Arc<dyn HostClock>) -> (tempfile::TempDir, Arc<W
             account_index: 0,
             ladder: None,
             class_hash: None,
+            address: None,
         }],
     )
     .unwrap();

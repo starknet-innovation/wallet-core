@@ -4,9 +4,12 @@
 //! The scan itself, its candidates and its keep rule are `wallet_core::accounts::scan`;
 //! `recovery_scan.rs` feeds it these rules.
 //!
-//! The host supplies only coordinates, `(family, ladder, index, class)`, never an address or a
-//! key: every restored record is re-derived here from the phrase. The same checks serve the
-//! first-run restore and, after onboarding, `own_accounts.rs`.
+//! The host supplies coordinates, `(family, ladder, index, class)`, never a key: every restored
+//! record's key, class and salt are re-derived here from the phrase. A pick found by address
+//! (A15c, decided 2026-12-08, D3) also names the address, which the record keeps only when a
+//! fresh lookup in this session proved this phrase's key at that coordinate controls it
+//! (`address_import::proved`). The same checks serve the first-run restore and, after
+//! onboarding, `own_accounts.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,6 +23,8 @@ use crate::account_names::address_label;
 use crate::account_store::{
     is_usable_account_index, record_at, KeySource, StoredAccount, VaultPayload,
 };
+use crate::address_import::{pick_address, proved, AddressProof};
+use crate::clock::ClockReading;
 use crate::kms::Ladder;
 use crate::networks::NetworkId;
 use crate::{felt, CoreError};
@@ -70,6 +75,10 @@ pub struct RecoverySelection {
     /// own for OpenZeppelin. Last, so positional foreign constructors keep their meaning.
     #[uniffi(default = None)]
     pub ladder: Option<Ladder>,
+    /// A row found by address (`by_address`): its address, canonical, never on OpenZeppelin.
+    /// The write refuses it without a fresh `AddressLookup` of that address in this session.
+    #[uniffi(default = None)]
+    pub address: Option<String>,
 }
 
 /// `recoveryScanShapes` (issues 505, 734): OZ on this wallet's ladder; every Argent release on the
@@ -338,6 +347,8 @@ pub(crate) fn derive_selections(
     payload: &VaultPayload,
     network: NetworkId,
     selections: &[RecoverySelection],
+    proofs: &[AddressProof],
+    now: &ClockReading,
 ) -> Result<Vec<StoredAccount>, CoreError> {
     let limit = catalog().limits.max_selections as usize;
     if selections.is_empty() || selections.len() > limit {
@@ -352,12 +363,22 @@ pub(crate) fn derive_selections(
         }
         let class_hash = selection_class(selection)?;
         let path = selection_path(selection)?;
-        let key = selection_key(
+        let address = match &selection.address {
+            None => None,
+            Some(text) => Some(
+                pick_address(selection.family, text)
+                    .ok_or_else(|| invalid("invalid recovery account selection"))?,
+            ),
+        };
+        let mut key = selection_key(
             selection.family,
             path,
             class_hash.as_ref(),
             selection.account_index,
         );
+        if let Some(address) = &address {
+            key = format!("{key}:{}", felt::canonical(address));
+        }
         if !keys.insert(key) {
             return Err(invalid("duplicate recovery account selection"));
         }
@@ -370,7 +391,7 @@ pub(crate) fn derive_selections(
                 key
             }
         };
-        records.push(record_at(
+        let mut record = record_at(
             selection.family,
             KeySource::Phrase(path),
             selection.account_index,
@@ -378,7 +399,21 @@ pub(crate) fn derive_selections(
             None,
             &public_key,
             network,
-        )?);
+        )?;
+        if let Some(address) = address {
+            let pick = (
+                selection.family,
+                path,
+                selection.account_index,
+                class_hash.as_ref(),
+            );
+            proved(proofs, now, network, &address, pick)?;
+            // The account is deployed where it was found; its key, class and salt stay the
+            // phrase's, and `Plan::new` never deploys a record they do not place.
+            record.address = felt::canonical(&address);
+            record.id = format!("{}:{}", network.catalog_id(), record.address);
+        }
+        records.push(record);
     }
     let ids: HashSet<&str> = records.iter().map(|record| record.id.as_str()).collect();
     if ids.len() != records.len() {

@@ -26,6 +26,7 @@ fn restore_first(core: &WalletCore, network: NetworkId) {
             account_index: 0,
             ladder: None,
             class_hash: None,
+            address: None,
         }],
     )
     .unwrap();

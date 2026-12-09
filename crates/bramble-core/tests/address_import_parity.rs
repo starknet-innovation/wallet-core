@@ -40,7 +40,7 @@ fn finds() -> Vec<Value> {
 }
 
 /// The extension's base vault: the parity phrase with OpenZeppelin 0 restored on Mainnet.
-fn base() -> (tempfile::TempDir, Arc<WalletCore>) {
+pub(crate) fn base() -> (tempfile::TempDir, Arc<WalletCore>) {
     let (dir, _clock, core) = common::core();
     core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
     core.restore_recovered_accounts(NetworkId::Mainnet, vec![common::oz(0)])
@@ -50,7 +50,12 @@ fn base() -> (tempfile::TempDir, Arc<WalletCore>) {
 
 /// One request's answer from a node holding `reading` at the pasted address, with the advisory
 /// stubs' `guardian` and pool key.
-fn answer(request: &RpcRequest, reading: &Value, guardian: bool, pool_key: &str) -> RpcResponse {
+pub(crate) fn answer(
+    request: &RpcRequest,
+    reading: &Value,
+    guardian: bool,
+    pool_key: &str,
+) -> RpcResponse {
     let sent: Value = serde_json::from_str(&request.body).unwrap();
     let owner = reading["ownerPublicKey"].clone();
     let result = match sent["method"].as_str().unwrap() {
@@ -88,7 +93,7 @@ fn answer(request: &RpcRequest, reading: &Value, guardian: bool, pool_key: &str)
 }
 
 /// `BigInt(text)` in lower-case hex, so spellings of one address meet.
-fn spelled(text: &str) -> String {
+pub(crate) fn spelled(text: &str) -> String {
     let digits = text.to_lowercase();
     digits
         .trim_start_matches("0x")
@@ -116,14 +121,33 @@ fn look_up(core: &Arc<WalletCore>, row: &Value) -> Result<RecoveryCandidate, Cor
     } else {
         "0x0"
     };
+    drive(&lookup, reading, reading, guardian, pool_key)
+}
+
+/// Runs `lookup` to its end over a node holding `primary` for the configured endpoints and
+/// `witness` for the Foundation-direct node (`"fails"`: its POSTs fail, so no reply).
+pub(crate) fn drive(
+    lookup: &AddressLookup,
+    primary: &Value,
+    witness: &Value,
+    guardian: bool,
+    pool_key: &str,
+) -> Result<RecoveryCandidate, CoreError> {
     for _ in 0..8 {
         let requests = lookup.requests();
-        let reply = |sent: &[RpcRequest]| {
+        let reply = |sent: &[RpcRequest], reading: &Value| {
+            if reading == "fails" {
+                return Vec::new();
+            }
             sent.iter()
                 .map(|request| answer(request, reading, guardian, pool_key))
                 .collect::<Vec<_>>()
         };
-        if let Some(found) = lookup.submit(reply(&requests.primary), reply(&requests.witness))? {
+        let (primary, witness) = (
+            reply(&requests.primary, primary),
+            reply(&requests.witness, witness),
+        );
+        if let Some(found) = lookup.submit(primary, witness)? {
             return Ok(found);
         }
     }

@@ -433,17 +433,25 @@ impl WalletCore {
     }
 
     /// Restores the chosen coordinates in one atomic vault write: each is re-derived here, the
-    /// first becomes active, and `recovery_pending` clears. The host never supplies an address.
+    /// first becomes active, and `recovery_pending` clears. The host supplies an address only for a
+    /// pick an `AddressLookup` proved.
     pub fn restore_recovered_accounts(
         &self,
         network: NetworkId,
         selections: Vec<RecoverySelection>,
     ) -> Result<Vec<AccountRecord>, CoreError> {
+        let now = self.now(); // before the session hold (audit M3)
         self.with_session(true, |session| {
             if !session.payload.recovery_pending() {
                 return Err(invalid("no account recovery is pending"));
             }
-            let records = derive_selections(&session.payload, network, &selections)?;
+            let records = derive_selections(
+                &session.payload,
+                network,
+                &selections,
+                recovery_scan::proofs(&session.scan),
+                &now,
+            )?;
             // A kept record (the only kind a vault waiting for discovery holds) keeps its id.
             if records
                 .iter()

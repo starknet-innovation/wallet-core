@@ -131,6 +131,7 @@ fn selections_default_to_each_familys_vendor_ladder() {
         account_index: 1,
         ladder,
         class_hash: None,
+        address: None,
     };
     let path = |family, ladder| selection_path(&pick(family, ladder));
     assert_eq!(
