@@ -507,6 +507,11 @@ but are recorded nowhere.
   deliberate departure: the plan may record a hash twice, and replacing would reset an
   observed status). Pinned by Bramble #1155 (`extension-activity-upkeep.jsonl`,
   `activity_upkeep_parity.rs`, its `record` block and the `merge` cases that read no status).
+  Departures (audit M1, 2026-12-09; the extension needs the same fix): a scope keeps the rows
+  the wallet recorded (`origin: "wallet"`) before discovered ones, in `keep_best` and the byte
+  budget alike, and the Starkscan lane drops a row dated more than an hour past the host's
+  clock (`history::starkscan::MAX_FUTURE_SKEW_MS`), so an unauthenticated feed cannot plant
+  rows that shed the wallet's own.
   *Done* (A13b, reverted chain legs): `ActivityBook::starkscan_apply` and `scan_apply` return a
   `PendingMerge` (decided 2026-12-07) instead of merging: its `requests` are one
   `starknet_getTransactionStatus` per outgoing accepted row whose hash the scope does not hold,

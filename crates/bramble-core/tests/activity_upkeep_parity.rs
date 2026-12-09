@@ -4,7 +4,8 @@
 //! row, as `accountId hash`, sorted. The `merge` block is `mergeReconciledHistory`, replayed
 //! through `ActivityBook::scan_apply`'s `PendingMerge`: the hashes it reads, the rows returned,
 //! and the whole log after. Each status the extension's node answered becomes the JSON-RPC
-//! reply that carries it; a failed read is no reply at all.
+//! reply that carries it; a failed read is no reply at all. One departure, asserted as one:
+//! a full scope keeps the wallet's own rows before history's (audit M1).
 
 use crate::portfolio_support::Memory;
 use bramble_core::HISTORY_POLICY;
@@ -108,6 +109,10 @@ fn status_reply(id: u64, status: &str) -> String {
 
 #[test]
 fn a_merge_reads_and_keeps_the_extensions_rows() {
+    // Departure (audit M1): the core keeps the wallet's own rows before discovered ones, so a
+    // full scope of them sheds the two history rows the extension keeps in their place.
+    const DEPARTURE_CASE: &str = "a full scope keeps its owed row when history adds";
+    let mut departed = 0;
     let cases = lines("merge");
     assert!(cases.len() >= 8);
     for case in cases {
@@ -163,11 +168,28 @@ fn a_merge_reads_and_keeps_the_extensions_rows() {
             .map(|e| format!("{} {}", e.hash, status_text(e.status)))
             .collect();
         assert_eq!(merged, strings(&case["merged"]), "{name}: merged");
+        let want = if name == DEPARTURE_CASE {
+            departed += 1;
+            assert!(rows.iter().all(|e| e.origin.as_deref() == Some("wallet")));
+            assert!(on_chain.iter().all(|e| e.origin.is_none()));
+            let mut own: Vec<String> = rows
+                .iter()
+                .map(|e| format!("{} {} {}", e.account_id, e.hash, e.status))
+                .collect();
+            own.sort();
+            own
+        } else {
+            strings(&case["kept"])
+        };
         let mut all = rows;
         all.extend(on_chain);
         let kept = whole_log(&mut log, &scopes_of(&all), true);
-        assert_eq!(kept, strings(&case["kept"]), "{name}: kept");
+        assert_eq!(kept, want, "{name}: kept");
     }
+    assert_eq!(
+        departed, 1,
+        "the wallet-rows-first departure is the one recorded"
+    );
 }
 
 #[test]

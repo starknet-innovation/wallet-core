@@ -288,7 +288,8 @@ Grep first; extend in place rather than adding a sibling.
   status text codecs in `history::activity_rules`, the observation windows in `activity::observation`, the receipt fee and
   value at submission an expanded row shows in `activity::detail` (with the slow pass's fee
   backfill, `ActivityLog::fee_backfill`), which rows it keeps in `activity::retention` (owed
-  first, then the newest; 50 scopes; the file's byte budget), the CSV export in
+  first, then the wallet's own (`origin: "wallet"`), then the newest; 50 scopes; the file's byte
+  budget; a Starkscan row dated past `history::starkscan::MAX_FUTURE_SKEW_MS` is never kept), the CSV export in
   `activity::csv`; a receipt's fee is `send::judge::receipt_fee`). The UTC date-time the export
   prints is `history::time::format_utc_date_time`; JavaScript string order is
   `js::num::utf16_cmp`, `bigint` addition `js::big::Big::plus`. Outside executions signed for
