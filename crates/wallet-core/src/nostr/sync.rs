@@ -12,6 +12,11 @@
 //! a page that ends early (CLOSED, timeout, socket error, close) keeps the events it already
 //! delivered and ends that relay, and one that ends with none fails the relay, pages before it
 //! included.
+//!
+//! Not in the extension: a wrap dated after [`SyncJudge::not_after`] (the caller's clock plus its
+//! skew allowance) is never a candidate. NIP-59 backdates honest wraps, so only a sender gaming
+//! the newest-first window dates one ahead. Such wraps still fill a page, so paging goes on, and
+//! the next page starts at that bound rather than below the oldest of them.
 
 use std::collections::HashSet;
 
@@ -54,6 +59,7 @@ pub struct SyncJudge {
     relays: Vec<String>,
     seen: HashSet<String>,
     max_sync_pages: usize,
+    not_after: i64,
     syncs: Vec<RelaySync>,
 }
 
@@ -89,6 +95,7 @@ pub fn sync_nostr_gift_wraps(
         relays: relay_urls,
         seen: seen_event_ids,
         max_sync_pages: limits.max_sync_pages,
+        not_after: i64::MAX,
     })
 }
 
@@ -118,8 +125,14 @@ fn close_frame(sequence: u64) -> String {
 }
 
 /// `nextPageUntil`: the `until` for the next page, or `None` when no older page can be read. A
-/// full page from one second would repeat forever, so it steps below it.
-fn next_page_until(events: &[NostrEvent], until: Option<i64>, since: i64) -> Option<i64> {
+/// full page from one second would repeat forever, so it steps below it. A page of wraps dated
+/// after `not_after` steps straight to it.
+fn next_page_until(
+    events: &[NostrEvent],
+    until: Option<i64>,
+    since: i64,
+    not_after: i64,
+) -> Option<i64> {
     let oldest = events
         .iter()
         .filter_map(|event| i64::try_from(event.created_at).ok())
@@ -127,11 +140,19 @@ fn next_page_until(events: &[NostrEvent], until: Option<i64>, since: i64) -> Opt
     let next = match until {
         Some(until) if oldest >= until => until - 1,
         _ => oldest,
-    };
+    }
+    .min(not_after);
     (next >= since).then_some(next)
 }
 
 impl SyncJudge {
+    /// Drops wraps dated after `latest` (Unix seconds) from the candidates; unset, none are.
+    #[must_use]
+    pub fn not_after(mut self, latest: i64) -> Self {
+        self.not_after = latest;
+        self
+    }
+
     /// The selected relays, in order; `relay` below indexes this list.
     pub fn relay_urls(&self) -> &[String] {
         &self.relays
@@ -154,9 +175,10 @@ impl SyncJudge {
         self.request_frame(1, None)
     }
 
-    fn add_unseen(seen: &HashSet<String>, sync: &mut RelaySync) {
+    fn add_unseen(seen: &HashSet<String>, not_after: i64, sync: &mut RelaySync) {
         for event in std::mem::take(&mut sync.events) {
-            if !seen.contains(&event.id) && !sync.unseen.iter().any(|kept| kept.id == event.id) {
+            let dated = i64::try_from(event.created_at).is_ok_and(|at| at <= not_after);
+            if dated && !seen.contains(&event.id) && !sync.unseen.iter().any(|k| k.id == event.id) {
                 sync.unseen.push(event);
             }
         }
@@ -166,12 +188,12 @@ impl SyncJudge {
     // the next page while the answer was full, too few unseen wraps were found, the page cap
     // allows and an older page exists.
     fn page_ended(&mut self, relay: usize) -> RelayStep {
-        let (since, max_pages) = (self.since, self.max_sync_pages);
+        let (since, max_pages, not_after) = (self.since, self.max_sync_pages, self.not_after);
         let sync = &mut self.syncs[relay];
         let close = close_frame(sync.sequence);
         let full = sync.events.len() >= MAX_BATCH_ITEMS;
-        let next = next_page_until(&sync.events, sync.until, since);
-        Self::add_unseen(&self.seen, sync);
+        let next = next_page_until(&sync.events, sync.until, since, not_after);
+        Self::add_unseen(&self.seen, not_after, sync);
         let next =
             next.filter(|_| full && sync.unseen.len() < MAX_BATCH_ITEMS && sync.pages < max_pages);
         let Some(until) = next else {
@@ -235,7 +257,7 @@ impl SyncJudge {
             if sync.events.is_empty() {
                 sync.state = RelayState::Failed;
             } else {
-                Self::add_unseen(&self.seen, sync);
+                Self::add_unseen(&self.seen, self.not_after, sync);
                 sync.state = RelayState::Finished;
             }
         }
