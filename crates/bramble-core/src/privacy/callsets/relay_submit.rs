@@ -63,6 +63,7 @@ impl WalletCore {
         read: Arc<MultisigAuthorityRead>,
         unix_ms: u64,
     ) -> Result<Arc<Strk20RelaySubmission>, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         let generation = self.lock_epoch.load(Ordering::SeqCst);
         self.with_session(false, |session| {
@@ -76,7 +77,7 @@ impl WalletCore {
                 .ok_or_else(|| refused("STRK20 CallSet has no proof to submit"))?;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(&self, &read, &record)?;
+            let authority = live_authority(&self, &read, &record, &now_reading)?;
             let key = super::super::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             let (action, fee) = auth.review(&record, &route, &authority, &key)?;

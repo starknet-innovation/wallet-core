@@ -170,6 +170,7 @@ impl WalletCore {
         id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
             let mut store = Store::load(self.data_dir())?;
@@ -187,7 +188,7 @@ impl WalletCore {
             }
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(&self, &read, &record)?;
+            let authority = live_authority(&self, &read, &record, &now_reading)?;
             let key = callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             // `droppedAsStale`: signed for a signer set or threshold the multisig no longer has.
@@ -300,11 +301,12 @@ impl WalletCore {
         request: Request,
         relay: Option<RelayTerms>,
     ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let route = route_for(&record)?;
-            let authority = live_authority(self, &read, &record)?;
+            let authority = live_authority(self, &read, &record, &now_reading)?;
             let class = multisig_constants::argent_multisig_class();
             let snapshot = ConfigSnapshot::new(class, authority.0, &authority.1);
             let public = wallet_core::send::multisig_import::held_config(&record, &snapshot, class)

@@ -49,6 +49,7 @@ impl WalletCore {
         callset_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<Arc<Strk20AccountProposal>, CoreError> {
+        let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(false, |session| {
             let store = Store::load(self.data_dir())?;
@@ -56,7 +57,8 @@ impl WalletCore {
             let auth = &row.authorization;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
-            let authority = crate::privacy::callsets::live_authority(&self, &read, &record)?;
+            let authority =
+                crate::privacy::callsets::live_authority(&self, &read, &record, &now_reading)?;
             let key = crate::privacy::multisig_key::callset_key(&record, &route, &session.payload)
                 .ok_or_else(|| refused("multisig viewing key unavailable"))?;
             let (reviewed, _) = auth.review(&record, &route, &authority, &key)?;
