@@ -107,16 +107,20 @@ pub(crate) enum Sealed<T> {
     Opened(T),
 }
 
-/// Reads `file` sealed under `key` as `scope`. A file that cannot be read, is not JSON, or opens
-/// to a document that does not parse fails closed as unreadable.
+/// Reads `file` sealed under `key` as `scope`. A file that cannot be read, is not JSON or is
+/// oversize is `Foreign`, as one sealed under another key: a local writer must not turn a junk
+/// file into an error every later read and save repeats. Only a document that opens under the
+/// key and then does not parse fails as unreadable.
 pub(crate) fn read_sealed<T: DeserializeOwned>(
     dir: &Path,
     file: &str,
     key: SideKey<'_>,
     scope: &str,
 ) -> Result<Sealed<T>, CoreError> {
-    let Some(value) = read::<serde_json::Value>(dir, file)? else {
-        return Ok(Sealed::Absent);
+    let value = match read::<serde_json::Value>(dir, file) {
+        Ok(None) => return Ok(Sealed::Absent),
+        Ok(Some(value)) => value,
+        Err(_) => return Ok(Sealed::Foreign),
     };
     let opened = serde_json::from_value::<SealedPayload>(value)
         .ok()
