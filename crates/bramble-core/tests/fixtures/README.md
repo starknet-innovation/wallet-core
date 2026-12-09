@@ -327,7 +327,7 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 `extension-tokens-upkeep.jsonl` (`token_upkeep_parity.rs`; its `privateRead` and `privateHeld`
 blocks are not read, since privately held tokens wait for A11c),
 `extension-account-recovery.jsonl` (`account_recovery_parity.rs`, its `escape` and `signability`
-blocks; the review and submit blocks wait for the recovery plan),
+blocks; `account_recovery_plan_parity.rs`, its review and submit blocks),
 `extension-activity-feed.jsonl` with `networks.json` for the explorer links
 (`activity_feed_parity.rs`), `extension-call-review.jsonl` (`calls_review_parity.rs`: the call
 summaries, the review flags and a queued card's, a multicall on the wire and the batches refused up

@@ -8,14 +8,14 @@
 
 use crate::Felt;
 
-use super::fees::Bounds;
+use super::fees::{Bounds, FeeRefusal};
 use super::judge::TxStatus;
 use super::judge::{self, Answer, EstimateAnswer, Observation, WriteAnswer};
 use super::plan::{
     AfterWait, Authorization, Expect, Plan, PlanHost, DEPLOY_POLL_ATTEMPTS, DEPLOY_POLL_INTERVAL_MS,
 };
 use super::plan_device::{DeployWrite, SignFor};
-use super::plan_submit::{refusal_code, settle, Settled};
+use super::plan_submit::{settle, Settled};
 use super::rpc_bodies::{self, DeployTx};
 use super::sign;
 use super::types::{RpcPurpose, SendFailureCode as Code, SendStep};
@@ -34,6 +34,18 @@ pub(crate) struct DeploymentPoll {
     pub hash: Felt,
     pub bounds: Bounds,
     pub attempts: u32,
+}
+
+/// The plan's failure for an estimate entry that cannot become signed bounds. Here, not in
+/// `fees`: `fees` is read by `history`, which must not reach the plan's types.
+pub(super) fn refusal_code(refusal: FeeRefusal) -> Code {
+    match refusal {
+        FeeRefusal::BoundsOutOfRange => Code::BoundsOutOfRange,
+        FeeRefusal::UnrecognisedUnit => Code::UnrecognisedFeeUnit,
+        // A malformed estimate throws a non-RPC error in starknet.js, which `withRpcWrite`
+        // reports as a preparation failure.
+        FeeRefusal::Malformed => Code::PreparationUnavailable,
+    }
 }
 
 impl Plan {

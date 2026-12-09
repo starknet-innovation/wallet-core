@@ -8,9 +8,9 @@
 //! which every `advance` borrows. Review steps live in `plan_review`, account-state reads in
 //! `plan_probe`, the submit path in `plan_submit` and the deployment in `plan_deploy`.
 
-use super::fees::{Bounds, TransactionFee};
+use super::fees::Bounds;
 pub use super::invoke::{ActivityAsset, Invoke, InvokeRefusal};
-use super::judge::{self, Observation, TxStatus};
+use super::judge::{self, TxStatus};
 use super::review_flags::RiskFlag;
 pub use super::types::{
     Account, ArgentClass, Authorization, Kind, PendingKind, PendingRecord, Policy, SignRefusal,
@@ -19,49 +19,13 @@ pub use super::types::{
 use super::types::{
     RpcPurpose, SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferReview,
 };
-use crate::allowances::calls::AllowanceChange;
-use crate::kms::StarkSignature;
 use crate::{felt, Felt};
 
 /// starknet.js `waitForTransaction`: poll interval and attempt budget for a deployment.
 pub const DEPLOY_POLL_INTERVAL_MS: u32 = 5_000;
 pub const DEPLOY_POLL_ATTEMPTS: u32 = 200;
 
-/// The wallet behind a plan: its session, its key custody for the plan's account, and its
-/// activity log. Lent to every `advance`, so a plan holds no reference to the wallet.
-pub trait PlanHost {
-    /// Whether the session the plan was prepared in is still current. Checked at Confirm.
-    fn session_current(&self) -> bool;
-    /// Signs `hash` with the plan's account key, still under that session. `renew` is false for
-    /// a review's signature (Braavos's deployment estimate), which must not renew an idle timer.
-    fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal>;
-    /// Persists a pending record before its signed write leaves the core. Best effort: a failure
-    /// never blocks or rewrites a send. The plan never removes one: whatever the node answers, a
-    /// signed write may land, so the record settles only through `observe`, unless the wallet
-    /// gateway refused the write before forwarding it (`drop_pending`).
-    fn record_pending(&self, record: PendingRecord);
-    /// Removes the pending record for `hash`: the wallet gateway refused its write before any
-    /// node saw it, so it cannot land. Best effort; a host that keeps it lets it retire.
-    fn drop_pending(&self, _hash: &Felt) {}
-    /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
-    /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
-    fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]);
-    /// Merges a status observation into the record for `hash`; its settled status, if recorded.
-    fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus>;
-    /// Whether the record for `hash` still wants the fee its receipt reports (`wantsFee`: this
-    /// wallet's row, no fee yet, an outcome with a receipt). A host that keeps no fee says no.
-    fn wants_fee(&self, _hash: &Felt) -> bool {
-        false
-    }
-    /// Records the receipt's fee on the record for `hash`. Best effort, like `record_pending`.
-    fn record_fee(&self, _hash: &Felt, _fee: &TransactionFee) {}
-    /// The explorer page for a transaction hash, if the wallet has one for the plan's network.
-    fn explorer_url(&self, hash: &str) -> Option<String>;
-    /// What a proof plan's maturity store needs (`plan_proof`); `None` refuses such a plan.
-    fn maturity(&self) -> Option<super::maturity::MaturityHost<'_>> {
-        None
-    }
-}
+pub use super::plan_host::PlanHost;
 
 pub(crate) use super::plan_deploy::{DeploymentFor, DeploymentPoll};
 pub(crate) use super::plan_work::Work;
@@ -84,6 +48,8 @@ pub(crate) enum Expect {
     /// An Argent multisig invoke: `get_threshold`, then `get_signer_guids` (`plan_probe_multisig`).
     MultisigThreshold(Probe),
     MultisigSigners(Probe),
+    /// A recovery's reads after the account-state read (`plan_probe_recovery`).
+    Recovery(Probe, super::plan_probe_recovery::RecoveryRead),
     ReviewNonce,
     ReviewEstimate,
     ReviewDeployNonce,
@@ -348,7 +314,11 @@ impl Plan {
         // The plan holds a batch to its own account, network and policy, whatever the host built
         // it with: reviewed for another account, a call to this one would not have been refused;
         // on another network, its known tokens and trusted addresses are not this one's.
-        if let Kind::Invoke(invoke) = &self.kind {
+        // A recovery is held to its one fixed self-call instead (`recovery_gate`).
+        if let Some(step) = self.recovery_gate() {
+            return step;
+        }
+        if let (Kind::Invoke(invoke), None) = (&self.kind, self.recovery()) {
             let checked = super::invoke::check(&self.account.address, &invoke.calls, &self.policy);
             let own =
                 invoke.sender == self.account.address && invoke.network == self.account.network;
@@ -385,7 +355,8 @@ impl Plan {
             | Expect::DeferredRemoval(_)
             | Expect::BlockTime(_)
             | Expect::MultisigThreshold(_)
-            | Expect::MultisigSigners(_) => self.on_probe_reply(expect, answer),
+            | Expect::MultisigSigners(_)
+            | Expect::Recovery(..) => self.on_probe_reply(expect, answer),
             Expect::ReviewChain
             | Expect::ReviewNonce
             | Expect::ReviewEstimate

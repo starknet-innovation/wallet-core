@@ -71,6 +71,8 @@ pub struct Invoke {
     pub(crate) allowances: Vec<AllowanceChange>,
     pub(crate) fee_balance: Option<U256>,
     pub(crate) proof: Option<ProofSubmission>,
+    /// Set only by `Invoke::recovery`: the one self-call the plan lets through.
+    pub(crate) recovery: Option<super::recovery::Recovery>,
 }
 
 /// The amount and token an activity row names beside its text (`recordSubmittedActivity`'s
@@ -273,6 +275,7 @@ impl Invoke {
             allowances,
             fee_balance: None,
             proof: None,
+            recovery: None,
         })
     }
 

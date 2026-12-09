@@ -217,6 +217,9 @@ pub enum SendFailureCode {
     /// The wallet gateway refused the write before forwarding it: nothing was submitted, no
     /// pending record is kept. `detail` is its code, shown as `judge::gateway_refusal_message`.
     GatewayRefused,
+    /// A recovery (audit A14b) the account or the review refused before anything was signed:
+    /// `detail` is the closed reason id, `recovery::RecoveryRefusal::from_id`.
+    RecoveryRefused,
 }
 
 /// A failure, with the hash of what was signed and handed to the node: a write whose reply was
