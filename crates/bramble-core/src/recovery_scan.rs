@@ -39,7 +39,7 @@ pub(crate) struct ScanState {
 }
 
 /// Bramble's scan on `network`. The vault holds no BIP-39 passphrase, so Ready's shapes are in.
-fn config(network: NetworkId) -> Result<ScanConfig, CoreError> {
+pub(crate) fn config(network: NetworkId) -> Result<ScanConfig, CoreError> {
     let catalog = catalog();
     let limits = catalog.limits;
     let tokens = networks::info(network)

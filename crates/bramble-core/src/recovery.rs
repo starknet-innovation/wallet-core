@@ -51,6 +51,10 @@ pub struct RecoveryCandidate {
     /// selectable, with no privacy note (the find-accounts screen's `existingIds` rows).
     #[uniffi(default = false)]
     pub already_added: bool,
+    /// Found by its pasted address (`AddressLookup`), not derived: its own account, keyed with
+    /// the address after the coordinate.
+    #[uniffi(default = false)]
+    pub by_address: bool,
 }
 
 /// One coordinate the user picked to restore.
@@ -287,6 +291,7 @@ pub(crate) fn candidate(found: &Found, held: bool) -> RecoveryCandidate {
         auto_select: !held && (found.deployed || found.funded),
         note: (found.privacy_elsewhere && !held).then(|| privacy_pool_note(found.family)),
         already_added: held,
+        by_address: false,
     }
 }
 

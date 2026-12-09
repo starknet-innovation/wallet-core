@@ -83,11 +83,10 @@ here. Earlier entries in this plan that name `feature/mobile-wallet` are histori
 mechanism, export and tag, then the mobile PR.
 
 - **The audit's open findings**: A15b–c (address import), and the decisions owed (see
-  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c (#311, #312) wait on Bramble
-  #1167, the address-import fixture. Once it merges, each needs `main` merged in, its fixtures
-  README entries renumbered (twenty-second and twenty-third exceptions) and #311's cite moved to
-  #1167's merge commit. #312 also needs a person's key-custody sign-off: it reverses P3's
-  coordinates-only rule and the rule that every vault record re-derives from the phrase.
+  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c's fixture, Bramble
+  #1167, merged 2026-12-09 (`51ff6d7`, the twenty-second exception). #312 still needs a person's
+  key-custody sign-off: it reverses P3's coordinates-only rule and the rule that every vault
+  record re-derives from the phrase.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -643,6 +642,27 @@ but are recorded nowhere.
   or 41 selections has no counterpart, so those compare with the vault service's), the rows.
   The extension has no "still finding your accounts" state; mobile refuses this import there
   ("finish finding your accounts first") and restores through `restore_recovered_accounts`.
+  *A15b done* (this PR): the lookup, not yet the write. `wallet_core::accounts::owner_read`
+  is `getAccountOwner` sans-IO (chain proved, one accepted block pinned and re-pinned on JSON-RPC
+  24, three attempts; the family's reader for a class the caller lists; anything else
+  unreadable). `bramble-core`'s `address_import.rs` holds the extension's refusal texts, the
+  two-source `verdict`, `record_class_hash` and `find_owner_key` (both ladders per index for
+  Argent, the address axis for Braavos, below `max_scanned_indexes`, never the agent index);
+  `networks::owner_sources` is D4's split (the witness is the first bundled endpoint that
+  `rpcEndpointClass` calls `foundation`; the primary is the configured list without it, so a
+  custom endpoint never answers for both). `AddressLookup` (`address_lookup.rs`) runs it round
+  by round on the unlocked wallet's phrase (first run's vault holds the typed phrase, so one
+  export serves both screens): the owner round on both sources, then the scan's advisory reads
+  for the match through `accounts::advisory`, and returns a `RecoveryCandidate` with
+  `by_address` (key ending in the address) or the refusal. Replayed by `address_import_tests.rs`
+  (`read`, `sources`, `verdict`) and `address_import_parity.rs` (`find`) over
+  `extension-address-import.jsonl`. Departures: `starknet_chainId` and
+  `starknet_blockHashAndNumber` carry `params: []` where starknet.js omits them; the advisory
+  reads go through the primary endpoints where the extension's use the full configured list
+  (the witness is in that list only as a fallback); Argent owner types are compared as felts,
+  where the extension compares the strings the two nodes returned; a lookup ends `Locked` on a
+  lock where the extension answers "wallet locked". Nothing writes yet: a selection still
+  carries no address (A15c).
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed
@@ -946,7 +966,7 @@ recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
 A11 (#301, #302; A11c, privately held tokens, deferred); A14–A18 (decided 2026-12-08) merged
 2026-12-09: A18 (#303, #304), A17 (#305–#307), A16 (#313, #314), A14 (#308, #309) and A15a (#310);
-A15b–c (#311, #312) wait on Bramble #1167.
+A15b–c (#311, #312): #1167, their fixture, merged 2026-12-09; #312 awaits key-custody sign-off.
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity

@@ -194,6 +194,35 @@ pub fn with_rpc_override(network: NetworkId, rpc_override: Option<&str>) -> Netw
     info
 }
 
+/// `rpcEndpointClass(url) === "foundation"` (`rpc-diagnostics.ts`): a Starknet Foundation node
+/// other than the wallet gateway (`*.nodes.starknet.org`, Cartridge's).
+fn is_foundation_endpoint(url: &str) -> bool {
+    starknet_wallet_core::js::url::http_hostname(url).is_some_and(|host| {
+        !WALLET_GATEWAY_HOSTS.contains(&host.as_str())
+            && (host.ends_with(".nodes.starknet.org") || host == "api.cartridge.gg")
+    })
+}
+
+/// The owner proof's two sources (`ownerSources`, `account-owner-proof.ts`; decided 2026-12-08,
+/// D4): the witness is the network's first bundled Foundation-direct node, the primary the
+/// configured endpoints (`rpc_urls`, the person's override first) without it. `None` when the
+/// network has no such node or nothing else to ask, so an owner is never proved on one source.
+/// Both are SNF-operated unless the person set an override: their agreement stops a lying custom
+/// or third-party endpoint, not a compromise of SNF's own nodes (the extension's 2026-10-26
+/// trust decision).
+pub fn owner_sources(network: NetworkId, rpc_urls: &[String]) -> Option<(Vec<String>, String)> {
+    let witness = info(network)
+        .rpc_urls
+        .iter()
+        .find(|url| is_foundation_endpoint(url))?;
+    let primary: Vec<String> = rpc_urls
+        .iter()
+        .filter(|url| *url != witness)
+        .cloned()
+        .collect();
+    (!primary.is_empty()).then(|| (primary, witness.clone()))
+}
+
 /// Both bundled catalogs, as `starknet_wallet_core` takes them.
 pub fn catalogs() -> Catalogs<'static> {
     Catalogs {
