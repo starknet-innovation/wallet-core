@@ -20,6 +20,7 @@ use catalogs::{accounts as account_catalog, multisig as multisig_constants, netw
 mod account_address;
 mod account_kept;
 mod account_names;
+mod account_signability;
 mod account_store;
 mod account_validate;
 mod account_visibility;
@@ -126,6 +127,9 @@ pub use account_kept::{UnusableAccount, UnusableReason};
 pub use account_names::{
     account_display_name, account_label, account_preview_label, friendly_account_name,
     is_account_label,
+};
+pub use account_signability::{
+    AccountSignabilityRead, ReadOnlyReason, RecoveryStage, RecoveryState, Signability,
 };
 pub use allowances::{
     allowance_entries_per_scope, AllowanceList, AllowanceListing, AllowanceNotice, AllowanceSource,
@@ -236,6 +240,7 @@ pub use send::gasless::{
 };
 pub use send::gasless_offers::GaslessBalance;
 pub use send::plan::TransferPlan;
+pub use send::recovery::{recovery_refusal_message, RecoveryReview, RecoveryStep, ReplacedEscape};
 pub use send::revoke::{AllowanceRevoke, RevokeError};
 pub use send::swap::{SwapError, SwapQuoteView, SwapReview, TokenSwap};
 pub use send::types::{

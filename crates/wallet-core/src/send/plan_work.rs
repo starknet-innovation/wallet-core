@@ -55,4 +55,8 @@ pub(crate) struct Work {
     pub checkpoint: usize,
     /// A proof-bearing batch's claim on its scope and wait, from `Confirm` (`plan_proof`).
     pub proof: Option<Box<super::plan_proof::ProofWork>>,
+    /// A recovery's reads and review (`plan_probe_recovery`).
+    pub recovery: super::plan_probe_recovery::RecoveryWork,
+    /// A Braavos recovery's signature over the estimate's query hash (`plan_probe_recovery`).
+    pub query_signature: Option<Vec<Felt>>,
 }

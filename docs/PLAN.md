@@ -530,6 +530,52 @@ but are recorded nowhere.
   *Port.* Two `Plan` kinds through `send::invoke::Invoke::reviewed` (escape trigger and finish,
   2FA removal), Argent's escape state read beside `advisory`'s 2FA read, and a signability read
   for Home; or a departure if mobile only refuses.
+  *Corrections* (2026-12-08): Home's verdict is `account-signability.ts:55-160` (the recovery
+  state is `:116-160`). "Two `Plan` kinds through `Invoke::reviewed`" cannot work as written:
+  `invoke::check` refuses a call to the account itself, and the probe refuses a guardian and an
+  active 2FA signer; the core's Braavos invoke estimate also skips validation, where the
+  recovery's must be validated.
+  *Decided* 2026-12-08 (product owner): port both flows and Home's read. The host picks the Ready
+  step from the Home verdict (ready: complete, else start) and the plan refuses "The recovery
+  step changed" if the live step differs at review or submit; Confirm acknowledges the escape the
+  review showed, and submit refuses if its kind or `ready_at` moved; the review shows
+  `min(floor(spend × 3/2), cap)` and submit is held to the reviewed headroom and the cap; one new
+  `SendFailureCode::RecoveryRefused` with a closed reason id in `detail`; Ledger refused before any
+  read; undeployed Braavos included in the Home verdict. This reverses the absolute guardian and
+  2FA refusals for exactly three fixed self-calls, and so takes the recorded key-custody second
+  review (Process).
+  *Done (A14a, Home's read)*: `send::escape` (the view selectors, `escape_state`,
+  `guardian_backup`, `braavos_delay`, the accounts' defaults), `advisory::Read`'s escape, period,
+  backup and delay reads, and `accounts::signability::SignabilityRead` (the class at `latest`, the
+  restriction over `advisory::restriction` in the extension's read order, then a guardian's escape,
+  period and backup or a 2FA signer's delay), exported as `WalletCore::account_signability`
+  (`AccountSignabilityRead`, passive). A failed deployment or restriction read signs, a failed
+  recovery read drops only the recovery state, as there. The core reads the class once where the
+  extension reads it twice, and reuses the restriction's `get_deferred_remove_signers`. Pinned by
+  `extension-account-recovery.jsonl`'s `escape` and `signability` blocks
+  (`account_recovery_parity.rs`).
+  *Done (A14b, the recovery plan)*: `send::recovery` (`Recovery`, `RecoveryRefusal` with its
+  closed ids and the extension's sentences, the 5 and 100 STRK caps, `RecoveryReview`) and
+  `Invoke::recovery`, the only constructor of a batch that calls its own account: the plan's
+  `recovery_gate` refuses the other family, then Ledger, before any read, and holds the batch to
+  exactly the step's call (`Recovery::matches`); every other batch still meets `invoke::check`'s
+  self-call refusal. `send::plan_probe_recovery` reads past the probe's guardian and 2FA refusals
+  (backup, escape and period, the live step and the reviewed escape, the 12-hour limit at the
+  pinned block; the deferred removal), validates a Braavos estimate over
+  `sign::invoke_query_hash` signed for real, refuses a non-fri fee and one over the cap, states
+  `max_fee = min(floor(spend × 3/2), cap)` and the window from the latest block, and holds submit
+  to that maximum and the cap. `SendFailureCode::RecoveryRefused` (detail: the id); mobile's
+  `WalletCore::prepare_recovery`, `TransferPlan::recovery_review` and `recovery_refusal_message`.
+  Pinned by the fixture's review and submit blocks (`account_recovery_plan_parity.rs`).
+  *Departures (A14b)*: Confirm is the acknowledgement of the escape the review showed, so the
+  extension's "not acknowledged" and "acknowledged as another kind" submissions cannot be made;
+  an undeployed account is refused as having nothing to remove (the extension throws the node's
+  error); an estimate that reverts on the 12-hour limit ends as the node's error with its reason,
+  since the plan refuses that limit from the pinned read first; the backup guardian is read once
+  and Braavos's pending removal is the restriction read's own; the plan records its pending row
+  before broadcast (as every plan does) and neither waits for the transaction nor re-reads the
+  escape after it. *Process*: this reverses the guardian and strong-signer refusals for exactly
+  three fixed self-calls, so the PR takes the recorded key-custody second review.
 
 - **A15 Adding accounts after onboarding (accounts).**
   *Extension.* (1) An account the phrase alone does not reproduce (a guardian, another salt, a

@@ -184,6 +184,16 @@ pub fn block_at(id: u64, block: &Felt) -> String {
     )
 }
 
+/// `starknet_getBlockWithTxHashes` at `latest` (starknet.js `getBlock("latest")`), for its
+/// timestamp.
+pub fn latest_block(id: u64) -> String {
+    envelope(
+        id,
+        "starknet_getBlockWithTxHashes",
+        json!({ "block_id": "latest" }),
+    )
+}
+
 /// `starknet_getNonce` at `latest`.
 pub fn nonce(id: u64, address: &Felt) -> String {
     envelope(
