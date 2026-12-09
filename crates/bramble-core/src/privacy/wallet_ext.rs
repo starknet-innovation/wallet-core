@@ -8,9 +8,10 @@ use std::sync::Arc;
 use wallet_core::SecretFelt;
 
 use super::config;
-use super::plan::PrivacyReadPlan;
+use super::plan::{PrivacyReadPlan, TokenUpkeep};
 use super::types::PrivacyError;
 use crate::networks;
+use crate::portfolio::tokens::TokenPreferences;
 use crate::wallet::WalletCore;
 use crate::wallet_accounts::signing_record;
 use crate::{felt, kms, CoreError};
@@ -66,6 +67,7 @@ impl WalletCore {
         self: &Arc<Self>,
         account_id: String,
         tokens: Option<Vec<String>>,
+        preferences: Option<Arc<TokenPreferences>>,
     ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
         let (network, address, generation, ledger) = self
             .with_session(false, |session| {
@@ -99,21 +101,31 @@ impl WalletCore {
             route,
             config::routing().limits.clone(),
         )?;
-        let plan = match tokens {
-            Some(tokens) => plan.for_disclosure(tokens)?,
-            None => plan,
+        let (plan, upkeep) = match (tokens, preferences) {
+            (Some(tokens), _) => (plan.for_disclosure(tokens)?, None),
+            (None, Some(preferences)) => {
+                let (plan, upkeep) = TokenUpkeep::read(preferences, network, plan)?;
+                (plan, Some(upkeep))
+            }
+            (None, None) => (plan, None),
         };
-        Ok(PrivacyReadPlan::new(self, account_id, generation, plan))
+        Ok(PrivacyReadPlan::new(
+            self, account_id, generation, plan, upkeep,
+        ))
     }
 }
 
 #[uniffi::export]
 impl WalletCore {
-    /// Opens a private-balance read for an unlocked wallet account.
+    /// Opens a private-balance read for an unlocked wallet account over the tracked tokens on
+    /// its network and the curated untracked ones (`privateReadTokens`). When it finishes, a
+    /// curated token held privately is tracked in `preferences` and the state's balances name
+    /// tracked tokens alone (`trackPrivatelyHeldTokens`); save `preferences.persisted()` then.
     pub fn prepare_privacy_read(
         self: Arc<Self>,
         account_id: String,
+        preferences: Arc<TokenPreferences>,
     ) -> Result<Arc<PrivacyReadPlan>, PrivacyError> {
-        self.prepare_privacy_disclosure(account_id, None)
+        self.prepare_privacy_disclosure(account_id, None, Some(preferences))
     }
 }

@@ -127,6 +127,17 @@ impl PrivacyReadPlan {
         })
     }
 
+    /// Reads `tokens` instead of the catalog's, reported in that order (the extension's
+    /// `privateReadTokens`: the tracked tokens, then curated ones). `NotConfigured` for a list
+    /// longer than the limits allow, or with a zero, unparseable or repeated address.
+    pub fn with_tokens(mut self, tokens: Vec<TokenInfo>) -> Result<Self, PrivacyError> {
+        let keys =
+            requested_token_keys(&tokens, &self.limits).ok_or(PrivacyError::NotConfigured)?;
+        self.requested = Some(keys);
+        self.tokens = tokens;
+        Ok(self)
+    }
+
     /// Reads only the balances approved for a site. An empty list discovers every nonzero
     /// balance under the same response limits. This mode needs no pool fee.
     pub fn for_disclosure(mut self, tokens: Vec<String>) -> Result<Self, PrivacyError> {

@@ -462,7 +462,10 @@ fn an_imported_accounts_viewing_key_comes_from_its_sealed_key() {
         .expose_secret_hex();
     let phrase_viewing =
         bramble_core::testing::strk20_viewing_key(privacy_support::PHRASE, 0, chain, pool).unwrap();
-    let plan = core.clone().prepare_privacy_read(record.id).unwrap();
+    let plan = core
+        .clone()
+        .prepare_privacy_read(record.id, bramble_core::TokenPreferences::new(None))
+        .unwrap();
     let case = &wire["cases"][0]["script"];
     let run = drive(&plan, Script::from_case(case), &mut steady);
     let bodies: Vec<String> = run

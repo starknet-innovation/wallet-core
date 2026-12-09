@@ -16,7 +16,7 @@ pub enum PrivacyRegistration {
     Unregistered,
 }
 
-/// One bundled token's private total.
+/// One read token's private total.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateBalance {
     pub token_address: String,
@@ -35,7 +35,7 @@ pub struct PrivacyState {
     /// The vault record id the reading belongs to (never an account index).
     pub account_id: String,
     pub registration: PrivacyRegistration,
-    /// Every bundled token in catalog order while registered; empty otherwise.
+    /// Each token the read asked for, in its order, while registered; empty otherwise.
     pub balances: Vec<PrivateBalance>,
     /// Canonical `0x` hex, `0 <= fee < 2^128`.
     pub pool_fee_fri: String,

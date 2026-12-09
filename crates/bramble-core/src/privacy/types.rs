@@ -24,7 +24,7 @@ pub enum PrivacyRegistration {
     Unregistered,
 }
 
-/// One bundled token's private total.
+/// One read token's private total.
 #[uniffi::remote(Record)]
 pub struct PrivateBalance {
     pub token_address: String,
@@ -43,7 +43,8 @@ pub struct PrivacyState {
     /// The vault record id the reading belongs to (never an account index).
     pub account_id: String,
     pub registration: PrivacyRegistration,
-    /// Every bundled token in catalog order while registered; empty otherwise.
+    /// The read's tokens (a balance read: the network's tracked ones) in order while registered;
+    /// empty otherwise.
     pub balances: Vec<PrivateBalance>,
     /// Canonical `0x` hex, `0 <= fee < 2^128`.
     pub pool_fee_fri: String,

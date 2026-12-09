@@ -7,12 +7,16 @@
 //! [`TokenPreferences::track_held`] and saves the preferences. Departure: the extension adds the
 //! candidates to the tracked tokens' own read, with each token's failure isolated; the core's
 //! balance judge fails a whole read on one token, so the candidates get a read of their own and
-//! one bad candidate cannot fail Home's balances. Privately held tokens
-//! (`trackPrivatelyHeldTokens`) are not tracked yet (audit A11c).
+//! one bad candidate cannot fail Home's balances.
+//!
+//! A private balance read covers [`private_read_tokens`] (the tracked tokens, then the
+//! candidates); after it, [`privately_held`] picks the candidates it found and the host passes
+//! them to [`TokenPreferences::track_held`] (`trackPrivatelyHeldTokens`, audit A11c).
 
 use super::model::TokenConfig;
 use super::registry::{is_token_config, token_spam_reasons};
 use super::tokens::TokenPreferences;
+use crate::js::big::parse_bigint;
 use crate::js::felt::same_felt;
 use crate::NetworkId;
 
@@ -40,6 +44,43 @@ impl TokenPreferences<'_> {
         }
         added
     }
+}
+
+/// `privateReadTokens`: the tokens a private balance read asks for, the tracked ones then the
+/// curated untracked ones (`discovery_candidates`), the curated cut at `limit` (the read's token
+/// bound) so a full tracked list is never refused for them. The tracked are never cut.
+pub fn private_read_tokens(
+    tracked: &[TokenConfig],
+    curated: &[TokenConfig],
+    limit: usize,
+) -> Vec<TokenConfig> {
+    let room = limit.saturating_sub(tracked.len());
+    tracked
+        .iter()
+        .chain(curated.iter().take(room))
+        .cloned()
+        .collect()
+}
+
+/// `trackPrivatelyHeldTokens`' filter: the `(token, balance)` entries a private read found
+/// whose balance (`BigInt` text) is above zero and whose token is one of `curated`, as addresses
+/// for [`TokenPreferences::track_held`]. `None` for a balance `BigInt` refuses, where the
+/// extension throws.
+pub fn privately_held<'a>(
+    curated: &[TokenConfig],
+    discovered: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<Vec<String>> {
+    let mut held = Vec::new();
+    for (token, balance) in discovered {
+        let balance = parse_bigint(balance)?;
+        if !balance.negative
+            && !balance.magnitude.is_zero()
+            && curated.iter().any(|c| same_felt(&c.address, token))
+        {
+            held.push(token.to_string());
+        }
+    }
+    Some(held)
 }
 
 /// How often the curated tokens are read (`curatedProbe`'s constants; Bramble's are

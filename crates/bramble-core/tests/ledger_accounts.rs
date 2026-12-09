@@ -198,7 +198,7 @@ fn a_privacy_read_from_a_ledger_account_is_refused_as_such() {
     let (payload, id) = with_ledger();
     let (_dir, core) = unlocked(&payload);
     assert!(matches!(
-        core.prepare_privacy_read(id),
+        core.prepare_privacy_read(id, bramble_core::TokenPreferences::new(None)),
         Err(PrivacyError::LedgerAccount)
     ));
 }

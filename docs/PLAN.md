@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a–b, A16–A20 done (A11c deferred); A15c open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a–b, A16–A20 done; A15c open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -468,6 +468,16 @@ but are recorded nowhere.
   the candidates with `balance_requests` and `discovery_judge`. Replayed by
   `token_upkeep_parity.rs` (`held`, `probe`, `heldRegistry`); `privateRead` and `privateHeld`
   wait for A11c.
+  *A11c done*: the private balance read covers the tracked tokens on the network, then the
+  curated untracked ones cut at the read's bound (`private_read_tokens`), where it read only the
+  catalog's ETH and STRK; `PrivacyReadPlan::with_tokens` takes the list. When it finishes, the
+  curated ones held privately (`privately_held`) go through `track_held`, and the state's
+  balances name tracked tokens alone (`trackPrivatelyHeldTokens`). Breaking:
+  `prepare_privacy_read(account_id, preferences)` and `prepare_multisig_privacy_read(multisig_id,
+  read, preferences)` take the `TokenPreferences`, and the host saves `persisted()` after a read
+  as after the probe. A site's disclosure read and a spend review's own read are unchanged.
+  Replayed by `token_upkeep_parity.rs` (`privateRead`, `privateHeld`; the filter is `BigInt`'s,
+  so the `-1` and `1.5` rows replay too, though the core's totals never produce them).
 
 - **A12 The node's reason for a refusal (#974/#975; P9).**
   *Extension.* `nodeRejectionReason` (`starknet/src/rpc/node-rejection.ts`) keeps the node's
@@ -965,7 +975,7 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
 recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293);
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
-A11 (#301, #302; A11c, privately held tokens, deferred); A14–A18 (decided 2026-12-08) merged
+A11 (#301, #302, then A11c, privately held tokens); A14–A18 (decided 2026-12-08) merged
 2026-12-09: A18 (#303, #304), A17 (#305–#307), A16 (#313, #314), A14 (#308, #309) and A15a (#310);
 A15b–c (#311, #312): #1167, their fixture, merged 2026-12-09; #312 awaits key-custody sign-off.
 Each gets its generator line before the export, as Process asks.
