@@ -110,3 +110,30 @@ fn a_page_holds_one_to_five_paths() {
     let (_, step) = KeyEnumeration::start(five, MIN);
     assert_eq!(sent(&step), app_version_request());
 }
+
+/// Audit L8: no device reports zero, an x off the Stark curve, or one key at two indexes, so a
+/// page holding any of them returns no key at all rather than one a picker could place.
+#[test]
+fn refuses_a_zero_off_curve_or_repeated_key() {
+    // 5 is not the x of any curve point; 1 is.
+    assert!(!crate::kms::is_stark_public_key(&Felt::from(5_u8)));
+    assert!(crate::kms::is_stark_public_key(&Felt::ONE));
+    for bad in [0, 5] {
+        let page = vec![(0, path(0)), (1, path(1))];
+        let (mut enumeration, _) = KeyEnumeration::start(page, MIN);
+        enumeration.on_reply(Ok(VERSION_2_4_0));
+        assert_eq!(
+            refused(enumeration.on_reply(Ok(&key_reply(bad)))),
+            C::UnexpectedDeviceError,
+            "{bad}"
+        );
+    }
+    let page = vec![(0, path(0)), (1, path(1))];
+    let (mut enumeration, _) = KeyEnumeration::start(page, MIN);
+    enumeration.on_reply(Ok(VERSION_2_4_0));
+    sent(&enumeration.on_reply(Ok(&key_reply(1))));
+    assert_eq!(
+        refused(enumeration.on_reply(Ok(&key_reply(1)))),
+        C::UnexpectedDeviceError
+    );
+}

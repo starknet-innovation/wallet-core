@@ -466,6 +466,12 @@ pub fn stark_signature_is_valid(public_key: &Felt, hash: &Felt, r: &Felt, s: &Fe
     krusty_kms::verify_stark_signature(public_key, hash, r, s).is_ok()
 }
 
+/// Whether `x` is the x-coordinate of a Stark curve point, so some private key's public key.
+/// Zero and about half of all felts are not; a key a device reports must pass before it is kept.
+pub fn is_stark_public_key(x: &Felt) -> bool {
+    krusty_kms::is_stark_public_key(x)
+}
+
 #[cfg(test)]
 #[path = "kms_tests.rs"]
 mod tests;
