@@ -259,7 +259,14 @@ impl ActivityBook {
             .into_iter()
             .filter(|t| t.network == network)
             .collect();
-        match transfers_to_activity(&outcome, &account_id, network, &tokens, &self.policy) {
+        match transfers_to_activity(
+            &outcome,
+            &account_id,
+            network,
+            &tokens,
+            &self.policy,
+            now_ms,
+        ) {
             Some(rows) => {
                 self.retry_at = 0.0;
                 Some(PendingMerge::new(log, account_id, network, rows, now_ms))

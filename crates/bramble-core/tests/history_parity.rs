@@ -20,6 +20,8 @@ use starknet_wallet_core::portfolio::model::TokenConfig;
 use starknet_wallet_core::portfolio::wire::{HttpOutcome, RpcReply, RpcRequest};
 use starknet_wallet_core::NetworkId;
 
+/// A clock after every fixture row (2027-01-01), so the future-row bound keeps them all.
+const FIXTURE_NOW_MS: f64 = 1_798_761_600_000.0;
 const ACCOUNT: &str = "0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9";
 
 fn account_id() -> String {
@@ -84,6 +86,7 @@ fn starkscan_request_pages_cooldowns_and_retry_after() {
             NetworkId::Mainnet,
             &tracked,
             &HISTORY_POLICY,
+            FIXTURE_NOW_MS,
         );
         match at(c, "out") {
             JsValue::Null => assert!(rows.is_none(), "{} should fail", text(c, "name")),
