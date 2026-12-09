@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use zeroize::Zeroize;
 
+use wallet_core::accounts::multisig_records::Authority;
 use wallet_core::nostr::sync_window::{is_wrap_past_retry, retryable_synced_at};
 use wallet_core::send::multisig_import::ImportError;
 use wallet_core::send::multisig_intent::{IntentPackage, IntentState, SigningIntent};
@@ -20,14 +21,14 @@ use crate::ffi_coordination::{
 use crate::multisig_rpc::MultisigStateRead;
 #[path = "ffi_coordination_authority.rs"]
 mod authority;
-use crate::multisig_store::Record;
+use crate::multisig_store::{self, Record};
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::privacy::callsets::Authorization;
 use crate::privacy::multisig_key::is_key_offer;
-use crate::{contacts, multisig_constants, multisig_intents, nostr, CoreError, WalletCore};
+use crate::{contacts, multisig_intents, nostr, CoreError, WalletCore};
 use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
 
 /// A trusted package waiting for its read.
@@ -86,7 +87,12 @@ enum Triage {
     Key,
 }
 
-fn triage(opened: &NostrApplicationData, saved: &[contacts::Entry], record: &Record) -> Triage {
+fn triage(
+    opened: &NostrApplicationData,
+    saved: &[contacts::Entry],
+    record: &Record,
+    stored: Option<&Authority>,
+) -> Triage {
     let sender = opened.sender_public_key.as_str();
     if opened.identifier == coordination::MULTISIG_STRK20_KEY_IDENTIFIER
         || opened.identifier == coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER
@@ -119,39 +125,7 @@ fn triage(opened: &NostrApplicationData, saved: &[contacts::Entry], record: &Rec
             _ => Triage::Settled { is_final: true },
         };
     }
-    trusted_package(opened, saved, record).map_or(Triage::Settled { is_final: true }, |package| {
-        Triage::Import(Package::Intent(Box::new(package)))
-    })
-}
-
-/// `trustedSharedIntent`: a valid package for this record from a saved contact on its network
-/// whose Stark key is in the package's frozen signer set. Whether that set is the chain's is the
-/// import's check.
-fn trusted_package(
-    opened: &NostrApplicationData,
-    saved: &[contacts::Entry],
-    record: &Record,
-) -> Option<IntentPackage> {
-    let sender = opened.sender_public_key.as_str();
-    if opened.identifier != multisig_constants::get().coordination.identifier
-        || !nostr::is_public_key(sender)
-    {
-        return None;
-    }
-    let package = IntentPackage::parse(
-        &opened.content,
-        multisig_constants::argent_multisig_class(),
-        multisig_constants::get().limits.summary_length,
-    )?;
-    let intent = &package.intent;
-    (intent.account_id == record.id
-        && coordination::is_saved_signer(
-            saved,
-            sender,
-            &record.network_id,
-            &intent.config_snapshot.signer_guids,
-        ))
-    .then_some(package)
+    authority::triage_intent(opened, saved, record, stored)
 }
 
 /// `sharedIntentHasUpdate`: the package is new here, or adds a signer to a collecting or ready
@@ -219,6 +193,7 @@ impl WalletCore {
             .map_err(|_| not_found())?;
         let network = NetworkId::from_catalog_id(&record.network_id).ok_or_else(not_found)?;
         let saved = contacts::load(self.data_dir())?;
+        let stored = multisig_store::authority(&multisig_store::load(self.data_dir())?, &record);
         let mut importing = Importing {
             generation,
             record,
@@ -241,7 +216,7 @@ impl WalletCore {
                 importing.unopened.push(event.id.clone());
                 continue;
             };
-            let triaged = triage(&opened, &saved, &importing.record);
+            let triaged = triage(&opened, &saved, &importing.record, stored.as_ref());
             opened.content.zeroize();
             match triaged {
                 Triage::Settled { is_final } => {
