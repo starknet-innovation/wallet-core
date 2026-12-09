@@ -290,7 +290,7 @@ impl PrivacyReadPlan {
         }
     }
 
-    /// Every token's private total in catalog order; `None` for an address that does not parse.
+    /// Each requested token's private total in the plan's order; `None` for a bad address.
     fn private_balances(&self) -> Option<Vec<PrivateBalance>> {
         let mut balances = Vec::with_capacity(self.tokens.len());
         for token in &self.tokens {
