@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a, A16–A20 done (A11c deferred); A15b–c open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a–b, A16–A20 done (A11c deferred); A15c open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -69,8 +69,9 @@ GitHub drops a waiting run after 30 days, so `v0.4.0`'s (2026-11-19) lapses abou
 Mobile pins a git tag, so it does not depend on crates.io.
 From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
 that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
-The latest tag is `v0.16.0` (2026-12-09, #293–#310, #313, #314: A11, A13b–c, A14, A15a and
-A16–A20). Since then `main` has M1–M3 (#315, #316, #318); they ship in the next tag.
+The latest tag is `v0.17.0` (2026-12-09, #311, #315, #316, #318, #320–#326: the 2026-12-09
+audit's M1–M3 and L3–L6, L8–L14, L17, L18, and A15b). `v0.16.0` (2026-12-09) carried #293–#310,
+#313, #314: A11, A13b–c, A14, A15a and A16–A20.
 Breaking changes that mobile took without a migration, because it had no users yet: `v0.4.0`'s
 v13 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys
 changing for about 0.4% of phrases under Krusty 3 (#58, #59).
@@ -82,9 +83,9 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A15b–c (address import), and the decisions owed (see
+- **The audit's open findings**: A15c (adding accounts found by address), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c's fixture, Bramble
-  #1167, merged 2026-12-09 (`51ff6d7`, the twenty-second exception). #312 still needs a person's
+  #1167, merged 2026-12-09 (`51ff6d7`, the twenty-second exception); A15b merged as #311. #312 still needs a person's
   key-custody sign-off: it reverses P3's coordinates-only rule and the rule that every vault
   record re-derives from the phrase.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
@@ -95,7 +96,7 @@ mechanism, export and tag, then the mobile PR.
     a real share's id; the junk is receipted and the real share then skipped as seen. The fix
     verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
     `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
-- **Mobile adopts `v0.16.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
+- **Mobile adopts `v0.16.0` and `v0.17.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
   removal), A15a, A16, A17, A18 and A11 follow. Run sponsored deployment once on Sepolia before
@@ -642,7 +643,7 @@ but are recorded nowhere.
   or 41 selections has no counterpart, so those compare with the vault service's), the rows.
   The extension has no "still finding your accounts" state; mobile refuses this import there
   ("finish finding your accounts first") and restores through `restore_recovered_accounts`.
-  *A15b done* (this PR): the lookup, not yet the write. `wallet_core::accounts::owner_read`
+  *A15b done* (#311): the lookup, not yet the write. `wallet_core::accounts::owner_read`
   is `getAccountOwner` sans-IO (chain proved, one accepted block pinned and re-pinned on JSON-RPC
   24, three attempts; the family's reader for a class the caller lists; anything else
   unreadable). `bramble-core`'s `address_import.rs` holds the extension's refusal texts, the
