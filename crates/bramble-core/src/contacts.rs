@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::contact_card::{canonical_address, js_trim, lenient_hex_felt};
 use crate::networks::NetworkId;
 use crate::{felt, nostr, public_store, CoreError};
+use wallet_core::dapp::sign_rows::moves_or_hides_text;
 
 /// The extension's address book has no count limit; mobile bounds the file.
 const MAX_CONTACTS: usize = 200;
@@ -62,10 +63,11 @@ pub fn network_from_catalog_id(id: &str) -> Option<NetworkId> {
         .find(|network| network.catalog_id() == id)
 }
 
-/// `isLabel`: 1–64 UTF-16 code units once trimmed.
+/// `isLabel`: 1–64 UTF-16 code units once trimmed, and (mobile's addition, audit L13) none of
+/// the controls, bidi or zero-width characters that could make one contact read as another.
 pub fn is_label(value: &str) -> bool {
-    let length = nostr::utf16_length(js_trim(value));
-    (1..=64).contains(&length)
+    let trimmed = js_trim(value);
+    (1..=64).contains(&nostr::utf16_length(trimmed)) && !trimmed.chars().any(moves_or_hides_text)
 }
 
 /// `isAddressBookEntry`, including the derived id and strict canonical spellings.
@@ -286,6 +288,15 @@ mod tests {
             None
         )
         .is_err());
+        for label in [
+            "\u{202e}KRTS",
+            "a\u{200b}b",
+            "\u{200f}\u{200e}",
+            "STRK\u{2066}",
+            "a\u{7}",
+        ] {
+            assert!(save(dir.path(), NetworkId::Sepolia, label, "0x1", None, None).is_err());
+        }
         std::fs::write(
             dir.path().join("contacts.json"),
             r#"{"version":2,"entries":[]}"#,
