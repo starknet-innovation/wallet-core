@@ -300,7 +300,7 @@ impl DappSession {
             Ok(signed.map(|signed| (signed, generation)))
         });
         match signed.unwrap_or_else(|_| Err(refused())) {
-            Ok((Signed::Json(json), _)) => approved.answer(Ok(json)),
+            Ok((Signed::Json(json), _)) => approved.signed(self.wallet.data_dir(), json),
             Ok((Signed::Device(start), generation)) => {
                 self.start_device(approval_id, approved, start, generation)
             }
