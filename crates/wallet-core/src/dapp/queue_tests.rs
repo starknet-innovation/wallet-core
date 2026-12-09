@@ -149,6 +149,30 @@ fn a_newcomer_displaces_the_oldest_prompt_of_the_largest_holder() {
     assert_eq!(invoke(&mut queue, &site(3), T0), Err(Refusal::QueueFull));
 }
 
+// Audit L10, a departure from the extension: among sites tied for the most, the one that queued
+// last gives up its oldest card, so a site queued before a flood keeps its cards.
+#[test]
+fn a_tie_evicts_from_the_site_that_queued_last() {
+    let mut queue = ApprovalQueue::new(LIMITS);
+    let first: Vec<_> = (0..LIMITS.max_per_origin)
+        .map(|_| invoke(&mut queue, VICTIM, T0).unwrap().id)
+        .collect();
+    let flooders = LIMITS.max_pending / LIMITS.max_per_origin - 1;
+    let mut last_flooder_oldest = None;
+    for index in 0..flooders {
+        for _ in 0..LIMITS.max_per_origin {
+            let id = invoke(&mut queue, &site(index), T0).unwrap().id;
+            if index == flooders - 1 {
+                last_flooder_oldest.get_or_insert(id);
+            }
+        }
+    }
+    assert_eq!(queue.list(T0).len(), LIMITS.max_pending);
+    assert!(!invoke(&mut queue, NEWCOMER, T0).unwrap().joined);
+    assert_eq!(queue.take_dropped(), vec![last_flooder_oldest.unwrap()]);
+    assert!(first.iter().all(|id| queue.get(id, T0).is_some()));
+}
+
 // "admission reservations (Sherlock 151)"
 #[test]
 fn reservations_count_until_released() {

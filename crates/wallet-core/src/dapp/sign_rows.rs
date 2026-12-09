@@ -86,9 +86,11 @@ impl CheckedTypedData<'_> {
             Value::Text(primary.to_string()),
         ));
         walk.structure("", value.get("message")?, fields, &mut message)?;
+        let mut message = block(message)?;
+        super::outside_execution::name_any_caller(value, &mut message);
         Some(SignRows {
             domain: block(domain)?,
-            message: block(message)?,
+            message,
         })
     }
 }

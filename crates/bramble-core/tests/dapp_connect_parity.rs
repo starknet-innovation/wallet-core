@@ -340,8 +340,41 @@ fn the_queue_admits_joins_expires_and_evicts_as_the_extension_does() {
                 .iter()
                 .map(|id| label(&mut labels, id))
                 .collect();
-            assert_eq!(result, entry["result"], "{name}: {step}");
-            assert_eq!(json!(dropped), entry["dropped"], "{name}: {step}");
+            let (theirs, theirs_dropped) = departed(&name, &entry["result"], &entry["dropped"]);
+            assert_eq!(without_victims(&name, result), theirs, "{name}: {step}");
+            assert_eq!(json!(dropped), theirs_dropped, "{name}: {step}");
         }
     }
+}
+
+/// Audit L10, a departure: at the cap, sites tied for the most give up the card of the one that
+/// queued last; the extension evicts the oldest card of any tied site. Per case: the extension's
+/// victim, then the core's.
+const QUEUE_DEPARTURES: &[(&str, &str, &str)] = &[(
+    "at the global cap a new site evicts the busiest site's oldest card",
+    "c0",
+    "c45",
+)];
+
+/// The extension's step with the core's victim dropped in place of its own, and both victims
+/// left out of a listing (each side lists the other's).
+fn departed(name: &str, result: &Value, dropped: &Value) -> (Value, Value) {
+    let Some((_, theirs, ours)) = QUEUE_DEPARTURES.iter().find(|(case, ..)| *case == name) else {
+        return (result.clone(), dropped.clone());
+    };
+    let dropped = if *dropped == json!([theirs]) {
+        json!([ours])
+    } else {
+        dropped.clone()
+    };
+    (without_victims(name, result.clone()), dropped)
+}
+
+fn without_victims(name: &str, mut result: Value) -> Value {
+    if let Some((_, theirs, ours)) = QUEUE_DEPARTURES.iter().find(|(case, ..)| *case == name) {
+        if let Some(cards) = result.get_mut("cards").and_then(Value::as_array_mut) {
+            cards.retain(|card| card["card"] != *theirs && card["card"] != *ours);
+        }
+    }
+    result
 }

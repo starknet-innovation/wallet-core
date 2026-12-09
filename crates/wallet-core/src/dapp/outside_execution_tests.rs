@@ -202,6 +202,22 @@ fn leaves_a_plain_snip12_message_alone() {
     assert_eq!(read(&json!("not typed data")), Ok(None));
 }
 
+// Audit L11, a departure: the card names an `ANY_CALLER` caller, which the extension prints bare.
+#[test]
+fn the_card_names_an_any_caller() {
+    for (version, key) in [(1, "caller"), (2, "Caller")] {
+        let value = json::parse(&envelope(version, ANY_CALLER, &reader_calls()).to_string());
+        let value = value.unwrap();
+        let rows = CheckedTypedData::check(&value, &BUDGET)
+            .unwrap()
+            .sign_rows();
+        let rows = rows.unwrap().message.signed;
+        let row = rows.iter().find(|row| row.key == key).unwrap();
+        assert!(row.value.starts_with(ANY_CALLER), "v{version}");
+        assert!(row.value.ends_with(" = ANY_CALLER: anyone may submit it"));
+    }
+}
+
 #[test]
 fn reports_a_missing_ambiguous_or_mistyped_call_list_as_malformed() {
     let malformed = Err(WalletRpcError::invalid_request_payload());

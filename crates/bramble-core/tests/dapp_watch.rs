@@ -9,7 +9,8 @@ use crate::common;
 use std::sync::Arc;
 
 use bramble_core::{
-    DappCard, DappReply, DappSession, DappSettled, NetworkId, RpcResponse, TokenPreferences,
+    DappCard, DappReply, DappSession, DappSettled, HttpOutcome, NetworkId, RpcResponse,
+    TokenPreferences,
 };
 use common::imported;
 
@@ -180,5 +181,36 @@ fn a_token_the_chain_does_not_describe_is_refused() {
         panic!("not a watch card");
     };
     assert_eq!(token.name, "Site Name");
+    assert!(!tracked(&tokens));
+}
+
+/// Audit L9: a card queued before its site was blocked can only be refused, as the extension's
+/// `applyApproveDecision` does for every card; the token is not tracked.
+#[test]
+fn a_blocked_sites_watch_card_is_refused_on_approval() {
+    let (_dir, _clock, core) = imported();
+    let tokens = TokenPreferences::new(None);
+    let dapp = DappSession::new(core, tokens.clone());
+    let card = pending(metadata(
+        &dapp,
+        ask(&dapp, &erc20(""), 1),
+        1,
+        [NAME, SYMBOL, "0x12"],
+    ));
+    assert!(dapp.refresh_phishing_feed(NOW).is_some());
+    dapp.answer_phishing_feed(
+        HttpOutcome {
+            status: 200,
+            retry_after: None,
+            body: Some(br#"{"blocklist":["app.example"]}"#.to_vec()),
+            timed_out: false,
+        },
+        NOW,
+    );
+    assert!(dapp.pending_approvals(NOW)[0].blocked);
+
+    let settled = dapp.approve_watch_asset(card, NOW);
+    assert_eq!(settled.len(), 1);
+    assert_eq!(code(&settled[0].reply), 163);
     assert!(!tracked(&tokens));
 }
