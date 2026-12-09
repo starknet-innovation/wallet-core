@@ -26,3 +26,5 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
       - run: cargo install cargo-deny --version 0.19.8 --locked
       - run: cargo deny check advisories
+      # js/'s @ubjs/* and ubrn, which Dependabot ignores (the runner's own node is enough).
+      - run: bash tools/check.sh npm-audit

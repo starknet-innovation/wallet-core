@@ -1,8 +1,9 @@
 version: 2
 # No routine bumps: `open-pull-requests-limit: 0` turns off version updates. Security-update PRs
 # have their own limit, but only open when "Dependabot security updates" is on in repo settings,
-# and `ignore` below suppresses them too; Rust advisories are also swept by advisories.yml
-# (cargo-deny), which covers ignored crates. Every new version is new code we have to trust.
+# and `ignore` below suppresses them too; advisories are also swept by advisories.yml (cargo deny,
+# and `npm audit` over js/, which release.yml also runs), which cover ignored packages. Every new
+# version is new code we have to trust.
 updates:
   - package-ecosystem: "cargo"
     directory: "/"
