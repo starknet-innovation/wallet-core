@@ -41,6 +41,8 @@ impl WalletCore {
         network: NetworkId,
         selections: Vec<RecoverySelection>,
     ) -> Result<Vec<AccountRecord>, CoreError> {
+        // Read before the session hold: a host clock may call back into the core (audit M3).
+        let now = self.now();
         self.with_session(true, |session| {
             if session.payload.mnemonic.is_none() {
                 return Err(invalid("this wallet has no recovery phrase to scan"));
@@ -53,7 +55,7 @@ impl WalletCore {
                 network,
                 &selections,
                 proofs(&session.scan),
-                &self.now(),
+                &now,
             )?;
             let ids: Vec<String> = records.iter().map(|record| record.id.clone()).collect();
             self.commit(session, |payload| {
