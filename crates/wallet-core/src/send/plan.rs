@@ -27,7 +27,9 @@ pub const DEPLOY_POLL_ATTEMPTS: u32 = 200;
 
 pub use super::plan_host::PlanHost;
 
+pub use super::plan_deploy::DeploymentBasis;
 pub(crate) use super::plan_deploy::{DeploymentFor, DeploymentPoll};
+pub use super::plan_review::DEPLOY_SUMMARY;
 pub(crate) use super::plan_work::Work;
 
 /// Which reply the plan is waiting for.

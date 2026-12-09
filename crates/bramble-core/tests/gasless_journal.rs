@@ -3,6 +3,7 @@
 //! and the pause before a repeat.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
+use crate::common::dapp::relay_rows;
 use crate::gasless_export_support;
 
 use bramble_core::{
@@ -26,7 +27,7 @@ fn lost() -> HttpOutcome {
 // answer leaves it pending, unobserved, and guarding a second signature until its deadline.
 #[test]
 fn a_lost_execute_leaves_a_pending_journal_row_that_guards_a_second_signature() {
-    let (_dir, core) = wallet();
+    let (dir, core) = wallet();
     let plan = transfer(&core, ACCOUNT_1, "0");
     let (fee, offer) = offered(&plan);
     post(fee.choose(offer, Some(prices()), NOW).unwrap());
@@ -54,6 +55,17 @@ fn a_lost_execute_leaves_a_pending_journal_row_that_guards_a_second_signature() 
         ("0x5", NOW_S + 600)
     );
     assert!(!activity_needs_observation(row.clone(), NOW));
+    // The relay log has it too, written first: the site is Bramble, the fee the one signed.
+    let relay_rows = relay_rows(dir.path());
+    assert_eq!(relay_rows.len(), 1);
+    let relayed = &relay_rows[0];
+    assert_eq!(relayed["messageHash"], row.hash.as_str());
+    assert_eq!(relayed["origin"], "Bramble");
+    assert_eq!(relayed["nonce"], "0x5");
+    assert_eq!(relayed["executeBefore"], NOW_S + 600);
+    assert_eq!(relayed["signedAt"], NOW);
+    assert_eq!(relayed["status"], "signed");
+    assert_eq!(relayed["userFee"]["amount"], "1000");
     // Re-preparing the same send offers no second gasless signature until the first lapses.
     let again = transfer(&core, ACCOUNT_1, "0");
     assert!(again
@@ -92,10 +104,31 @@ fn an_execute_that_cannot_be_journaled_is_never_posted() {
         })
     );
     assert!(core.activity(account_id(&core)).unwrap().is_empty());
+    assert!(relay_rows(dir.path()).is_empty());
     assert_eq!(
         fee.accept_submit_reply(lost(), NOW),
         Err(GaslessFeeError::NotFound)
     );
+}
+
+// The relay row is required and comes first: when it alone cannot be stored, no activity row is
+// filed and no execute is handed out.
+#[test]
+fn an_execute_whose_relay_row_cannot_be_stored_is_never_posted() {
+    let (dir, core) = wallet();
+    let plan = transfer(&core, ACCOUNT_1, "0");
+    let (fee, offer) = offered(&plan);
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    std::fs::create_dir(dir.path().join("relay-signatures.v1.json")).unwrap();
+    let typed = typed_data(AMOUNT, "0x3e8");
+    assert!(matches!(
+        fee.accept_submit_reply(built(&typed), NOW),
+        Err(GaslessFeeError::Refused {
+            retryable: false,
+            ..
+        })
+    ));
+    assert!(core.activity(account_id(&core)).unwrap().is_empty());
 }
 
 // The offers stand for the review they were made for: a re-estimate replaces it.

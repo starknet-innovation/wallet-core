@@ -201,3 +201,34 @@ fn cancelling_a_parked_device_signing_refuses_the_page() {
         ledger.dapp.retry_sign_device(ledger.card.clone())
     ));
 }
+
+// A Ledger account's signed outside execution is listed for relay as any other's: under the hash
+// the device signed, read on chain since the account is Ready (Argent).
+#[test]
+fn a_ledger_accounts_outside_execution_is_listed_for_relay() {
+    let (dir, _clock, core) = imported();
+    add_ledger(&core, &ledger_key());
+    let dapp = connected(&core);
+    let account = core.active_account().unwrap().unwrap();
+    let document = outside_execution(&[]);
+    let card = pending_id(sign_request(&dapp, SITE, &document, 1));
+    let chain = ready_chain("argent 0.4.0", &account.public_key);
+    let mut device = Device::holding(ledger_key());
+    let step = dapp.approve_sign_typed_data(card.clone(), account.id.clone(), NOW);
+    let signature = signature(&settled_reply(drive(
+        &dapp,
+        &card,
+        step,
+        &chain,
+        Some(&mut device),
+    )));
+    assert!(verifies(&core, &document, &signature[3], &signature[4]));
+    let rows = relay_rows(dir.path());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0]["messageHash"],
+        message_hash(&document, &account.address)
+    );
+    assert_eq!(rows[0]["accountId"], account.id);
+    assert_eq!(rows[0]["checkable"], true);
+}

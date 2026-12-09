@@ -1,4 +1,4 @@
-//! `PlanHost`: what a plan borrows from the wallet behind it at every `advance`.
+//! `PlanHost`: what a plan borrows from the wallet behind it on every `advance`.
 
 use super::fees::TransactionFee;
 use super::judge::{Observation, TxStatus};
@@ -40,5 +40,12 @@ pub trait PlanHost {
     /// What a proof plan's maturity store needs (`plan_proof`); `None` refuses such a plan.
     fn maturity(&self) -> Option<super::maturity::MaturityHost<'_>> {
         None
+    }
+    /// Whether a sponsored deployment attempt holds this account (audit A17's hold,
+    /// `guardDeployments`): its deploy routes then refuse with `DeploymentInProgress` before
+    /// anything of the deployment is sent or signed. Asked only once the plan has read the
+    /// account undeployed. A host with no sponsored deployments says no.
+    fn deployment_held(&self) -> bool {
+        false
     }
 }

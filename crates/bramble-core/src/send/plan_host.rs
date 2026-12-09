@@ -1,6 +1,7 @@
 //! The send plan's session, signing and activity adapters.
 
 use wallet_core::allowances::calls::{record_changes, AllowanceChange};
+use wallet_core::gasless::sponsored_pending::PendingAccount;
 use wallet_core::send::fees::TransactionFee;
 use wallet_core::send::judge::{Observation, TxStatus};
 use wallet_core::send::plan::{PendingRecord, PlanHost, SignRefusal};
@@ -17,6 +18,24 @@ use crate::{felt, CoreError};
 impl PlanHost for TransferPlan {
     fn maturity(&self) -> Option<wallet_core::send::maturity::MaturityHost<'_>> {
         self.maturity.as_ref().map(MaturityAccess::host)
+    }
+
+    /// `guardDeployments`: an earlier sponsored attempt's hold on this account (audit A17).
+    fn deployment_held(&self) -> bool {
+        let Some(core) = self.core.upgrade() else {
+            return false;
+        };
+        let address = self
+            .account_id
+            .split_once(':')
+            .and_then(|(_, a)| felt::parse(a));
+        address.is_some_and(|address| {
+            let account = PendingAccount {
+                network: self.network,
+                address,
+            };
+            crate::sponsored_deploy::held(&core, &account)
+        })
     }
 
     fn session_current(&self) -> bool {
