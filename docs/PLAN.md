@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a–b, A16–A20 done; A15c open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -69,9 +69,10 @@ GitHub drops a waiting run after 30 days, so `v0.4.0`'s (2026-11-19) lapses abou
 Mobile pins a git tag, so it does not depend on crates.io.
 From `v0.10.0` on, each release's notes list what the apps change when they bump to it; before
 that, the old Status section in this file's history did. Mobile pins `v0.13.0` (Bramble #1128).
-The latest tag is `v0.17.0` (2026-12-09, #311, #315, #316, #318, #320–#326: the 2026-12-09
-audit's M1–M3 and L3–L6, L8–L14, L17, L18, and A15b). `v0.16.0` (2026-12-09) carried #293–#310,
-#313, #314: A11, A13b–c, A14, A15a and A16–A20.
+The latest tag is `v0.18.0` (2026-12-09, #312, #328: A15c and A11c). `v0.17.0` (2026-12-09)
+carried #311, #315, #316, #318, #320–#326: the 2026-12-09 audit's M1–M3 and L3–L6, L8–L14, L17,
+L18, and A15b; `v0.16.0` (2026-12-09) carried #293–#310, #313, #314: A11, A13b–c, A14, A15a and
+A16–A20.
 Breaking changes that mobile took without a migration, because it had no users yet: `v0.4.0`'s
 v13 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys
 changing for about 0.4% of phrases under Krusty 3 (#58, #59).
@@ -83,11 +84,8 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A15c (adding accounts found by address), and the decisions owed (see
-  [Parity audit, 2026-12-04](#parity-audit-2026-12-04)). A15b–c's fixture, Bramble
-  #1167, merged 2026-12-09 (`51ff6d7`, the twenty-second exception); A15b merged as #311. #312 still needs a person's
-  key-custody sign-off: it reverses P3's coordinates-only rule and the rule that every vault
-  record re-derives from the phrase.
+- **The audit's decisions owed** (see [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
+  Every finding A1–A20 is merged; A15c (#312) merged 2026-12-09 after its key-custody sign-off.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -96,10 +94,12 @@ mechanism, export and tag, then the mobile PR.
     a real share's id; the junk is receipted and the real share then skipped as seen. The fix
     verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
     `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
-- **Mobile adopts `v0.16.0` and `v0.17.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
+- **Mobile adopts `v0.16.0` to `v0.18.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
-  removal), A15a, A16, A17, A18 and A11 follow. Run sponsored deployment once on Sepolia before
+  removal), A15a–c, A16, A17, A18 and A11 follow. `v0.18.0`: `prepare_privacy_read` and
+  `prepare_multisig_privacy_read` take the `TokenPreferences` (A11c), and a pick found by address
+  carries `RecoverySelection.address`, written after a fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before
   enabling it, as the extension asks.
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -674,7 +674,7 @@ but are recorded nowhere.
   where the extension compares the strings the two nodes returned; a lookup ends `Locked` on a
   lock where the extension answers "wallet locked". Nothing writes yet: a selection still
   carries no address (A15c).
-  *A15c done* (this PR): the write. **This reverses three recorded choices (D3, 2026-12-08):**
+  *A15c done* (#312): the write. **This reverses three recorded choices (D3, 2026-12-08):**
   `recovery.rs`'s rule that the host supplies coordinates and never an address, `vault_admit`'s
   rule that every operated record re-derives its address, and, for the phrase's own accounts
   only, P3's "pasted address re-proved on chain, not done" (a raw-key import at a pasted
@@ -698,8 +698,8 @@ but are recorded nowhere.
   `write` block: the vault written, every refusal, the projection, first run). Departures: an
   OpenZeppelin pick with an address and a padded address are refused as "invalid recovery account
   selection" where the extension's request reader says "invalid import own accounts request";
-  the write trusts a lookup up to 60 s old rather than re-reading. **Key custody: needs the
-  recorded second review before merge.**
+  the write trusts a lookup up to 60 s old rather than re-reading. Key custody: second review
+  and sign-off recorded 2026-12-09, before merge.
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed
@@ -1003,7 +1003,8 @@ recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
 A11 (#301, #302, then A11c, privately held tokens); A14–A18 (decided 2026-12-08) merged
 2026-12-09: A18 (#303, #304), A17 (#305–#307), A16 (#313, #314), A14 (#308, #309) and A15a (#310);
-A15b–c (#311, #312): #1167, their fixture, merged 2026-12-09; #312 awaits key-custody sign-off.
+A15b–c (#311, #312): #1167, their fixture, merged 2026-12-09; #312 merged after key-custody sign-off;
+A11c (#328) the same day.
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity
