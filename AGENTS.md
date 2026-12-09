@@ -323,7 +323,8 @@ Grep first; extend in place rather than adding a sibling.
   (`contract`), Ed25519 over canonical JSON (`verify`: `canonical_json`, `decode_base64url`,
   `TrustedKeys`, `verify_document`; the only use of `ed25519-dalek`, public keys only), rollout
   and evaluation (`evaluate`) and the sans-IO client with its fallback order (`client::FlagClient`).
-  A flag never gates signing, keys, endpoints, addresses, fees or permissions.
+  Bramble's catalog, keys and URL are `bramble-core`'s `flags.rs` (`FLAG_POLICY`); mobile's
+  export is `ffi_flags::FeatureFlags`. A flag never gates signing, keys, endpoints, addresses, fees or permissions.
 - Nostr relay work lives beside the keys in `crates/wallet-core/src/nostr/`: the relay-URL
   grammar (`relay_url::is_nostr_relay_url`, which a custom RPC URL shares as
   `is_custom_rpc_url`; the endpoint redactor `redact_endpoints` sits beside it), relay selection, frame parsing, gift-wrap batches and

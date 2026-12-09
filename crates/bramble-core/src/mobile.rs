@@ -52,6 +52,7 @@ mod dapp_watch;
 mod dapp_watch_nft;
 mod ffi_coordination;
 mod ffi_coordination_sync;
+mod ffi_flags;
 mod ffi_multisig_refresh;
 mod ffi_multisig_rename;
 mod ffi_nft;
@@ -146,6 +147,7 @@ pub use ffi_coordination::{
     CoordinationSyncOutcome, CoordinationSyncStep, NostrPublishPlan, NostrShareOutcome,
     NostrSyncPlan, RelayPolicy,
 };
+pub use ffi_flags::{FeatureFlagSnapshot, FeatureFlags, FlagSource};
 pub use ffi_nft::{
     nft_metadata_judge, NftAttribute, NftCandidateView, NftCoverage, NftDiscoveryRequest,
     NftDiscoveryStart, NftDiscoveryView, NftError, NftMetadata, NftMetadataSource,
