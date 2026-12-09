@@ -5,7 +5,8 @@
 //! `recovery_scan.rs` feeds it these rules.
 //!
 //! The host supplies only coordinates, `(family, ladder, index, class)`, never an address or a
-//! key: every restored record is re-derived here from the phrase.
+//! key: every restored record is re-derived here from the phrase. The same checks serve the
+//! first-run restore and, after onboarding, `own_accounts.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -46,6 +47,10 @@ pub struct RecoveryCandidate {
     /// registered this account with the privacy pool. The row stays selectable.
     #[uniffi(default = None)]
     pub note: Option<String>,
+    /// Already in this wallet (any record the vault holds, kept ones included): listed, never
+    /// selectable, with no privacy note (the find-accounts screen's `existingIds` rows).
+    #[uniffi(default = false)]
+    pub already_added: bool,
 }
 
 /// One coordinate the user picked to restore.
@@ -256,8 +261,8 @@ fn selection_path(selection: &RecoverySelection) -> Result<Ladder, CoreError> {
     Ok(path)
 }
 
-/// Words one found account for the discovery screen.
-pub(crate) fn candidate(found: &Found) -> RecoveryCandidate {
+/// Words one found account for the discovery screen; `held` when the vault already holds it.
+pub(crate) fn candidate(found: &Found, held: bool) -> RecoveryCandidate {
     let address = felt::canonical(&found.address);
     let class_hash = (found.family != AccountFamily::OpenZeppelin).then_some(&found.class_hash);
     RecoveryCandidate {
@@ -269,14 +274,19 @@ pub(crate) fn candidate(found: &Found) -> RecoveryCandidate {
         short_address: address_label(&address),
         address,
         title: title(found),
-        hint: hint(found),
+        // `candidateState(candidate, duplicate)`.
+        hint: if held {
+            "Already in this wallet".into()
+        } else {
+            hint(found)
+        },
         deployed: found.deployed,
         funded: found.funded,
-        selectable: found.family == AccountFamily::OpenZeppelin || found.deployed || found.funded,
-        auto_select: found.deployed || found.funded,
-        note: found
-            .privacy_elsewhere
-            .then(|| privacy_pool_note(found.family)),
+        selectable: !held
+            && (found.family == AccountFamily::OpenZeppelin || found.deployed || found.funded),
+        auto_select: !held && (found.deployed || found.funded),
+        note: (found.privacy_elsewhere && !held).then(|| privacy_pool_note(found.family)),
+        already_added: held,
     }
 }
 

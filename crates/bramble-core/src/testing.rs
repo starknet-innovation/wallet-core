@@ -138,17 +138,20 @@ pub fn recovery_candidate(
     deployed: bool,
     funded: bool,
 ) -> crate::RecoveryCandidate {
-    crate::recovery::candidate(&wallet_core::accounts::scan::Found {
-        family,
-        ladder,
-        class_hash: crate::felt::parse(class_hash).expect("class hash is a felt"),
-        account_index,
-        address: crate::felt::parse(address).expect("address is a felt"),
-        deployed,
-        funded,
-        restriction: None,
-        privacy_elsewhere: false,
-    })
+    crate::recovery::candidate(
+        &wallet_core::accounts::scan::Found {
+            family,
+            ladder,
+            class_hash: crate::felt::parse(class_hash).expect("class hash is a felt"),
+            account_index,
+            address: crate::felt::parse(address).expect("address is a felt"),
+            deployed,
+            funded,
+            restriction: None,
+            privacy_elsewhere: false,
+        },
+        false,
+    )
 }
 
 /// A deployed discovery row with the scan's advisory verdicts: `restriction` in the
@@ -182,7 +185,15 @@ pub fn deployed_recovery_candidate(
         "strong-signer" => Restriction::StrongSigner,
         other => panic!("unknown restriction {other}"),
     });
-    crate::recovery::candidate(&found)
+    crate::recovery::candidate(&found, false)
+}
+
+/// Words one found account as the scan would, `held` when the vault already holds it.
+pub fn found_recovery_candidate(
+    found: &wallet_core::accounts::scan::Found,
+    held: bool,
+) -> crate::RecoveryCandidate {
+    crate::recovery::candidate(found, held)
 }
 
 /// The coordination public key at Nostr address `index`. Parity suites use the published

@@ -92,6 +92,7 @@ mod multisig_tx_refresh;
 mod multisig_tx_remove;
 mod nostr;
 mod nostr_relay;
+mod own_accounts;
 mod portfolio;
 #[doc(hidden)]
 pub mod portfolio_testing;

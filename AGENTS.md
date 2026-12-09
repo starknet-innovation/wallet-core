@@ -130,6 +130,9 @@ Grep first; extend in place rather than adding a sibling.
   tokens, pool and `Authorization`s); its signer and privacy-pool reads and verdicts are
   `accounts::advisory`, whose own viewing public key is `own_viewing_public_key`. A host's batch
   of bodies and replies is `rpc::{Request, Response}`; selectors sit in `send::plan_probe`.
+  Bramble's rows and restore checks are `bramble-core`'s `recovery.rs` (`derive_selections`), the
+  session's scan `recovery_scan.rs` (a row the vault holds is `already_added`); adding the
+  wallet's own accounts after onboarding is `WalletCore::import_own_accounts` (`own_accounts.rs`).
 - Argent multisig accounts are `accounts::multisig` (GUIDs, normalised config, calldata, address,
   over a caller's `ArgentMultisigClass`), `accounts::multisig_records` (the extension's
   `ArgentMultisigRecord` and its validators), `accounts::multisig_read` (the pinned-block

@@ -59,7 +59,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| [Parity audit](#parity-audit-2026-12-04) | A1–A13, A18–A20 done (A11c deferred); A14–A17 open | adopts each with its pin bump |
+| [Parity audit](#parity-audit-2026-12-04) | A1–A14, A15a, A16–A20 done (A11c deferred); A15b–c open | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 **Releases.** Every tag is a GitHub release. crates.io holds only `0.2.2` of both crates: the
@@ -80,7 +80,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Earlier entries in this plan that name `feature/mobile-wallet` are historical. Each feature goes in this order: generator,
 mechanism, export and tag, then the mobile PR.
 
-- **The audit's open findings**: A14, A15, A17 and A18 (A16 done: core and export; the apps' wiring is Bramble's), and the decisions owed (see
+- **The audit's open findings**: A15b–c (address import; waits on Bramble #1167), and the decisions owed (see
   [Parity audit, 2026-12-04](#parity-audit-2026-12-04)).
 - **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
   authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
@@ -436,14 +436,14 @@ but are recorded nowhere.
   never counts against the added-token cap (`PortfolioPolicy::cap_exempt_tokens`, the
   extension's `isDefaultTrackedToken`), so a held one is tracked at the cap as there; other
   curated tokens count.
-  *A11a done* (this PR): `TokenPreferences::remove`, `was_removed` and `removedTokens`
+  *A11a done* (#301): `TokenPreferences::remove`, `was_removed` and `removedTokens`
   (`portfolio::token_removal`), the built-in rule (`is_built_in`) shared with `require_room`,
   exported as `TokenPreferences::remove`; replayed by `token_upkeep_parity.rs` (the `remove`,
   `removedQuery` and `stored` blocks). A stored `removedTokens` the extension refuses ("Invalid
   stored preferences") reads here as the defaults, as every unreadable `preferences.json`
   already does, and the next write replaces it; whether an unreadable file should instead be
   kept and refused is a separate question for all of `preferences.json`, not A11's.
-  *A11b done* (this PR): `TokenPreferences::track_held` and `CuratedProbe` with `ProbeLimits`
+  *A11b done* (#302): `TokenPreferences::track_held` and `CuratedProbe` with `ProbeLimits`
   (`portfolio::held_tokens`; Bramble's numbers `portfolio::HELD_TOKEN_PROBE`), exported on
   `TokenPreferences` as `curated_probe_due`, `curated_probe_ran` and `track_held`; the host reads
   the candidates with `balance_requests` and `discovery_judge`. Replayed by
@@ -582,9 +582,13 @@ but are recorded nowhere.
   rotated owner; issue 398) is found by pasted address and admitted after a two-source owner
   proof (`background/onboarding/address-import.ts:135,205`, `account-owner-proof.ts`,
   `starknet/src/transactions/account-owner.ts`); the extension's comment puts it at about half
-  of real Ready and Braavos accounts. (2) `discoverOwnAccounts`/`importOwnAccounts` scan for
-  more of the wallet's own accounts at any time. (3) `importSeedAccounts` adds a second
-  phrase's accounts with provenance `imported` (`vault/src/service/recovery.ts:150-180`).
+  of real Ready and Braavos accounts; it is offered at first run
+  (`findRecoveryAccountByAddress`) as well as in Settings (`findOwnAccountByAddress`). (2)
+  `discoverOwnAccounts`/`importOwnAccounts` scan for more of the wallet's own accounts at any
+  time. (3) `importSeedAccounts` adds a second phrase's accounts with provenance `imported`
+  (`importSeedVaultAccounts`, `vault/src/service/recovery.ts:150-190`), and (2) writes through
+  the same function with the founding phrase, so the wallet's own added accounts are `imported`
+  too.
   *Here.* `recovery.rs` takes coordinates only, never an address; `recovery_scan_next` refuses
   unless no account exists (`recovery_pending`); a second phrase's records are read and kept
   unoperated (`VaultPayload::kept`).
@@ -596,6 +600,25 @@ but are recorded nowhere.
   choices: P3's "a pasted address re-proved on chain" (deliberately not done; the same proof
   serves the extension's raw-key import, issue 779, `account-owner-proof.ts:2-4`) and
   `recovery.rs`'s rule that the host supplies coordinates, never an address.
+  *Decided* 2026-12-08 (product owner): D1, an own-phrase addition is recorded `imported`, as the
+  extension does. D2, a second phrase stays a recorded departure: its records stay kept
+  (`UnusableReason::ImportedPhrase`), since operating them is a key-custody change. D3, the
+  address route is built (A15b, A15c). D4, the owner proof's witness is the Foundation-direct
+  node per network. D5, the host calls `recovery_scan_reset` on entering the screen; the core
+  does not restart a finished scan on its own, a small departure from Sherlock 218.
+  *A15a done* (#310): `recovery_scan_next` no longer requires `recovery_pending` (a wallet
+  with no phrase is refused "this wallet has no recovery phrase to scan", the extension's
+  text), and marks each row the vault already holds, kept records included, `already_added`
+  ("Already in this wallet", never selectable or auto-selected, no privacy note: the
+  find-accounts screen's `existingIds`, which is every vault account). `WalletCore::
+  import_own_accounts` (`own_accounts.rs`) re-derives the coordinates through
+  `recovery::derive_selections`, refuses a held id ("account already exists"), records each
+  `imported`, makes the first active and ends the scan, in one write. Replayed by
+  `own_accounts_parity.rs` (`extension-own-accounts.jsonl`): the vault written, every refusal
+  (the core's reasons are the extension's texts in lower case; the handler's parse error for 0
+  or 41 selections has no counterpart, so those compare with the vault service's), the rows.
+  The extension has no "still finding your accounts" state; mobile refuses this import there
+  ("finish finding your accounts first") and restores through `restore_recovered_accounts`.
 
 - **A16 Remote feature flags (#953).**
   *Extension.* `features/flags/src/` and `background/flags/`: every ~30 minutes, one fixed
@@ -620,7 +643,7 @@ but are recorded nowhere.
   extension's own document; local overrides are not ported (no flag allows one), but a
   snapshot's `killed` keeps the kill-beats-override order visible. A kill hides the journey's
   entry in the app; the core refuses nothing.
-  *A16a done* (`parity/a16a-flags`): `wallet-core`'s `flags` (`contract`: the closed-world payload;
+  *A16a done* (#313): `wallet-core`'s `flags` (`contract`: the closed-world payload;
   `verify`: `canonical_json`, `decode_base64url`, `TrustedKeys`, `verify_document`;
   `evaluate`: `flag_bucket`, `draw_bucket`, `evaluate`, `kills`, `killed_defaults`; `client`:
   `FlagClient` with `refresh`, `answer`, `snapshot`), unit tests with RFC 8032's vectors.
@@ -635,7 +658,7 @@ but are recorded nowhere.
   reads as U+FFFD, so such a document's canonical bytes differ and it is refused as
   `bad-signature` where the extension says `malformed` (no field the contract accepts can hold
   one, so both refuse it).
-  *A16b done* (this PR): `bramble-core`'s `flags.rs` (`BUNDLED_FLAGS`, `TRUSTED_FLAG_KEYS`,
+  *A16b done* (#314): `bramble-core`'s `flags.rs` (`BUNDLED_FLAGS`, `TRUSTED_FLAG_KEYS`,
   `FEATURE_FLAG_URL`, `FLAG_POLICY`) and, behind `mobile`, `ffi_flags.rs`: `FeatureFlags`
   (`new(data_dir)`, `refresh(now_ms, force)`, `answer(outcome, now_ms)`,
   `snapshot(chain, version, now_ms)` into `FeatureFlagSnapshot { flags, killed, sequence,
@@ -668,13 +691,13 @@ but are recorded nowhere.
   answer's classification and the quote and broadcast judges); A17b, the attempt store and its
   hold over the plan's deploy routes; A17c, the offer and submission export. Evidence:
   `extension-sponsored-deploy.jsonl` (Bramble `fixtures/a17-sponsored-deploy`).
-  *A17a done* (this PR): `gasless::sponsored_deploy` (`SponsoredClass`, `ConstructorShape`,
+  *A17a done* (#305): `gasless::sponsored_deploy` (`SponsoredClass`, `ConstructorShape`,
   `sponsorable`, `deployment_data` over `gasless::request`'s deployment body, `Relay`'s
   `quote_request` and `execute_request`, `classify`, `judge_quote`, `judge_execute`), replayed
   by `sponsored_deploy_parity.rs` (`classes`, `deployments`, `data`, `wire`). A broadcast's hash
   is held as a felt, so a relay's padded spelling comes back canonical where the extension hands
   the relay's text on; the value is the same.
-  *A17b done* (this PR): the attempt store is `gasless::sponsored_pending` (`PendingDeployments`
+  *A17b done* (#306): the attempt store is `gasless::sponsored_pending` (`PendingDeployments`
   over `pending-deployments.json`, `{"version":1,"entries":[...]}`, 256 entries; `reserve`,
   `record_hash`, `record_refusal`, `end_hold`, `forget`, `attempt_state`), Activity's reads
   across every scope are `activity::record_new` (`record_if_absent`, `failed_anywhere`), and the
@@ -688,7 +711,7 @@ but are recorded nowhere.
   (`estimate_deployment` past the review), not by a wrapper before the submission; the
   review's own read still runs, as the extension's estimate does. The review's undeployed
   verdict and deploy fee reach the offer as `Plan::deployment_basis` (D5).
-  *A17c done* (this PR), so A17 is done: `bramble-core`'s `sponsored_deploy.rs` (the gateways,
+  *A17c done* (#307), so A17 is done: `bramble-core`'s `sponsored_deploy.rs` (the gateways,
   both on; the sponsored classes from the catalog; the store's file, limit and hold; the
   sponsor and texts; `refusal_window_end`) and `sponsored_deploy_submit.rs`, exported as
   `WalletCore::deploy_sponsorship(plan, strk_balance, now_unix_ms)` → `SponsoredDeployment`
@@ -739,7 +762,7 @@ but are recorded nowhere.
   `INVOKE_NOT_JOURNALED` with nothing posted. The core builds the row's words. Departure: a
   site's row is stamped with the approval's `now_ms`, where the extension stamps the moment its
   unawaited write runs.
-  *A18a done* (`parity/a18a-relay-log`): `dapp::outside_execution_terms` (`OutsideExecutionTerms`,
+  *A18a done* (#303): `dapp::outside_execution_terms` (`OutsideExecutionTerms`,
   `OUTSIDE_EXECUTION_DOMAIN`), `activity::relay_signatures::RelaySignatureLog` (`list`,
   `record`, `update_statuses`), `bramble-core`'s `activity/relay_signatures.rs` (the file, its
   lock, `Approved::signed` for the vault, Ledger and multisig signatures, removal with the
@@ -748,7 +771,7 @@ but are recorded nowhere.
   `relay_signatures_parity.rs`). Departure: starknet.js reads a boolean as a felt for any type,
   so a nonce spelled `true` has terms there and none here; the sign gate refuses such a document
   either way. The status reads and the rows' export are A18b.
-  *A18b done* (this PR): `activity::relay_status::RelayStatusRead` (the due rule, the 4-read cap
+  *A18b done* (#304): `activity::relay_status::RelayStatusRead` (the due rule, the 4-read cap
   and its order, the block read only past a local deadline, each nonce read at the clock's block
   when it can expire, a failed read stamped as `signed`), and `bramble-core`'s
   `ffi_relay_signatures.rs`: `WalletCore::relay_signatures` and `relay_signature_refresh`
@@ -897,8 +920,9 @@ Each may be right for mobile; none is written down. Settle each in its P-step.
 screens already need, merged 2026-12-07 (#281, #276, #278 with #283, #282, #279) and are
 recorded in their entries separately; A12 and A13a merged 2026-12-07 (#288, #289), A13b and A13c the same day (#294, #293);
 A20, A19 and A11 (decided 2026-12-08, in that order) followed: A20 (#296), A19 (#297, #298) and
-A11 (#301, #302; A11c, privately held tokens, deferred); the rest as product decides;
-A16 was decided 2026-12-08 and built (`flags`, `FeatureFlags`).
+A11 (#301, #302; A11c, privately held tokens, deferred); A14–A18 (decided 2026-12-08) merged
+2026-12-09: A18 (#303, #304), A17 (#305–#307), A16 (#313, #314), A14 (#308, #309) and A15a (#310);
+A15b–c (#311, #312) wait on Bramble #1167.
 Each gets its generator line before the export, as Process asks.
 
 ### Mobile parity

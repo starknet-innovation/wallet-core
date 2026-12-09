@@ -399,17 +399,15 @@ impl WalletCore {
         })
     }
 
-    /// Starts the next discovery batch (the next four indices), or checks one manual index.
-    /// Returns the JSON-RPC bodies to POST; see `recovery_scan.rs`.
+    /// Starts the next discovery batch (the next four indices), or checks one manual index, at
+    /// first run or after it ("Find my other accounts": rows already here are `already_added`;
+    /// the host resets the scan on entering that screen). Returns the bodies to POST.
     pub fn recovery_scan_next(
         &self,
         network: NetworkId,
         manual_index: Option<u32>,
     ) -> Result<RecoveryScanStep, CoreError> {
         self.with_session(true, |session| {
-            if !session.payload.recovery_pending() {
-                return Err(invalid("no account recovery is pending"));
-            }
             recovery_scan::next(&mut session.scan, &session.payload, network, manual_index)
         })
     }
