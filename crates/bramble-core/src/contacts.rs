@@ -38,8 +38,7 @@ pub struct Entry {
     pub public_key_x: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct File {
     version: u32,
     entries: Vec<Entry>,
@@ -84,26 +83,38 @@ fn is_entry(entry: &Entry) -> bool {
         })
 }
 
-/// Every stored entry, validated; an invalid file fails closed.
+/// The file as read: an entry is checked on its own, so one bad entry cannot hide the rest.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stored {
+    version: u32,
+    entries: Vec<serde_json::Value>,
+}
+
+/// Every valid stored entry, the first of each id, at most `MAX_CONTACTS`. An entry that fails the
+/// rules is dropped, as the activity log drops one (audit L12; the extension refuses the whole
+/// preferences record instead); dropping only narrows whom coordination trusts. A file that is not
+/// a version-1 address book still fails closed.
 pub fn load(dir: &Path) -> Result<Vec<Entry>, CoreError> {
-    let Some(file) = public_store::read::<File>(dir, public_store::CONTACTS)? else {
+    let Some(file) = public_store::read::<Stored>(dir, public_store::CONTACTS)? else {
         return Ok(Vec::new());
     };
-    let unique = file.entries.iter().enumerate().all(|(index, entry)| {
-        file.entries[..index]
-            .iter()
-            .all(|other| other.id != entry.id)
-    });
-    if file.version != 1
-        || file.entries.len() > MAX_CONTACTS
-        || !unique
-        || !file.entries.iter().all(is_entry)
-    {
+    if file.version != 1 {
         return Err(CoreError::Storage {
             reason: format!("{} unreadable", public_store::CONTACTS),
         });
     }
-    Ok(file.entries)
+    let mut entries: Vec<Entry> = Vec::new();
+    for value in file.entries {
+        let Ok(entry) = serde_json::from_value::<Entry>(value) else {
+            continue;
+        };
+        if is_entry(&entry) && entries.iter().all(|other| other.id != entry.id) {
+            entries.push(entry);
+        }
+    }
+    entries.truncate(MAX_CONTACTS);
+    Ok(entries)
 }
 
 fn store(dir: &Path, entries: Vec<Entry>) -> Result<(), CoreError> {
@@ -223,6 +234,33 @@ mod tests {
         assert!(list(dir.path(), NetworkId::Mainnet).unwrap().is_empty());
         remove(dir.path(), &saved.id).unwrap();
         assert!(list(dir.path(), NetworkId::Sepolia).unwrap().is_empty());
+    }
+
+    // Audit L12: a bad or repeated entry is dropped; the rest list, save and remove as before.
+    #[test]
+    fn one_bad_entry_is_dropped_not_the_whole_address_book() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = save(dir.path(), NetworkId::Sepolia, "Rent", "0x1", None, None).unwrap();
+        let path = dir.path().join("contacts.json");
+        let mut file: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let good = file["entries"][0].clone();
+        let mut renamed = good.clone();
+        renamed["label"] = "Second".into();
+        let entries = file["entries"].as_array_mut().unwrap();
+        entries.push(serde_json::json!({
+            "address": "0x02", "id": "SN_SEPOLIA:0x02", "label": "x", "networkId": "SN_SEPOLIA"
+        }));
+        entries.push(serde_json::json!({ "unknown": 1 }));
+        entries.push(renamed);
+        std::fs::write(&path, file.to_string()).unwrap();
+        let listed = list(dir.path(), NetworkId::Sepolia).unwrap();
+        assert_eq!(listed, vec![saved.clone()]);
+        save(dir.path(), NetworkId::Sepolia, "New", "0x3", None, None).unwrap();
+        assert_eq!(list(dir.path(), NetworkId::Sepolia).unwrap().len(), 2);
+        remove(dir.path(), &saved.id).unwrap();
+        assert_eq!(list(dir.path(), NetworkId::Sepolia).unwrap().len(), 1);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("0x02"));
     }
 
     #[test]

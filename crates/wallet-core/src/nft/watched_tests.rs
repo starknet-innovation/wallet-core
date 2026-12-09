@@ -87,10 +87,11 @@ fn a_label_is_trimmed_and_spam_is_kept() {
     }
 }
 
-// watched-nft.test.ts: "rejects malformed records"; one bad record fails the whole document,
-// as `isWalletPreferences` does.
+// watched-nft.test.ts: "rejects malformed records". Audit L12: a bad or repeated record is
+// dropped, not the whole document (the extension's `isWalletPreferences` refuses it all); a
+// document whose shape is wrong still fails and is never overwritten.
 #[test]
-fn a_malformed_record_fails_the_document_and_is_not_overwritten() {
+fn a_malformed_record_is_dropped_and_a_malformed_document_fails() {
     let good = json!({ "contract": CONTRACT, "id": format!("SN_MAIN:{CONTRACT}:1"),
                        "networkId": "SN_MAIN", "tokenId": "1" });
     let mut bad = vec![
@@ -114,15 +115,23 @@ fn a_malformed_record_fails_the_document_and_is_not_overwritten() {
     let store = WatchedNfts::new(&memory, KEY);
     stored(&memory, json!({ "nfts": [good] }));
     assert_eq!(store.list().unwrap().len(), 1);
-    for record in bad {
-        let doc = json!({ "nfts": [good, record] });
+    let id = good["id"].as_str().unwrap().to_string();
+    for record in bad.into_iter().chain([good.clone()]) {
+        stored(&memory, json!({ "nfts": [good, record] }));
+        assert_eq!(store.list().unwrap().len(), 1, "{record}");
+        store.set_spam(&id, true).unwrap();
+        assert_eq!(document(&memory)["nfts"].as_array().unwrap().len(), 1);
+    }
+    for doc in [
+        json!({ "nfts": good }),
+        json!([good]),
+        json!({ "nftIndexerUrl": 1 }),
+    ] {
         stored(&memory, doc.clone());
-        assert!(store.list().is_err(), "{record}");
-        assert!(store.set_spam("x", true).is_err());
+        assert!(store.list().is_err(), "{doc}");
+        assert!(store.set_spam(&id, true).is_err());
         assert_eq!(document(&memory), doc);
     }
-    stored(&memory, json!({ "nfts": [good, good] }));
-    assert!(store.list().is_err(), "a repeated id");
 }
 
 #[test]

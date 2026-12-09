@@ -175,25 +175,25 @@ impl Doc {
     fn parse(bytes: &[u8]) -> Option<Self> {
         let value: Value = serde_json::from_slice(bytes).ok()?;
         value.as_object()?;
-        let nfts = match value.get("nfts") {
-            None => Vec::new(),
-            Some(list) => list
-                .as_array()?
-                .iter()
-                .map(WatchedNft::from_json)
-                .collect::<Option<Vec<_>>>()?,
+        // A record that fails `isWatchedNft`, or repeats an earlier id, is dropped rather than
+        // failing the document (audit L12; the extension refuses its whole preferences record).
+        let mut nfts: Vec<WatchedNft> = Vec::new();
+        let records = match value.get("nfts") {
+            None => &[][..],
+            Some(list) => list.as_array()?.as_slice(),
         };
-        let unique = nfts
-            .iter()
-            .enumerate()
-            .all(|(i, nft)| nfts[..i].iter().all(|other| other.id != nft.id));
+        for nft in records.iter().filter_map(WatchedNft::from_json) {
+            if nfts.iter().all(|other| other.id != nft.id) {
+                nfts.push(nft);
+            }
+        }
         // An endpoint the grammar now refuses is kept as written, not dropped as
         // `normalizeStoredServiceUrl` drops one: dropped, discovery would fall back to Starkscan
         // and send the address the person's own indexer kept from it. Discovery refuses it
         // (`Unavailable`) until the person sets another. Anything but a string fails the document.
         let indexer_url = optional(&value, "nftIndexerUrl", |v| v.as_str().map(str::to_string))?;
         let shown = optional(&value, "collectiblesPreview", Value::as_bool)?;
-        unique.then_some(Self {
+        Some(Self {
             nfts,
             indexer_url,
             shown,
@@ -226,8 +226,9 @@ fn require_id(id: &str) -> Result<(), Error> {
 }
 
 /// The watched NFTs and the gallery's switches under one key in the host's storage. Every call
-/// reads the stored document; a document that fails the extension's rules fails every call and
-/// is never overwritten (the extension's "Invalid stored preferences"). A wallet that shares one
+/// reads the stored document; an invalid or repeated NFT record is dropped, and a document that
+/// otherwise fails the extension's rules fails every call and is never overwritten (the
+/// extension's "Invalid stored preferences"). A wallet that shares one
 /// across threads wraps it in its own lock.
 pub struct WatchedNfts<'a> {
     storage: &'a dyn Storage,
