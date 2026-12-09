@@ -188,7 +188,10 @@ pub use ledger_os_gate::{LedgerOsGate, LedgerOsStep};
 pub use ledger_reader::{
     ledger_account_candidates, LedgerCandidate, LedgerKey, LedgerKeyReader, LedgerReadStep,
 };
-pub use ledger_wallet::{ledger_account_activity_requests, LedgerAccountRequest};
+pub use ledger_wallet::{
+    ledger_account_activity_requests, LedgerAccountRequest, LedgerConfirmStep,
+    LedgerKeyConfirmation,
+};
 pub use multisig_rpc::{MultisigAuthorityRead, MultisigAuthorityStatus, MultisigStateRead};
 pub use multisig_signer_account::{MultisigSignerAccount, MultisigSignerAccountRead};
 pub use multisig_signer_read::{MultisigSignerRead, UnsupportedSigner, UnsupportedSignerKind};

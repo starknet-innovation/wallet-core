@@ -10,8 +10,8 @@
 //! extension sees it (which status words it passes through, which it folds into `ExecutionError`,
 //! which throw), since the extension's classification depends on it:
 //!
-//! - the Starknet app (`starknet`): its version, a public key read silently, and a blind signature
-//!   over a hash (`signHash`);
+//! - the Starknet app (`starknet`): its version, a public key read silently or confirmed on the
+//!   device, and a blind signature over a hash (`signHash`);
 //! - the dashboard (`management`): the open app, the OS version, the device model and the firmware
 //!   gate, and the commands that close and reopen an app.
 //!
@@ -65,8 +65,9 @@ pub use path::{LedgerPath, PathComponent};
 pub use rejection::{LedgerRejection, RejectionCode, TransportFailure};
 pub use sign::{DeviceSigning, DeviceStep, VerifiedSignature};
 pub use starknet::{
-    app_version_request, check_app_version, parse_app_version, parse_public_key, parse_sign_path,
-    parse_signature, public_key_request, sign_hash_requests, DeviceSignature,
+    app_version_request, check_app_version, check_confirmed_public_key, confirm_public_key_request,
+    parse_app_version, parse_public_key, parse_sign_path, parse_signature, public_key_request,
+    sign_hash_requests, DeviceSignature,
 };
 pub use transition::{OsGate, TransitionPhase, TransitionStep};
 

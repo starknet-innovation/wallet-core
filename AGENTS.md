@@ -202,7 +202,9 @@ Grep first; extend in place rather than adding a sibling.
   are `SignFor::BraavosParams` in `send::plan_device`); a vault's phrase is read only through
   `VaultPayload::phrase`, which refuses a wallet without one. A page of public keys for the
   account picker is `ledger::KeyEnumeration`, exported as `ledger_reader::LedgerKeyReader`
-  beside `ledger_account_candidates`. The device OS gate (close the open app, read the OS on the
+  beside `ledger_account_candidates`; a picked key is stored only through a
+  `ledger_wallet::LedgerKeyConfirmation` the device approved (`ledger::check_confirmed_public_key`,
+  audit L8). The device OS gate (close the open app, read the OS on the
   dashboard, reopen Starknet, check `LEDGER_OS_MIN`) is `ledger::OsGate`, exported as
   `ledger_os_gate::LedgerOsGate`. Ledger's Bluetooth framing is `ledger::ble`, exported as
   `ledger_ble::LedgerBleExchange` beside `ledger_ble_link` (GATT specs, MTU request); it only carries bytes, and

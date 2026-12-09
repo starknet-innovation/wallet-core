@@ -27,13 +27,13 @@ fn a_ledger_deployer_signs_the_deployment_on_its_device() {
     let ledger = wallet
         .core
         .add_ledger_account(
-            LedgerAccountRequest {
+            crate::send_support::confirmed(LedgerAccountRequest {
                 network: wallet.network,
                 family: AccountFamily::Argent,
                 scheme: LedgerScheme::Bramble,
                 account_index: 0,
                 public_key_x: signer["publicKey"].as_str().unwrap().into(),
-            },
+            }),
             Vec::new(),
         )
         .unwrap();

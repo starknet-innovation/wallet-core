@@ -68,7 +68,11 @@ fn a_page_of_keys_becomes_candidates_and_a_wallet() {
     // The picked candidate's request makes the wallet at the address the picker showed.
     let (_dir, _clock, core) = empty_core();
     let record = core
-        .create_ledger_wallet(PASSWORD.into(), candidates[0].request.clone(), Vec::new())
+        .create_ledger_wallet(
+            PASSWORD.into(),
+            send_support::confirmed(candidates[0].request.clone()),
+            Vec::new(),
+        )
         .unwrap();
     assert_eq!(record.address, candidates[0].address);
     assert!(record.ledger);

@@ -1314,7 +1314,11 @@ Foundations, which the features need, and Ledger, which needs only the first:
     and version against `LEDGER_OS_MIN`. After each close or open, the host reconnects to the same
     device when the step asks it to.
   Deliberate departures from the extension: the app version is read on every signature. A
-  Ledger deployer signs an Argent multisig's deployment on its device (#138).
+  Ledger deployer signs an Argent multisig's deployment on its device (#138). A picked key is
+  stored only after the device shows it and the person approves it there (audit L8:
+  `LedgerKeyConfirmation`, `getPubKey` with P1 1, held to the picked key; `create_ledger_wallet`
+  and `add_ledger_account` take the confirmation, not a request), where the extension stores
+  its silent read.
   Refused as the extension refuses them (read 2026-11-27 at Bramble `release/v0.10.12`,
   `c29b13d`, and `main`): a Ledger account's private balances (`PrivacyError::LedgerAccount`;
   the extension's `strk20-op-context.ts` answers "Private balances are not available for Ledger

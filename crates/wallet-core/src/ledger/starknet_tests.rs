@@ -249,6 +249,40 @@ fn public_key_maps_statuses_and_throws() {
 }
 
 #[test]
+fn confirmed_public_key_is_held_to_the_picked_key() {
+    // P1 1: the device shows the key (`app-starknet`'s `test_get_public_key_confirm_accepted`).
+    assert_eq!(
+        confirm_public_key_request(&argentx(0)),
+        hex("5a0101001880000a55c741e9c9c47a6028800000008000000000000000")
+    );
+    let key = [vec![0x04], felt32(2), vec![0xff; 32]].concat();
+    let check = |reply: Reply<'_>, expected: Felt| check_confirmed_public_key(reply, &expected);
+    assert_eq!(check(Ok(&reply(&key, 0x9000)), Felt::TWO), Ok(()));
+    // Another key approved: not the key the person picked.
+    assert_eq!(
+        check(Ok(&reply(&key, 0x9000)), Felt::THREE),
+        Err(rejected(C::WrongDevice, None))
+    );
+    // Refused on the device: `SW_DENY` (`test_get_public_key_confirm_refused`) or `UserRejected`.
+    for status in [0x6985, 0x6e04] {
+        assert_eq!(
+            check(Ok(&reply(&[], status)), Felt::TWO),
+            Err(rejected(C::RejectedOnDevice, Some(status)))
+        );
+    }
+    assert_eq!(
+        check(Err(TransportFailure::Locked), Felt::TWO),
+        Err(rejected(C::DeviceLocked, None))
+    );
+    // An off-curve key fails closed before any comparison.
+    let zero = [vec![0x04], felt32(0), vec![0xff; 32]].concat();
+    assert_eq!(
+        check(Ok(&reply(&zero, 0x9000)), Felt::ZERO),
+        Err(rejected(C::UnexpectedDeviceError, None))
+    );
+}
+
+#[test]
 fn signature_reads_r_and_s() {
     let data = [vec![0x41], felt32(0x0a), felt32(0x0b), vec![0]].concat();
     let signature = DeviceSignature {

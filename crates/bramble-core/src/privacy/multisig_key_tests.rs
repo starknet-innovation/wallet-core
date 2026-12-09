@@ -29,20 +29,23 @@ impl Pair {
             );
             if ledger && index == 1 {
                 let key = wallet_core::SecretFelt::new(wallet_core::Felt::from(0x1ed6e5_u64));
-                let added = core
-                    .add_ledger_account(
-                        crate::LedgerAccountRequest {
-                            network,
-                            family: crate::AccountFamily::Argent,
-                            scheme: crate::ledger::LedgerScheme::Ready,
-                            account_index: 0,
-                            public_key_x: wallet_core::sign_stark_hash(&key, "0x1")
-                                .unwrap()
-                                .public_key,
-                        },
-                        Vec::new(),
-                    )
-                    .unwrap();
+                let public_key_x = wallet_core::sign_stark_hash(&key, "0x1")
+                    .unwrap()
+                    .public_key;
+                let x = wallet_core::Felt::from_hex(&public_key_x)
+                    .unwrap()
+                    .to_bytes_be();
+                let confirmation = crate::LedgerKeyConfirmation::new(crate::LedgerAccountRequest {
+                    network,
+                    family: crate::AccountFamily::Argent,
+                    scheme: crate::ledger::LedgerScheme::Ready,
+                    account_index: 0,
+                    public_key_x,
+                })
+                .unwrap();
+                confirmation.start();
+                confirmation.reply([&[0x04][..], &x, &[0x44; 32], &[0x90, 0x00]].concat());
+                let added = core.add_ledger_account(confirmation, Vec::new()).unwrap();
                 return (added.address, added.public_key);
             }
             let account = core.accounts(network).unwrap().remove(0);

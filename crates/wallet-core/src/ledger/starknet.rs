@@ -13,7 +13,7 @@
 use starknet_types_core::felt::Felt;
 
 use super::rejection::{
-    device_status, outcome, sign_status, thrown, LedgerRejection, Outcome, RejectionCode,
+    device_status, outcome, sign_status, thrown, LedgerRejection, Outcome, RejectionCode, Thrown,
     STATUS_EXECUTION_ERROR,
 };
 use super::{apdu, LedgerPath, Reply, Version, STATUS_OK};
@@ -25,6 +25,10 @@ const CLA: u8 = 0x5a;
 const INS_GET_VERSION: u8 = 0x00;
 const INS_GET_PUB_KEY: u8 = 0x01;
 const INS_SIGN_HASH: u8 = 0x02;
+
+/// `SW_DENY`: the person refused on the device (`tests/application_client/response_unpacker.py`).
+/// Outside the library's list, so it throws there; only the confirmed key read below reads it.
+const STATUS_DENY: u16 = 0x6985;
 
 /// The signature's length byte ahead of `r ‖ s ‖ v` (`docs/apdu.md`: `L = 0x41`), which the Rust
 /// signer requires too (`data[0] == 65`).
@@ -79,6 +83,36 @@ pub fn check_app_version(version: Version, minimum: Version) -> Result<(), Ledge
 /// extension reads keys to enumerate accounts.
 pub fn public_key_request(path: &LedgerPath) -> Vec<u8> {
     apdu(CLA, INS_GET_PUB_KEY, 0, 0, path.to_bytes())
+}
+
+/// `getPubKey(path, true)`: P1 1, so the device shows the key and the person approves it before
+/// it is returned. The extension never sends it; Bramble does before storing a Ledger account
+/// (audit L8).
+pub fn confirm_public_key_request(path: &LedgerPath) -> Vec<u8> {
+    apdu(CLA, INS_GET_PUB_KEY, 1, 0, path.to_bytes())
+}
+
+/// The reply to [`confirm_public_key_request`], held to `expected`, the key the person picked:
+/// `rejected-on-device` when they refused (the app's `SW_DENY`, or the library's
+/// `UserRejected`), `wrong-device` when the device approved another key, otherwise as
+/// [`parse_public_key`] reads it, except that a transport failure keeps its own code.
+pub fn check_confirmed_public_key(
+    reply: Reply<'_>,
+    expected: &Felt,
+) -> Result<(), LedgerRejection> {
+    let key = match outcome(reply) {
+        Outcome::Thrown(Thrown::Status(STATUS_DENY)) => Err(LedgerRejection::with_status(
+            RejectionCode::RejectedOnDevice,
+            STATUS_DENY,
+        )),
+        Outcome::Thrown(throw) => Err(thrown(throw)),
+        Outcome::Status(..) => parse_public_key(reply),
+    }?;
+    if key == *expected {
+        Ok(())
+    } else {
+        Err(LedgerRejection::new(RejectionCode::WrongDevice))
+    }
 }
 
 /// `ledgerPublicKeyX`: the key's x-coordinate. The reply's data is exactly 65 bytes, a leading

@@ -104,13 +104,13 @@ fn ledger() -> Ledger {
     let (dir, core) = wallet();
     let record = core
         .add_ledger_account(
-            LedgerAccountRequest {
+            crate::send_support::confirmed(LedgerAccountRequest {
                 network: NetworkId::Mainnet,
                 family: AccountFamily::OpenZeppelin,
                 scheme: LedgerScheme::Bramble,
                 account_index: LEDGER_INDEX,
                 public_key_x: felt::canonical(&Device::holding(KEY).public_key()),
-            },
+            }),
             Vec::new(),
         )
         .unwrap();

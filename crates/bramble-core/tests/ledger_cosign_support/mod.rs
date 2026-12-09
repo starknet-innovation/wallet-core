@@ -78,13 +78,13 @@ pub fn setup(net: &Value) -> Setup {
     let ledger = wallet
         .core
         .add_ledger_account(
-            LedgerAccountRequest {
+            crate::send_support::confirmed(LedgerAccountRequest {
                 network: wallet.network,
                 family: AccountFamily::Argent,
                 scheme: LedgerScheme::Bramble,
                 account_index: 0,
                 public_key_x: public_key,
-            },
+            }),
             Vec::new(),
         )
         .unwrap();

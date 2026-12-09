@@ -266,3 +266,21 @@ pub fn felts(value: &Value) -> Vec<String> {
     let items = value.as_array().unwrap();
     items.iter().map(|v| canon(v.as_str().unwrap())).collect()
 }
+
+/// `request`'s key approved on a scripted device (P1 1), as the store requires (audit L8).
+pub fn confirmed(
+    request: bramble_core::LedgerAccountRequest,
+) -> Arc<bramble_core::LedgerKeyConfirmation> {
+    use bramble_core::LedgerConfirmStep;
+    let x = starknet_wallet_core::Felt::from_hex(&request.public_key_x)
+        .unwrap()
+        .to_bytes_be();
+    let confirmation = bramble_core::LedgerKeyConfirmation::new(request).unwrap();
+    assert!(matches!(
+        confirmation.start(),
+        LedgerConfirmStep::Send { .. }
+    ));
+    let reply = [&[0x04][..], &x, &[0x44; 32], &[0x90, 0x00]].concat();
+    assert_eq!(confirmation.reply(reply), LedgerConfirmStep::Confirmed);
+    confirmation
+}

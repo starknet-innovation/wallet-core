@@ -9,10 +9,12 @@ use crate::send_support;
 use bramble_core::ledger::LedgerScheme;
 use bramble_core::testing::open_vault;
 use bramble_core::{
-    ledger_account_activity_requests, AccountFamily, CoreError, LedgerAccountRequest, NetworkId,
-    RpcResponse, SendStep, StepReply,
+    ledger_account_activity_requests, AccountFamily, CoreError, LedgerAccountRequest,
+    LedgerKeyConfirmation, NetworkId, RpcResponse, SendStep, StepReply,
 };
-use send_support::{empty_core, reviewed, run_until, sepolia, ACCOUNT_0, ACCOUNT_1, PASSWORD};
+use send_support::{
+    confirmed, empty_core, reviewed, run_until, sepolia, ACCOUNT_0, ACCOUNT_1, PASSWORD,
+};
 use serde_json::{json, Value};
 
 /// The published phrase's OpenZeppelin account 0 public key.
@@ -40,7 +42,7 @@ fn on_disk(dir: &tempfile::TempDir) -> Value {
 fn a_ledger_wallet_has_no_phrase_and_one_device_account() {
     let (dir, _clock, core) = empty_core();
     let record = core
-        .create_ledger_wallet(PASSWORD.into(), oz_0(), Vec::new())
+        .create_ledger_wallet(PASSWORD.into(), confirmed(oz_0()), Vec::new())
         .unwrap();
     assert_eq!(record.id, format!("SN_SEPOLIA:{ACCOUNT_0}"));
     assert!(record.ledger && record.active);
@@ -73,7 +75,7 @@ fn a_ledger_wallet_has_no_phrase_and_one_device_account() {
     assert_eq!(records.len(), 1);
     assert!(records[0].ledger);
     assert!(matches!(
-        core.create_ledger_wallet(PASSWORD.into(), oz_0(), Vec::new()),
+        core.create_ledger_wallet(PASSWORD.into(), confirmed(oz_0()), Vec::new()),
         Err(CoreError::WalletExists)
     ));
 }
@@ -81,7 +83,7 @@ fn a_ledger_wallet_has_no_phrase_and_one_device_account() {
 #[test]
 fn a_send_from_a_ledger_wallet_asks_its_device() {
     let (_dir, _clock, core) = empty_core();
-    core.create_ledger_wallet(PASSWORD.into(), oz_0(), Vec::new())
+    core.create_ledger_wallet(PASSWORD.into(), confirmed(oz_0()), Vec::new())
         .unwrap();
     let mut node = sepolia(true);
     let plan = reviewed(&core, &mut node, ACCOUNT_1);
@@ -97,7 +99,7 @@ fn a_ledger_account_is_added_beside_the_phrase_accounts() {
     // Ready's scheme at index 3, as an Argent account.
     let added = core
         .add_ledger_account(
-            request(AccountFamily::Argent, LedgerScheme::Ready, 3),
+            confirmed(request(AccountFamily::Argent, LedgerScheme::Ready, 3)),
             Vec::new(),
         )
         .unwrap();
@@ -108,7 +110,7 @@ fn a_ledger_account_is_added_beside_the_phrase_accounts() {
     // The same account again is refused.
     assert!(matches!(
         core.add_ledger_account(
-            request(AccountFamily::Argent, LedgerScheme::Ready, 3),
+            confirmed(request(AccountFamily::Argent, LedgerScheme::Ready, 3)),
             Vec::new()
         ),
         Err(CoreError::InvalidInput { .. })
@@ -118,9 +120,10 @@ fn a_ledger_account_is_added_beside_the_phrase_accounts() {
 #[test]
 fn a_request_bramble_would_not_store_is_refused() {
     let (_dir, core) = send_support::wallet();
+    // Refused before the device is asked to show anything.
     let refused = |request| {
         matches!(
-            core.add_ledger_account(request, Vec::new()),
+            LedgerKeyConfirmation::new(request),
             Err(CoreError::InvalidInput { .. })
         )
     };
@@ -147,7 +150,10 @@ fn a_request_bramble_would_not_store_is_refused() {
     assert!(refused(not_hex));
     // The phrase wallet already holds OpenZeppelin account 0 on Sepolia: its key at the device's
     // path would be the same account.
-    assert!(refused(oz_0()));
+    assert!(matches!(
+        core.add_ledger_account(confirmed(oz_0()), Vec::new()),
+        Err(CoreError::InvalidInput { .. })
+    ));
 }
 
 /// A wallet with no phrase that the extension made from keys alone (`createKeyVault`): G7's
@@ -205,7 +211,7 @@ fn a_key_only_wallet_opens_and_signs_with_its_keys() {
 #[test]
 fn a_phrase_less_wallet_never_waits_for_discovery() {
     let (dir, _clock, core) = empty_core();
-    core.create_ledger_wallet(PASSWORD.into(), oz_0(), Vec::new())
+    core.create_ledger_wallet(PASSWORD.into(), confirmed(oz_0()), Vec::new())
         .unwrap();
     let mut payload = on_disk(&dir);
     let devnet = format!("SN_DEVNET:{ACCOUNT_0}");
@@ -231,7 +237,7 @@ fn a_phrase_less_wallet_never_waits_for_discovery() {
 #[test]
 fn a_ledger_wallet_keeps_contacts_and_relay_settings() {
     let (_dir, _clock, core) = empty_core();
-    core.create_ledger_wallet(PASSWORD.into(), oz_0(), Vec::new())
+    core.create_ledger_wallet(PASSWORD.into(), confirmed(oz_0()), Vec::new())
         .unwrap();
     assert!(core.contacts(NetworkId::Sepolia).unwrap().is_empty());
     core.save_contact(
@@ -294,9 +300,13 @@ fn both(
     activity: &[RpcResponse],
 ) -> [Result<String, CoreError>; 2] {
     let (_dir, wallet) = send_support::wallet();
-    let added = wallet.add_ledger_account(request.clone(), activity.to_vec());
+    let added = wallet.add_ledger_account(confirmed(request.clone()), activity.to_vec());
     let (_dir, _clock, empty) = empty_core();
-    let created = empty.create_ledger_wallet(PASSWORD.into(), request.clone(), activity.to_vec());
+    let created = empty.create_ledger_wallet(
+        PASSWORD.into(),
+        confirmed(request.clone()),
+        activity.to_vec(),
+    );
     [added, created].map(|r| r.map(|record| record.address))
 }
 
@@ -356,7 +366,7 @@ fn an_unreadable_or_half_read_chain_is_unavailable() {
 fn a_deployed_braavos_account_is_stored_at_braavos_s_class() {
     let (_dir, wallet) = send_support::wallet();
     let added = wallet
-        .add_ledger_account(braavos(NetworkId::Sepolia), vec![deployed()])
+        .add_ledger_account(confirmed(braavos(NetworkId::Sepolia)), vec![deployed()])
         .unwrap();
     assert_eq!(added.family, AccountFamily::Braavos);
     assert!(added.ledger && added.active);
