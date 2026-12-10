@@ -244,7 +244,8 @@ Phases 0–2 are done; [STATUS.md](STATUS.md) has their PRs.
      at `{accountIndex: i, addressIndex: 0}`, `Address` (Braavos's) at `{accountIndex: 0,
      addressIndex: i}`, `ArgentX` is `argentx-bip44` at `{addressIndex: i}`.
    - Every account's derived private key is sealed in `signingKeys`, as the extension's
-     validator requires. The keys stay inside Rust; it is a custody change. Signing derives each
+     validator requires. The keys stay inside Rust and never cross the FFI outward; it is a custody
+  change. Signing derives each
      phrase account's key per call, so its sealed key is checked, never used (except a pre-fix
      Ready key, P7). Since P3 one key crosses inward (`import_private_key`).
    - Mobile's BIP39 passphrase is dropped: v13 has no field for it, and the extension's recovery
@@ -354,12 +355,15 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   authority and nonce the host read, replaces the remote summary with the wallet's own review and
   drops a remote's lifecycle claims. An explicit `null` in an optional key fails to parse.
   Still the wallet's: the session check, active network, store capacity, reading the nonce of the
-  record's own address, showing the fee before co-signing. *Departures*: the record must be the
+  record's own address, showing the fee before co-signing (`PreparedInvoke::fee()`), the
+  class-declared read before a deployment, endpoint failover and the extension's operation
+  bookkeeping. *Departures*: the record must be the
   frozen transaction's account by address and network as well as id (`UnknownAccount`); an
   authority read of another address, network or class is `ReadForAnotherAccount`; a read other
   than `Available` is `AuthorityUnavailable` (the extension's fixed fallback sentence); a
   non-member deployer is refused before any read; a write answered with another hash is
-  `HashMismatch`; `merge_imported` refuses another intent and stops at the threshold;
+  `HashMismatch`; `merge_imported` refuses another intent (it stops at the threshold, as the
+  extension does since Bramble #1003);
   `SubmitPlan` verifies the `SigningIntent` rather than loose signatures; the deployment review
   refuses an address running another class (`AccountClassUnrecognised`) where the extension says
   "already deployed"; `ProposePlan` applies `require_safe_calls` itself. A stored intent with
@@ -375,14 +379,17 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a
   reply) and any failure finds nothing; no key crosses the FFI. *Departures (A20)*: a rejected
   hash is judged on the refresh read's nonce, where the extension reads again; the host reads the
-  authority twice.
+  authority twice. As the extension's, a proof-bearing version the refresh finds accepted or
+  reverted is journaled in the maturity store first (`observe_held`), a failure there never
+  stopping the rest.
 - **P2 Activity fee and value when sent.** `ActivityEntry` carries `fee_paid` (from the receipt),
   `submitted_price` and `origin`, with the rules in `activity::detail`. As the extension does, the
   price is recorded at submit time for a public send this wallet made (`TransferPlan::price_with`
   before Confirm) and the fee read from the receipt only for the wallet's own rows. The core
   follows `readReceiptFee` over the node's JSON; the extension's, through starknet.js 10, refuses
   every receipt. Audit A2: a row turns `rejected` after three not-found answers only if the chain
-  ever showed it (`seenOnChain`), never once accepted. A13: the slow pass's fee backfill
+  ever showed it (`seenOnChain`), never once accepted; a preconfirmed or accepted row that turns
+  rejected or reverted owes the extension's failure notice (`owesNotice`). A13: the slow pass's fee backfill
   (`ActivityLog::fee_backfill`) reads the status before the receipt (one read more; same result);
   retention keeps owed rows, then the newest, at most 50 scopes. *Departures (A13)*: the byte
   budget is the core's own (`retention::fitted` sheds oldest settled rows first, never the row
@@ -409,8 +416,10 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   network and saving probes no chain (the host's per-endpoint chain check and the plan's probe
   catch a wrong chain). Grammar: the relay one over `https` (`is_custom_rpc_url`). A stored
   override the rule refuses is dropped on load with that network's explorer fallback kept off; one
-  on an unknown network fails closed. `WalletCore::networks` puts the override first;
-  `explorer_fallback_allowed` reads it itself (false while locked). Every transport and RPC failure
+  on an unknown network fails closed. `WalletCore::networks` puts the override first (the host
+  takes endpoints from it, not `supported_networks()`, and never logs a `NetworkInfo`);
+  `explorer_fallback_allowed` reads it itself (false while locked; off with an override and no
+  stored choice, the extension's `explorerFallbackAllowed`). Every transport and RPC failure
   text passes `redact_endpoints` before it is shown, logged or reported; `NetworkInfo`'s `Debug`
   leaves out `rpc_urls`. *Departures*: no `http` on loopback (cleartext is blocked on both
   platforms), and a URL the parser would respell (case, default port, dot segments) is refused
@@ -418,8 +427,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   dropped override stays off.
 - **P5 Stark names.** Name → address only (`wallet_core::stark_name`, the extension's
   `resolveStarkName`); address → name has no oracle. The naming contracts are `bramble-core`
-  constants. *Departures*: the chain-id check and failover stay with the host (it never sends the
-  call to another chain's endpoint and fails closed when none matches); the network picks the
+  constants. *Departures*: the chain-id check and failover stay with the host (it reads each
+  endpoint's chain id with `rpc_verify_chain_id`, never sends the call to another chain's
+  endpoint, and must fail closed when none matches, as the extension does); the network picks the
   contract; the judge fails over on a reply to another id, a non-array result or a non-string
   entry, which starknet.js would read. A resolved address is dropped if the network changed while
   the read was in flight.
@@ -450,7 +460,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `imported` origins as the extension's service does. *Stricter than the extension*: an origin is
   held to the shared endpoint grammar (letters, digits, `-`, `_`; at most 2,048 characters), a
   number to a plain integer literal, and serde refuses repeated keys and lone surrogates; one gap
-  the other way, an `xn--` label that is not valid punycode passes. Adding accounts after
+  the other way, an `xn--` label that is not valid punycode passes. The provenance map is bounded
+  by the budget's array length (4,096), not 128. Adding accounts after
   onboarding (A15; decided 2026-12-08): an own-phrase addition is recorded `imported` (D1); a second
   phrase's records stay kept, since operating them is a key-custody change (D2); the address route
   is built (D3); the owner proof's witness is the Foundation-direct node per network (D4); the host
@@ -557,12 +568,16 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `docs/dapp-host.md`. Decided 2026-11-26: `wallet_addDeclareTransaction` stays refused (163) on
   mobile: a developer workflow no mobile dapp needs, which would take a declare kind and Sierra
   class hashing Krusty does not have; requiring `class_hash` would avoid the hashing if product
-  asks. *Mobile divergences*: `withdraw` drops a gone page's requests and any card no page waits
+  asks. Signing happens only at approval, inside the core: `ffi_surface.rs` holds that no export
+  signs without a queued card the person approved. A site's watched token is never trusted by a
+  review unless it is exactly a curated one; added tokens stop at 50 per network for the person
+  and sites alike. *Mobile divergences*: `withdraw` drops a gone page's requests and any card no page waits
   on, so a late approval cannot grant or sign for it; `is_blocked_site` lets the browser refuse to
   load a listed site; a typed-data document whose rows cannot be placed is refused (114) where the
   extension shows the card and withholds Sign; the typed-data live read also checks a Ready
   account's owner and guardian and a failed read refuses (163) rather than trying the next
-  endpoint; an invoke's fee is estimated after approval, in the plan; a connect card survives a
+  endpoint; an invoke's fee is estimated after approval, in the plan; `wallet_deploymentData`
+  answers 116 for a class this wallet does not deploy, where the extension tries more classes; a connect card survives a
   lock, and so do typed-data cards, as in the extension. Connected sites (A9) list entries rather
   than id lists, the vault written first. A switch to the network the site's account is already on
   (A10) answers `true` with no card; "active" is the active account's network. STRK20 requests
@@ -570,11 +585,15 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   accepts and the core does not serve; a deposit beside an invoke is 163 where the extension's is
   120; the close-only notice is a departure recorded in `docs/dapp-host.md`. A presented Argent
   multisig's selection and grants are one side file sealed under the vault's data key, never the
-  vault; above threshold 1 its invoke becomes a stored intent, broadcasting nothing.
+  vault; above threshold 1 its invoke becomes a stored intent, broadcasting nothing. A higher
+  threshold's typed data, a missing signer, an invoke over the intent budget, deployment data and
+  STRK20 are refused before any card.
 - **P17 NFTs.** `crates/wallet-core/src/nft/`: discovery through Starkscan or the person's
   indexer, every candidate re-proven through `owner_of` before the gallery shows it, metadata
   normalised and bounded, both transfers through `TransferPlan` under P9's review, watched NFTs in
-  the host's preferences store, the gallery merge in the core (`GalleryRun`). Images only: no
+  the host's preferences store, the gallery merge in the core (`GalleryRun`, at most five
+  re-proofs at once). A watch or a send needs the core's own ownership read; the watched-list
+  exports refuse while locked; a metadata fetch is `https` only. Images only: no
   animation crosses to mobile, which has no sandbox to run an HTML document in. Matched by
   decision (2026-11-27): the send names its recipient in decimal, and art URLs are read and shown
   as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
@@ -618,18 +637,29 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   public withdrawals against the review, rechecks the pool fee and proof window, and persists the
   exact call commitment and its `WriteOnce` slots before one write; a lost or uncorrelated answer
   leaves the claim guarded by L1-finalized slot reads, and an error with no usable hash is an
-  unknown outcome. *Departure*: a shortfall counts the relay fee too
-  (`InsufficientFunds { token_symbol }`), since the relay takes it from the same balance.
+  unknown outcome. Single-signer software accounts on mainnet only; a converted fee uses fresh
+  independent prices, falling back to STRK; the review is consumed once. *Departure*: a shortfall
+  counts the relay fee too (`InsufficientFunds { token_symbol }`), since the relay takes it from
+  the same balance.
 - *Multisig.* A shared viewing key per multisig, chain and pool (existing vault records; the
   existing key is kept on conflict); a job short of its threshold is held (`HeldProof`, redacted
   and restored only at the key slot) and resumed under a new scope claim, with a changed signer
   set or an expired proof window or quote requiring a fresh review; register and shield through a
-  proof-bearing multisig INVOKE; relayed spends freeze their fee before collection. Only the
-  wallet holding the matching local proof bytes can submit; proof bytes never leave the device.
+  proof-bearing multisig INVOKE; relayed spends freeze their fee before collection. Sharing with
+  at least one co-owner is required when co-owners exist; the local proof is made durable before
+  the intent is shared; authority, nonce, fee bounds and proof window are rechecked and the write
+  journaled before broadcast; co-owner pool writes seen in signed intents hold a later proof
+  until their state matures. Only the wallet holding the matching local proof bytes can submit;
+  proof bytes never leave the device, and the shared viewing scalar stays in Rust apart from the
+  privacy service requests (`ffi_surface` keeps both off the surface).
+- *Dapp requests.* A balance disclosure begins after consent and returns only the approved token
+  scope; a shadow scope's use is recorded in the vault before disclosure or relay handoff.
 - *Following upstream.* The port moves only when the extension's SDK pin does; every bump diffs
   the ported files in `sdk/src`, regenerates the fixtures and ports the diff, and an unchanged
   fixture over a changed SDK is still a review item. A known trap: the SDK's randomness depends on
   `@noble/curves` 1.7.0 reading 48 bytes little-endian in `mapHashToField` (`privacy::entropy`).
+- *Live smoke.* `strk20_live_smoke.rs` is ignored by default and refused under CI; it submits only
+  with `STRK20_SMOKE_SUBMIT` and a fee cap, from a dev wallet whose owner confirms each transaction.
 - *Capabilities.* `privacy::CAPABILITIES` stays false until the app journeys and a
   maintainer-authorized mainnet smoke of each submitted action (explicit amount and fee caps) pass.
 
@@ -934,7 +964,12 @@ Questions this plan once held open, now settled.
   does not seed USDC and ETH and STRK keep no `removable` field; native USDC never counts against
   the added-token cap (`cap_exempt_tokens`), other curated tokens do.
 - **Guardian and 2FA removal** (A14, 2026-12-08). Ported for exactly three fixed self-calls, through
-  `Invoke::recovery` (never by relaxing `invoke::check`), with the key-custody review. *Departures*:
+  `Invoke::recovery` (never by relaxing `invoke::check`), with the key-custody review. The host
+  picks the Ready step from Home's verdict; the plan refuses "The recovery step changed" if the
+  live step differs at review or submit, and submit refuses if the escape's kind or `ready_at`
+  moved; the review shows `min(floor(spend × 3/2), cap)` (5 and 100 STRK caps) and submit is held
+  to it; one `SendFailureCode::RecoveryRefused` with a closed reason id; Ledger refused before any
+  read; undeployed Braavos included in Home's verdict. *Departures*:
   Confirm is the acknowledgement of the reviewed escape; an undeployed account has nothing to
   remove; a 12-hour-limit revert ends as the node's error; the backup guardian is read once; the
   plan neither waits for the transaction nor re-reads the escape after it.

@@ -104,6 +104,8 @@ generator (a fixture is never written by hand):
 - A8: the `SignerLinked` read against `getArgentMultisigSignerPublicKeys` (the request sequence,
   the decoded keys and unsupported signers over a page set with a Stark key, a `webauthn` signer,
   an outsider GUID and a second page, and its refusals).
+- Multisig class check: Bramble's catalog to carry `ARGENT_MULTISIG_CONTRACT.compiledClassHash`;
+  until then `class_declared.rs`'s literal is the pin.
 - A10: a `connect` line in `scripts/mobile-parity-dapp/` (a switch to the active network answers
   `true`, to another queues a card), routed through `chain::switch_chain` in
   `dapp_connect_parity.rs`.
@@ -160,7 +162,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
   key-custody sign-off 2026-12-09).
 - A16 Remote feature flags: A16a #313, A16b #314.
 - A17 Sponsored account deployment: #305–#307.
-- A18 Relay rows for a site's outside execution: #303, #304 (fixture Bramble `0e9c04682`).
+- A18 Relay rows for a site's outside execution: #303, #304 (fixture Bramble #1163, `0e9c04682`).
 - A19 STRK20 requests from a site: #297, #298 (Bramble #1158).
 - A20 A refresh looks up stale signed intents: #296 (Bramble #1157).
 
@@ -212,7 +214,8 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   each app and reopening while waiting; then a maintainer-authorized smoke (a 2-of-2 the
   maintainer deploys, explicit caps, each transaction confirmed). The apps must wire
   `confirm_multisig_strk20_key_shared`.
-- Follow-ups: site-prepared proofs, deposit-bearing invoke batches, shadow balance scans and
+- Follow-ups: site-prepared proofs (`wallet_strk20PrepareInvoke` and a proof-bearing
+  `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, shadow balance scans and
   sweeps, and the mobile dapp journeys.
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
   routing. Checking `proof_facts` against the proof bytes (#182 decision 3) needs an approved
