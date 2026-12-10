@@ -77,3 +77,54 @@ fn the_callset_card_names_only_reviewed_fields() {
         ]
     );
 }
+
+/// The typed-data relay round's exports, pinned: none takes or returns proof bytes, a key or the
+/// typed data's hash to sign, and the invite card names only reviewed fields.
+#[test]
+fn the_relay_round_exports_carry_only_reviewed_fields() {
+    let source = sources()
+        .into_iter()
+        .find(|(file, _)| file == "privacy/callsets/relay_round.rs")
+        .map(|(_, source)| source)
+        .expect("relay_round.rs");
+    let signatures: Vec<_> = exported_signatures(&source)
+        .into_iter()
+        .map(|exported| exported.signature)
+        .collect();
+    assert_eq!(
+        signatures,
+        [
+            "fn multisig_strk20_relay_invites( &self, multisig_id: String, \
+             read: Arc<MultisigAuthorityRead>, tokens: Arc<TokenPreferences>, now: u64, ) \
+             -> Result<Vec<Strk20RelayInviteReview>, CoreError>",
+            "fn sign_multisig_strk20_relay( &self, id: String, signer_account_id: String, \
+             read: Arc<MultisigAuthorityRead>, tokens: Arc<TokenPreferences>, now: u64, ) \
+             -> Result<Strk20RelayInviteReview, CoreError>",
+            "fn share_multisig_strk20_relay( &self, id: String, \
+             read: Arc<MultisigAuthorityRead>, now: u64, ) \
+             -> Result<MultisigStrk20KeyShare, CoreError>",
+        ]
+    );
+    let body = source
+        .split("pub struct Strk20RelayInviteReview {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .expect("Strk20RelayInviteReview");
+    let fields: Vec<_> = body
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub "))
+        .filter_map(|line| line.split(':').next())
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "id",
+            "account_id",
+            "title",
+            "lines",
+            "threshold",
+            "signed",
+            "offer"
+        ]
+    );
+}
