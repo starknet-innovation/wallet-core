@@ -79,7 +79,7 @@ pub enum Strk20CallSetOffer {
 
 // The caller holds the maturity lock and the unlocked session.
 pub(super) fn remove_account(dir: &std::path::Path, id: &str) -> Result<(), CoreError> {
-    relay_invite::Store::load(dir)?.remove_account(dir, id)?;
+    relay_invite::remove_account(dir, id)?;
     Store::load(dir)?.remove_account(dir, id)
 }
 

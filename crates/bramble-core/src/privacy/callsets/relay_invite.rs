@@ -369,32 +369,41 @@ impl Store {
             },
             None => invite.clone(),
         };
+        let mut next = self.invites.clone();
         if let Some(at) = at {
-            self.invites[at] = merged.json();
+            next[at] = merged.json();
         } else {
-            let own: Vec<usize> = (0..self.invites.len())
-                .filter(|at| {
-                    Self::account_of(&self.invites[*at]).as_deref() == Some(&invite.account_id)
-                })
+            let own: Vec<usize> = (0..next.len())
+                .filter(|at| Self::account_of(&next[*at]).as_deref() == Some(&invite.account_id))
                 .collect();
             if own.len() >= MAX_ROWS {
                 let evictable = own.into_iter().find(|at| {
-                    js::parse(&self.invites[*at])
+                    js::parse(&next[*at])
                         .and_then(|value| Invite::read(&value, network))
                         .is_none_or(|old| old.fragments.len() >= old.threshold as usize)
                 });
                 let Some(victim) = evictable else {
                     return Ok(Upsert::Full);
                 };
-                self.invites.remove(victim);
+                next.remove(victim);
             }
-            self.invites.push(merged.json());
+            next.push(merged.json());
         }
-        public_store::write(dir, FILE, self)?;
+        let next = Self {
+            version: 1,
+            invites: next,
+        };
+        // Never write what `load` would refuse to read back.
+        let bytes = serde_json::to_vec(&next).map_or(u64::MAX, |bytes| bytes.len() as u64);
+        if bytes > public_store::MAX_FILE_BYTES {
+            return Ok(Upsert::Full);
+        }
+        public_store::write(dir, FILE, &next)?;
+        *self = next;
         Ok(Upsert::Stored)
     }
 
-    pub(crate) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+    fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
         let before = self.invites.len();
         self.invites
             .retain(|text| Self::account_of(text).as_deref() != Some(id));
@@ -402,5 +411,14 @@ impl Store {
             public_store::write(dir, FILE, self)?;
         }
         Ok(())
+    }
+}
+
+/// Drops `id`'s invites. A store that does not read back is removed whole: it holds no secret,
+/// and removing a multisig (or a wallet) must not wait on it.
+pub(crate) fn remove_account(dir: &Path, id: &str) -> Result<(), CoreError> {
+    match Store::load(dir) {
+        Ok(mut store) => store.remove_account(dir, id),
+        Err(_) => public_store::remove(dir, FILE),
     }
 }

@@ -33,7 +33,7 @@ pub const MULTISIG_INTENTS: &str = "multisig-intents.json";
 /// all but the flag in its preferences rather than the vault, and the flag is mobile's own.
 pub const PREFERENCES: &str = "preferences.json";
 /// Largest metadata file the core will read.
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 fn unreadable(file: &str) -> CoreError {
     CoreError::Storage {

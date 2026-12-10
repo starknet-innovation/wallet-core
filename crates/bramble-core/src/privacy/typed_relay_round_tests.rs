@@ -358,3 +358,46 @@ fn a_lock_during_the_sync_stops_it_before_the_invite_is_kept() {
     core.unlock(PASSWORD.into()).unwrap();
     assert!(round.cards(1, NOW).is_empty());
 }
+
+#[test]
+fn an_unreadable_invite_store_does_not_stop_removing_the_multisig() {
+    let round = Round::new();
+    let core = &round.pair.wallets[1];
+    let file = round.pair.dirs[1]
+        .path()
+        .join(crate::privacy::callsets::relay_invite::FILE);
+    for junk in [
+        "{not json".to_string(),
+        r#"{"version":2,"invites":[]}"#.into(),
+    ] {
+        std::fs::write(&file, junk).unwrap();
+        core.remove_multisig(round.pair.record.id.clone()).unwrap();
+        assert!(
+            !file.exists(),
+            "the unreadable store is dropped, it holds no secret"
+        );
+        core.add_multisig(round.pair.read.clone(), None).unwrap();
+    }
+}
+
+#[test]
+fn the_invite_store_never_grows_past_what_it_can_read_back() {
+    let round = Round::new();
+    let file = round.pair.dirs[1]
+        .path()
+        .join(crate::privacy::callsets::relay_invite::FILE);
+    // Another multisig's row fills the file to just under the read cap.
+    let store = |pad: usize| {
+        let row = json!({"accountId": "SN_MAIN:0x1", "pad": "x".repeat(pad)}).to_string();
+        json!({"version": 1, "invites": [row]}).to_string()
+    };
+    let empty = store(0).len();
+    let store = store(1024 * 1024 - 500 - empty);
+    assert_eq!(store.len(), 1024 * 1024 - 500);
+    std::fs::write(&file, &store).unwrap();
+    let outcome = round
+        .pair
+        .import(&round.wrap(&round.honest()), &round.pair.guids);
+    assert_eq!(outcome.received, 0, "full: the wrap waits");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), store);
+}
