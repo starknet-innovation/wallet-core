@@ -52,11 +52,11 @@ mod tests {
                     Some("passphrase"),
                 )
                 .unwrap();
-                krusty_kms::derive_argent_legacy_private_key(PHRASE, 0, 0).unwrap();
+                krusty_kms::derive_argent_legacy_secret_key(PHRASE, 0, 0).unwrap();
                 let hash = crate::Felt::from(7u8);
                 krusty_kms::sign_stark_hash(pair.private_key.expose_secret(), &hash).unwrap();
-                let key = krusty_kms::derive_nostr_private_key(PHRASE, 0, 0, None).unwrap();
-                let peer = krusty_kms::derive_nostr_private_key(PHRASE, 1, 0, None).unwrap();
+                let key = krusty_kms::derive_nostr_secret_key(PHRASE, 0, 0, None).unwrap();
+                let peer = krusty_kms::derive_nostr_secret_key(PHRASE, 1, 0, None).unwrap();
                 let peer = krusty_kms::nostr_public_key(&peer).unwrap();
                 let peer: String = peer.iter().map(|b| format!("{b:02x}")).collect();
                 krusty_kms::wrap_nostr_application_data_at(&key, &peer, "id", "{}", 1).unwrap();
