@@ -133,9 +133,8 @@ Smaller follow-ups here:
   starknet.js signs (fails closed).
 - P8: when the extension defines its Ledger viewing-key ceremony (`ledger-strk20-typed-data-v1`),
   port it, Krusty deriving the key, before P15 runs on a Ledger account. Android USB later.
-- Housekeeping: `bramble-core` doc comments cite `docs/nostr-multisig.md`, which is Bramble's; the
-  hide rule counts only operated accounts toward the last visible one, where the extension counts
-  every account.
+- Housekeeping: the hide rule counts only operated accounts toward the last visible one, where
+  the extension counts every account.
 - Process: the key-custody second review of #13, #19, #20, #22, #25 and #31 (`envelope.rs`,
   `container.rs`, `send/sign.rs`, `send/plan*.rs`) was recorded as not done on 2026-11-10; nothing
   since records it.
