@@ -102,14 +102,11 @@ check_guardrails() {
   done < <(git ls-files 'crates/bramble-core/tests/*.rs' | grep -v '/tests/.*/')
 
   # 7. Every `*.rs` the docs name in backticks exists: a bare name matches it in any directory,
-  #    `x.rs` matches `x/mod.rs`, and `*` and `{a, b}` read as the shell reads them. The plan's
-  #    history also names files of Bramble's old mobile crate, which never lived here.
+  #    `x.rs` matches `x/mod.rs`, and `*` and `{a, b}` read as the shell reads them.
   local rs re name nl=$'\n'
-  local gone=" kms_accounts.rs account_catalog.rs recovery_advisory.rs multisig_constants.rs migrations.rs migrations_tests.rs tests/migration.rs "
   rs="$nl$(git ls-files '*.rs')$nl"
   while IFS=: read -r file line name; do
     re="${name//[\` ]/}"
-    [[ "$file" == docs/PLAN.md && "$gone" == *" $re "* ]] && continue
     re="${re//./\\.}" re="${re//\*/[^/$nl]*}" re="${re/\{/(}" re="${re/\}/)}" re="${re//,/|}"
     re="[/$nl]${re%\\.rs}(\\.rs|/mod\\.rs)$nl"
     [[ "$rs" =~ $re ]] || fail "$file:$line: $name names no file in the repo"
