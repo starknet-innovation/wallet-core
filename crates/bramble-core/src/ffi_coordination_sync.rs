@@ -47,7 +47,8 @@ pub(crate) struct Importing {
     queue: VecDeque<Queued>,
     pending: Option<(Queued, Arc<MultisigStateRead>, ClockReading)>,
     receipted: Vec<String>,
-    /// Wraps that do not open under this wallet's coordination key, and never will: receipted
+    /// Authentic wraps that do not open under this wallet's coordination key, and never will
+    /// (a forged one is never kept): receipted
     /// after `receipted` (so the seen cap drops them first) but not counted as received.
     unopened: Vec<String>,
     intent_ids: Vec<String>,
@@ -172,10 +173,12 @@ fn is_final(refusal: &ImportRefusal) -> bool {
 #[uniffi::export]
 impl WalletCore {
     /// Opens the unseen candidates the relays returned and starts importing the trusted ones
-    /// over the person's tracked `tokens` (the review's, as `import_multisig_intent`). A wrap
-    /// that does not open is receipted without being counted: it never will open, and left unseen
-    /// fifty of them would fill every later sync's candidates (audit M2; the extension skips
-    /// them). Returns the first read to drive, or `Done`.
+    /// over the person's tracked `tokens` (the review's, as `import_multisig_intent`). An
+    /// authentic wrap that does not open is receipted without being counted: it never will open,
+    /// and left unseen fifty of them would fill every later sync's candidates (audit M2; the
+    /// extension skips them). A forged wrap (its id or signature does not verify) is dropped
+    /// unreceipted, since it may carry a real share's id. Returns the first read to drive, or
+    /// `Done`.
     /// A lock, or a new session, before `Done` stops the sync with `Locked` and records nothing.
     pub fn coordination_sync_open(
         &self,
@@ -207,9 +210,11 @@ impl WalletCore {
             oldest_retryable: None,
             now: plan.now,
         };
+        // A forged wrap is dropped, never receipted: it may reuse a real share's id, which a
+        // receipt would then skip as seen. Only an authentic one that does not open is final.
         for event in candidates
             .iter()
-            .filter(|event| !plan.seen.contains(&event.id))
+            .filter(|event| !plan.seen.contains(&event.id) && nostr::is_authentic(event))
         {
             let Some(mut opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
             else {

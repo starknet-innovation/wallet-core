@@ -89,11 +89,15 @@ mechanism, export and tag, then the mobile PR.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
-    wraps that never open and drops wraps dated more than an hour ahead.
-  - M2's known limit: a wrap's event id is not verified, so a hostile relay can send junk under
-    a real share's id; the junk is receipted and the real share then skipped as seen. The fix
-    verifies the event before receipting it, over Krusty's `verify_nostr_event` (krusty-kms#295,
-    exported in 4.2.0, now pinned), never a local copy.
+    authentic wraps that never open, drops forged ones unreceipted, and drops wraps dated more
+    than an hour ahead. Its receipting must verify each wrap first (Krusty's
+    `verify_nostr_event`), or a relay can poison a real share's id.
+  - Done: M2's known limit (a hostile relay's junk under a real share's id was receipted, and
+    the real share then skipped as seen). `coordination_sync_open` drops a wrap whose id or
+    signature does not verify (`nostr::verify_event`, over Krusty 4.2.0's
+    `verify_nostr_event`, krusty-kms#295) without receipting it; only an authentic wrap that
+    does not open is receipted. The sync judge stays the extension's: public relays refuse a
+    badly signed event, so only a hostile relay serves forgeries, in its own lane.
 - **Mobile adopts `v0.16.0` to `v0.18.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
