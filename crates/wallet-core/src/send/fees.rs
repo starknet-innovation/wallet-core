@@ -276,7 +276,7 @@ pub fn format_fri(raw: &U256) -> String {
     }
 }
 
-/// `formatFeeEstimate`: FRI as STRK, any other unit as "<n> <UNIT>".
+/// `formatFeeEstimate`: FRI as STRK, any other unit as `<n> <UNIT>`.
 pub fn fee_amount(quote: &FeeQuote) -> FeeAmount {
     let display = match quote.unit {
         FeeUnit::Fri => format_fri(&quote.spend),
