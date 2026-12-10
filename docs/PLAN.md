@@ -19,9 +19,9 @@ Decisions, 2026-11-09:
 - UniFFI for every binding, including JavaScript through `uniffi-bindgen-react-native`'s `wasm2`
   flavour. That tool is pre-production; the Rust surface does not depend on it, so the JS layer can
   move to wasm-bindgen directly (or whatever UniFFI's own JS backend becomes) without touching Rust.
-- Krusty KMS is compiled in (`krusty-kms =3.1.0`; `=3.2.0` since K2, #105). The extension drops
+- Krusty KMS is compiled in (`krusty-kms =3.1.0`; `=3.2.0` since K2, #105; `=4.2.0` since the M2 follow-up). The extension drops
   `@starknetfoundation/krusty-kms-wasm`; one Krusty, one pin, checked by `core_info()`.
-- `starknet-types-core` stays at `=0.2.4`, the version Krusty 3.1.0 and 3.2.0 build on. `Felt` crosses the
+- `starknet-types-core` stays at `=0.2.4`, the version Krusty 3.1.0 through 4.2.0 build on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It moves
   to 1.x only in the same change as a deliberate Krusty bump, never on its own.
 - The extension's vault schema (v12) is the target. Mobile's own vault payload migrates into it.
@@ -89,11 +89,15 @@ mechanism, export and tag, then the mobile PR.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, merged as #315, #316 and #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
-    wraps that never open and drops wraps dated more than an hour ahead.
-  - M2's known limit: a wrap's event id is not verified, so a hostile relay can send junk under
-    a real share's id; the junk is receipted and the real share then skipped as seen. The fix
-    verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
-    `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
+    authentic wraps that never open, drops forged ones unreceipted, and drops wraps dated more
+    than an hour ahead. Its receipting must verify each wrap first (Krusty's
+    `verify_nostr_event`), or a relay can poison a real share's id.
+  - Done: M2's known limit (a hostile relay's junk under a real share's id was receipted, and
+    the real share then skipped as seen). `coordination_sync_open` drops a wrap whose id or
+    signature does not verify (`nostr::verify_event`, over Krusty 4.2.0's
+    `verify_nostr_event`, krusty-kms#295) without receipting it; only an authentic wrap that
+    does not open is receipted. The sync judge stays the extension's: public relays refuse a
+    badly signed event, so only a hostile relay serves forgeries, in its own lane.
 - **Mobile adopts `v0.16.0` to `v0.18.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
@@ -102,7 +106,8 @@ mechanism, export and tag, then the mobile PR.
   carries `RecoverySelection.address`, written after a fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before
   enabling it, as the extension asks.
 - **P15**: turn `CAPABILITIES` on (its own change), a single-signer flow that requests the
-  typed-data relay (4c's mechanism is in), and the authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
+  typed-data relay (4c's mechanism is in), and the authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)). A Sepolia run of
+  the smoke is blocked on Bramble shipping Sepolia routes (see that section's *Left*).
 - **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
   `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
   from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,
@@ -2060,7 +2065,19 @@ Features, smallest and least dependent first:
     Order: generator with 4a, then 4b, then step 5's send and unshield exports, then the
     fixture copy and adversarial tests, then the smoke. 4c's mechanism is done; its flows wait
     on a batch that requests the typed-data route.
-  - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
+  - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing, and the
+    extension ships none: `DEFAULT_STRK20_NETWORKS` holds `SN_MAIN` only (Bramble
+    `packages/features/privacy/src/config.ts:111-123` at `914725f7d`; an absent network fails
+    closed, and #951 made Sepolia's no-pool state quiet on purpose), so the generated
+    `privacy.json` routes mainnet only. Never pin hand-written Sepolia values here. Unblocking
+    takes, in order: a deployed Sepolia pool with discovery and prover behind the gateway;
+    Bramble adding `SN_SEPOLIA` to `DEFAULT_STRK20_NETWORKS`; Bramble's mobile privacy
+    generator emitting `proverUrl` (today `privacy.json` carries none and `bramble-core` uses
+    `strk20::MAINNET_PROVER` for every network, `privacy/proof_host.rs`); then the regenerated
+    `privacy.json` copied unchanged, and `bramble-core` reading the prover per network. The pool
+    and discovery then route with no Rust change (`privacy/config.rs` already maps
+    `SN_SEPOLIA`). Shadow invokes stay mainnet-only, as in the extension (no Sepolia
+    anonymizer). Checked 2026-12-10. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).
     The crates.io verifier `stwo-privacy-circuit-verify` 1.3.1 uses a different proof header and

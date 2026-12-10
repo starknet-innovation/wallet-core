@@ -33,6 +33,12 @@ pub fn open(mnemonic: &str, event: &NostrEvent) -> Option<NostrApplicationData> 
     open_at(mnemonic, 0, event)
 }
 
+/// Whether a relay-delivered wrap is authentic (its id and signature verify), whoever it is for.
+/// Only an authentic wrap's id may be receipted: a forged one may reuse a real share's id.
+pub fn is_authentic(event: &NostrEvent) -> bool {
+    wallet_core::nostr::verify_event(event).is_ok()
+}
+
 /// [`open`] with the coordination key at Nostr address `index`.
 pub fn open_at(mnemonic: &str, index: u32, event: &NostrEvent) -> Option<NostrApplicationData> {
     wallet_core::open_nostr_event(mnemonic, index, 0, event, None).ok()

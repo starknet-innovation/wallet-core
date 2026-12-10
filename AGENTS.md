@@ -371,7 +371,8 @@ Grep first; extend in place rather than adding a sibling.
   `is_custom_rpc_url`; the endpoint redactor `redact_endpoints` sits beside it), relay selection, frame parsing, gift-wrap batches and
   publishing (`relay.rs`: `valid_relay_urls`, `parsed_gift_wraps`, `PublishJudge`,
   `publish_many_nostr_gift_wraps`), the paged sync (`sync::SyncJudge`) and the sync window
-  (`sync_window.rs`). Bramble's numbers for them (`RELAY_LIMITS`, `SYNC_LOOKBACKS`) and its
+  (`sync_window.rs`). Whether a relay's wrap is authentic is `nostr::verify_event`; nothing is
+  recorded against a wrap's id until it passes. Bramble's numbers for them (`RELAY_LIMITS`, `SYNC_LOOKBACKS`) and its
   recipient and sender rules are `bramble-core`'s `coordination.rs`. Who a share goes to and its
   wraps are `coordination::share` (`cosigner_recipients`, `cosigner_wraps`, for the intent and
   STRK20 shares alike); sharing an intent is `WalletCore::share_multisig_intent`, published

@@ -217,12 +217,9 @@ pub fn derive_argent_legacy_keypair(
 ) -> Result<StarkXOnlyKeypair, Error> {
     check_derivation_input(mnemonic, None)?;
     scrubbed(|| {
-        // Krusty returns this key as a plain `Felt`; it moves straight into a `SecretFelt`.
         let key = checked_secret(
-            SecretFelt::new(
-                krusty_kms::derive_argent_legacy_private_key(mnemonic, address_index, 0)
-                    .map_err(|_| Error::kms("derive"))?,
-            ),
+            krusty_kms::derive_argent_legacy_secret_key(mnemonic, address_index, 0)
+                .map_err(|_| Error::kms("derive"))?,
             "derive",
         )?;
         let public =
@@ -366,12 +363,10 @@ pub fn derive_strk20_viewing_key(
             return Err(Error::invalid("invalid viewing-key input"));
         }
     }
-    // Krusty returns the viewing key as a plain `Felt`; it moves straight into a `SecretFelt`.
     scrubbed(|| {
-        let viewing_key = SecretFelt::new(
-            krusty_kms::derive_scoped_strk20_viewing_key(key, chain_id, pool_address)
-                .map_err(|_| Error::kms("viewing key"))?,
-        );
+        let viewing_key =
+            krusty_kms::derive_scoped_strk20_secret_viewing_key(key, chain_id, pool_address)
+                .map_err(|_| Error::kms("viewing key"))?;
         checked_secret(viewing_key, "viewing key")
     })
 }

@@ -9,9 +9,7 @@ use zeroize::Zeroize;
 
 use wallet_core::accounts::multisig_records::Authority;
 use wallet_core::nostr::sync_window::{is_wrap_past_retry, retryable_synced_at};
-use wallet_core::send::multisig_import::ImportError;
 use wallet_core::send::multisig_intent::{IntentPackage, IntentState, SigningIntent};
-use wallet_core::send::multisig_review::CallReviewError;
 
 use crate::clock::ClockReading;
 use crate::coordination::{self, Checkpoint};
@@ -21,6 +19,8 @@ use crate::ffi_coordination::{
 use crate::multisig_rpc::MultisigStateRead;
 #[path = "ffi_coordination_authority.rs"]
 mod authority;
+#[path = "ffi_coordination_settle.rs"]
+mod settle;
 use crate::multisig_store::{self, Record};
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
@@ -30,6 +30,7 @@ use crate::privacy::callsets::{relay_invite, Authorization, Received};
 use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_intents, nostr, CoreError, WalletCore};
 use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
+use settle::{has_update, is_final};
 use wallet_core::js::json::JsValue;
 
 /// A trusted package waiting for its read.
@@ -48,7 +49,8 @@ pub(crate) struct Importing {
     queue: VecDeque<Queued>,
     pending: Option<(Queued, Arc<MultisigStateRead>, ClockReading)>,
     receipted: Vec<String>,
-    /// Wraps that do not open under this wallet's coordination key, and never will: receipted
+    /// Authentic wraps that do not open under this wallet's coordination key, and never will
+    /// (a forged one is never kept): receipted
     /// after `receipted` (so the seen cap drops them first) but not counted as received.
     unopened: Vec<String>,
     intent_ids: Vec<String>,
@@ -142,54 +144,15 @@ fn triage(
     authority::triage_intent(opened, saved, record, stored)
 }
 
-/// `sharedIntentHasUpdate`: the package is new here, or adds a signer to a collecting or ready
-/// intent.
-fn has_update(current: Option<&SigningIntent>, incoming: &SigningIntent) -> bool {
-    let Some(current) = current else {
-        return true;
-    };
-    matches!(current.state, IntentState::Collecting | IntentState::Ready)
-        && incoming.signatures.iter().any(|signature| {
-            !current
-                .signatures
-                .iter()
-                .any(|stored| stored.public_key == signature.public_key)
-        })
-}
-
-/// `FINAL_IMPORT_REFUSALS`, plus the call-safety refusals the extension throws
-/// (`requireSafeArgentMultisigCalls`, the signer-change review), which it settles as final too.
-/// Anything else (a read that did not finish, a call this wallet may accept once it trusts more,
-/// a full store, storage) is opened again by a later sync.
-fn is_final(refusal: &ImportRefusal) -> bool {
-    match refusal {
-        ImportRefusal::Import(
-            ImportError::AuthorityUnavailable
-            | ImportError::UnsupportedClass
-            | ImportError::ReadForAnotherAccount
-            | ImportError::Review(
-                CallReviewError::MissingCurrentConfig
-                | CallReviewError::PoisonedRecipient
-                | CallReviewError::PoisonedSpender,
-            ),
-        ) => false,
-        ImportRefusal::Import(_) => true,
-        ImportRefusal::Wallet(CoreError::InvalidInput { reason }) => [
-            "Argent multisig intent invalid",
-            "Argent multisig intent conflict",
-        ]
-        .contains(&reason.as_str()),
-        ImportRefusal::Wallet(_) => false,
-    }
-}
-
 #[uniffi::export]
 impl WalletCore {
     /// Opens the unseen candidates the relays returned and starts importing the trusted ones
-    /// over the person's tracked `tokens` (the review's, as `import_multisig_intent`). A wrap
-    /// that does not open is receipted without being counted: it never will open, and left unseen
-    /// fifty of them would fill every later sync's candidates (audit M2; the extension skips
-    /// them). Returns the first read to drive, or `Done`.
+    /// over the person's tracked `tokens` (the review's, as `import_multisig_intent`). An
+    /// authentic wrap that does not open is receipted without being counted: it never will open,
+    /// and left unseen fifty of them would fill every later sync's candidates (audit M2; the
+    /// extension skips them). A forged wrap (its id or signature does not verify) is dropped
+    /// unreceipted, since it may carry a real share's id. Returns the first read to drive, or
+    /// `Done`.
     /// A lock, or a new session, before `Done` stops the sync with `Locked` and records nothing.
     pub fn coordination_sync_open(
         &self,
@@ -221,9 +184,11 @@ impl WalletCore {
             oldest_retryable: None,
             now: plan.now,
         };
+        // A forged wrap is dropped, never receipted: it may reuse a real share's id, which a
+        // receipt would then skip as seen. Only an authentic one that does not open is final.
         for event in candidates
             .iter()
-            .filter(|event| !plan.seen.contains(&event.id))
+            .filter(|event| !plan.seen.contains(&event.id) && nostr::is_authentic(event))
         {
             let Some(mut opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
             else {

@@ -174,8 +174,7 @@ fn private_key(
     passphrase: Option<&str>,
 ) -> Result<Zeroizing<[u8; 32]>, Error> {
     check_derivation_input(mnemonic, passphrase)?;
-    krusty_kms::derive_nostr_private_key(mnemonic, address_index, account_index, passphrase)
-        .map(Zeroizing::new)
+    krusty_kms::derive_nostr_secret_key(mnemonic, address_index, account_index, passphrase)
         .map_err(|_| Error::kms("nostr key"))
 }
 
@@ -252,11 +251,31 @@ pub fn open_nostr_application_data(
     open_nostr_event(mnemonic, address_index, account_index, &event, passphrase)
 }
 
-/// Opens one parsed gift wrap addressed to this wallet. The event is re-serialised from its fields,
-/// as the extension hands Krusty `JSON.stringify(event)`, and that text must pass the extension's
-/// grammar and be kind 1059 before Krusty sees it (the fields are public, so a caller can build an
-/// event that never passed it). Krusty's signature and rumor checks and the output bounds all fail
-/// closed, since a relay event is untrusted.
+/// The event as the extension hands it to Krusty, `JSON.stringify(event)`, once that text passes
+/// the extension's grammar and is kind 1059 (the fields are public, so a caller can build an
+/// event that never passed it).
+fn wrap_json(event: &NostrEvent) -> Result<String, Error> {
+    serde_json::to_string(event)
+        .ok()
+        .filter(|json| parse_event_json(json).is_some_and(|e| e.kind == GIFT_WRAP_KIND))
+        .ok_or_else(|| Error::invalid("invalid nostr gift wrap"))
+}
+
+/// Whether a relay-delivered gift wrap is authentic: its id matches its contents and its BIP-340
+/// signature over that id is valid (Krusty's `verify_nostr_event`). Says nothing of whom it is
+/// for or whether it opens. A wrap that fails here was forged, maybe under a real wrap's id, so
+/// nothing may be recorded against its id.
+pub fn verify_event(event: &NostrEvent) -> Result<(), Error> {
+    let json = wrap_json(event)?;
+    match krusty_kms::verify_nostr_event(&json) {
+        Ok(id) if id == event.id => Ok(()),
+        _ => Err(Error::kms("nostr verify")),
+    }
+}
+
+/// Opens one parsed gift wrap addressed to this wallet, re-serialised as [`wrap_json`] does.
+/// Krusty's signature and rumor checks and the output bounds all fail closed, since a relay event
+/// is untrusted.
 pub fn open_nostr_event(
     mnemonic: &str,
     address_index: u32,
@@ -264,10 +283,7 @@ pub fn open_nostr_event(
     event: &NostrEvent,
     passphrase: Option<&str>,
 ) -> Result<NostrApplicationData, Error> {
-    let json = serde_json::to_string(event)
-        .ok()
-        .filter(|json| parse_event_json(json).is_some_and(|e| e.kind == GIFT_WRAP_KIND))
-        .ok_or_else(|| Error::invalid("invalid nostr gift wrap"))?;
+    let json = wrap_json(event)?;
     let opened = scrubbed(|| {
         let key = private_key(mnemonic, address_index, account_index, passphrase)?;
         krusty_kms::open_nostr_application_data(&key, &json).map_err(|_| Error::kms("nostr open"))
@@ -356,5 +372,45 @@ mod tests {
         built.sig = "C".repeat(128);
         let err = open_nostr_event(phrase, 0, 0, &built, None);
         assert!(matches!(err, Err(Error::InvalidInput { .. })));
+    }
+
+    #[test]
+    fn verify_accepts_only_an_authentic_event() {
+        let phrase = "habit hope tip crystal because grunt nation idea electric witness alert like";
+        let other = derive_nostr_public_key(phrase, 3, 0, None).unwrap();
+        let wrapped =
+            wrap_nostr_application_data(phrase, 1, 0, &other, "id", "{}", 1_000, None).unwrap();
+        let wrap = parse_event_json(&wrapped).unwrap();
+        // Authentic, though not for this wallet's key: verifying is not opening.
+        assert_eq!(verify_event(&wrap), Ok(()));
+        assert!(open_nostr_event(phrase, 0, 0, &wrap, None).is_err());
+
+        let mut forged = wrap.clone();
+        forged.content = "x".into();
+        assert!(
+            matches!(verify_event(&forged), Err(Error::Kms { .. })),
+            "content"
+        );
+        let mut forged = wrap.clone();
+        forged.id = "a".repeat(64);
+        assert!(
+            matches!(verify_event(&forged), Err(Error::Kms { .. })),
+            "id"
+        );
+        let mut forged = wrap.clone();
+        forged.sig = "c".repeat(128);
+        assert!(
+            matches!(verify_event(&forged), Err(Error::Kms { .. })),
+            "signature"
+        );
+        let made_up = event_from_value(&event()).unwrap();
+        assert!(matches!(verify_event(&made_up), Err(Error::Kms { .. })));
+        // Malformed: held to the grammar before Krusty sees it.
+        let mut malformed = wrap;
+        malformed.sig = malformed.sig.to_uppercase();
+        assert!(matches!(
+            verify_event(&malformed),
+            Err(Error::InvalidInput { .. })
+        ));
     }
 }
