@@ -13,13 +13,14 @@ Usage: bash tools/check.sh <mode>...
   quick       fmt + guardrails (the pre-commit hook)
   push        lint (less mobile's test targets) + default-feature tests (the pre-push hook; CI
               runs the rest)
-  rust        fmt + lint + test
-  all         quick + lint + test + deny + secrets + package + wasm (run before handing off)
+  rust        fmt + lint + docs + test
+  all         quick + lint + docs + test + deny + secrets + package + wasm (run before handing off)
 
   fmt         cargo fmt --check
   guardrails  pins in sync, actions SHA-pinned, no print macros in src, 500-line cap
   lint        clippy: default features, mobile (with its tests), mobile profile
               (--no-default-features --features mobile), wasm32
+  docs        rustdoc with warnings denied: default features and the mobile profile
   test        cargo test: test-default, then test-mobile
   test-default  cargo test with default features
   test-mobile   mobile's suite as it ships (--no-default-features --features mobile,testing)
@@ -100,6 +101,20 @@ check_guardrails() {
       || fail "crates/bramble-core/tests/$file.rs: add \`mod $file;\` to tests/integration.rs"
   done < <(git ls-files 'crates/bramble-core/tests/*.rs' | grep -v '/tests/.*/')
 
+  # 7. Every `*.rs` the docs name in backticks exists: a bare name matches it in any directory,
+  #    `x.rs` matches `x/mod.rs`, and `*` and `{a, b}` read as the shell reads them. The plan's
+  #    history also names files of Bramble's old mobile crate, which never lived here.
+  local rs re name nl=$'\n'
+  local gone=" kms_accounts.rs account_catalog.rs recovery_advisory.rs multisig_constants.rs migrations.rs migrations_tests.rs tests/migration.rs "
+  rs="$nl$(git ls-files '*.rs')$nl"
+  while IFS=: read -r file line name; do
+    re="${name//[\` ]/}"
+    [[ "$file" == docs/PLAN.md && "$gone" == *" $re "* ]] && continue
+    re="${re//./\\.}" re="${re//\*/[^/$nl]*}" re="${re/\{/(}" re="${re/\}/)}" re="${re//,/|}"
+    re="[/$nl]${re%\\.rs}(\\.rs|/mod\\.rs)$nl"
+    [[ "$rs" =~ $re ]] || fail "$file:$line: $name names no file in the repo"
+  done < <(grep -oHn '`[^`]*\.rs`' AGENTS.md README.md crates/*/README.md docs/*.md)
+
   ((failed == 0)) || exit 1
   echo "guardrails ok"
 }
@@ -110,6 +125,12 @@ check_lint() {
   [[ "${1:-}" == push ]] || run cargo clippy --all-targets --locked -p bramble-core --no-default-features --features mobile,testing -- -D warnings
   run cargo clippy --locked --no-default-features --features bramble-core/mobile -- -D warnings
   run cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+}
+
+# Default with mobile is a compile_error (raw keys), so mobile is documented as it ships.
+check_docs() {
+  RUSTDOCFLAGS="-D warnings" run cargo doc --workspace --no-deps --locked
+  RUSTDOCFLAGS="-D warnings" run cargo doc --workspace --no-deps --locked --no-default-features --features bramble-core/mobile
 }
 
 check_test_default() { run cargo test --locked --no-fail-fast; }
@@ -154,11 +175,12 @@ for mode in "$@"; do
   case "$mode" in
     quick) check_fmt; check_guardrails ;;
     push) check_lint push; check_test_default ;;
-    rust) check_fmt; check_lint; check_test ;;
-    all) check_fmt; check_guardrails; check_lint; check_test; check_deny; check_secrets; check_package; check_wasm ;;
+    rust) check_fmt; check_lint; check_docs; check_test ;;
+    all) check_fmt; check_guardrails; check_lint; check_docs; check_test; check_deny; check_secrets; check_package; check_wasm ;;
     fmt) check_fmt ;;
     guardrails) check_guardrails ;;
     lint) check_lint ;;
+    docs) check_docs ;;
     test) check_test ;;
     test-default) check_test_default ;;
     test-mobile) check_test_mobile ;;

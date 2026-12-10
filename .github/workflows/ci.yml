@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [quick lint, test-default, test-mobile, package]
+        mode: [quick lint docs, test-default, test-mobile, package]
     name: rust (${{ matrix.mode }})
     runs-on: ubuntu-latest
     steps:
@@ -47,7 +47,7 @@ jobs:
         with:
           key: ${{ matrix.mode }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Unquoted on purpose: "quick lint" is two modes.
+      # Unquoted on purpose: "quick lint docs" is three modes.
       - run: bash tools/check.sh $MODE
         env:
           MODE: ${{ matrix.mode }}
