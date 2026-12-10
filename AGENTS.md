@@ -181,7 +181,8 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
   queue, connect (in the extension's gate order: blocklist, lock, grant), blocklist and phishing
   feed, chain methods. SNIP-12 typed data is `typed_data`; `message_hash_for_chain` is the only
   hash a dapp request gets, through Krusty. A SNIP-9 outside execution
-  (`outside_execution::review_outside_execution`) is reviewed by the invoke route's review
+  (`outside_execution::review_outside_execution`, at `Stage::Queue` and again at `Stage::Sign`)
+  is reviewed by the invoke route's review
   (`send::invoke::verify_calls`, `multisig_review::refuse_poisoned`), never a second one, with
   the invoke route's inputs read before the session hold. The apps reach all of it through
   `bramble-core`'s `dapp_session::DappSession`; grants are written to the vault's
