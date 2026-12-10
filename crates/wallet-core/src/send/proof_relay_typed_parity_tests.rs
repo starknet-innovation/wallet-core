@@ -236,11 +236,36 @@ fn a_single_signers_submit_body_is_the_extensions() {
         &signature[0],
         &signature[1]
     ));
-    let signed = SignedInvoke {
-        user_address: p.single,
-        typed_data: plan["typedData"].clone(),
-        signature,
+    let review = &plan["authorization"];
+    let window = Window {
+        execute_after: u64::try_from(f(&review["executeAfter"])).unwrap(),
+        execute_before: u64::try_from(f(&review["executeBefore"])).unwrap(),
     };
+    let sign = |now, stored: &Felt| {
+        SignedInvoke::sign(
+            p.single,
+            NetworkId::Mainnet,
+            &typed,
+            stored,
+            window,
+            now,
+            &BUDGET,
+            |signed: &Felt| {
+                assert_eq!(*signed, hash);
+                Ok::<_, ()>(signature.clone())
+            },
+        )
+        .unwrap()
+    };
+    // `signedPublicInvoke`: ten seconds must remain (the extension refuses at 591 of 600).
+    assert_eq!(sign(p.now + 591, &hash).err(), Some(SignRefusal::Window));
+    assert!(sign(p.now + 590, &hash).is_ok());
+    assert_eq!(
+        sign(p.now, &(hash + Felt::ONE)).err(),
+        Some(SignRefusal::Hash)
+    );
+    let signed = sign(p.now, &hash).unwrap();
+    assert_eq!(signed.typed_data, plan["typedData"]);
     let body = execute_body_with_invoke(
         9,
         &p.pool,

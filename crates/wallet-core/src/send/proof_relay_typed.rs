@@ -104,7 +104,62 @@ pub struct SignedInvoke {
     pub signature: Vec<Felt>,
 }
 
+/// Why a stored typed-data authorization was not signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignRefusal {
+    /// Fewer than [`SIGN_LIFETIME_SECONDS`] remain (`isPaymasterAuthorizationLive`).
+    Window,
+    /// The typed data does not hash to the stored hash for this account and chain.
+    Hash,
+}
+
+/// The reviewed window a stored authorization signs within (the plan's `authorization`).
+#[derive(Debug, Clone, Copy)]
+pub struct Window {
+    pub execute_after: u64,
+    pub execute_before: u64,
+}
+
+impl Window {
+    fn is_live(self, now: u64) -> bool {
+        now < (1 << 53)
+            && self.execute_after < now
+            && now < self.execute_before
+            && self.execute_before - now >= SIGN_LIFETIME_SECONDS
+    }
+}
+
 impl SignedInvoke {
+    /// `signedPublicInvoke` for one signer: `sign` is handed the hash only while ten seconds of
+    /// `window` remain and only when `typed` recomputes (through `dapp::typed_data`) to `stored`.
+    /// Call it under the session hold that signs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign<E>(
+        account: Felt,
+        network: NetworkId,
+        typed: &JsValue,
+        stored: &Felt,
+        window: Window,
+        now: u64,
+        budget: &JsonBudget,
+        sign: impl FnOnce(&Felt) -> Result<Vec<Felt>, E>,
+    ) -> Result<Result<Self, SignRefusal>, E> {
+        if !window.is_live(now) {
+            return Ok(Err(SignRefusal::Window));
+        }
+        let Some(hash) = relay_typed_hash(typed, &account, network, stored, budget) else {
+            return Ok(Err(SignRefusal::Hash));
+        };
+        let Ok(typed_data) = serde_json::from_str(&typed.to_json()) else {
+            return Ok(Err(SignRefusal::Hash));
+        };
+        Ok(Ok(Self {
+            user_address: account,
+            typed_data,
+            signature: sign(&hash)?,
+        }))
+    }
+
     pub(super) fn wire(&self) -> Value {
         json!({
             "signature": self.signature.iter().map(felt::canonical).collect::<Vec<_>>(),

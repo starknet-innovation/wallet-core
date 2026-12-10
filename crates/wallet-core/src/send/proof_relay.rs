@@ -342,8 +342,8 @@ pub use journal::{PendingRelay, RelaySpend};
 #[path = "proof_relay_typed.rs"]
 mod typed;
 pub use typed::{
-    bind_typed_data, relay_typed_hash, Approvals, RelayAuthorization, SignedInvoke,
-    QUOTE_LIFETIME_SECONDS, SIGN_LIFETIME_SECONDS,
+    bind_typed_data, relay_typed_hash, Approvals, RelayAuthorization, SignRefusal, SignedInvoke,
+    Window, QUOTE_LIFETIME_SECONDS, SIGN_LIFETIME_SECONDS,
 };
 
 #[cfg(test)]
