@@ -34,6 +34,7 @@ pub mod multisig_stale;
 pub mod node_rejection;
 pub mod plan;
 pub mod plan_authorize;
+mod plan_confirm;
 mod plan_deploy;
 pub mod plan_device;
 pub mod plan_gasless;
