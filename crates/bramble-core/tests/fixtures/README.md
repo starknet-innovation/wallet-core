@@ -126,6 +126,19 @@ phrase's accounts 0–2 (the shared viewing key from account 9): the key and `Ca
 rows with and without a relay `plan`, co-signing, the relay's quote and execute bodies and claim
 slots over scripted node, paymaster and prover replies, and each refusal and import verdict.
 
+The typed-data relay fixture, `extension-strk20-typed-relay.jsonl` (step 4c), comes from Bramble
+`47e3b43a3e`, a local commit on `mobile/strk20-typed-relay-fixtures` cut from `main` at
+`914725f7d`; it is not pushed yet and may be rebased before it lands. Its generator,
+`scripts/mobile-strk20-typed-relay.ts`, drives the extension's own code: `buildStrk20PaymasterPlan`
+over `invoke_and_apply_action` quotes for public approvals (accepted and refused),
+`submitStrk20PaymasterPlan` signing as a single signer, `reviewMultisigStrk20TypedData`, a
+multisig relay round through the background router (the `kind: "relay"` invite as published, a
+co-owner's import, card, signature and returned invite, the merge and the aggregate submit), the
+invite validator, fragment and merge rules, and the co-owner invites the sync keeps or refuses.
+Every paymaster and node reply is scripted, not recorded from a live service. The extension never
+quotes typed data for its own multisig send or unshield, so the relay row is built as
+`freezeRelay` writes one for an `invoke_and_apply_action` plan.
+
 A tenth exception: `extension-privacy-rules.json` (A5, another wallet's registration) comes from
 Bramble `2f95092553eb48e0e5864419ca13d88f01ed02f0` (`fixtures/a5-privacy-other-wallet`, cut from
 `feature/mobile-wallet` at `88c0cf7c2`; #1150, merged into `main` as
@@ -317,6 +330,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-strk20-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-relay.ts`) | `a61c6dec6538d159aebe22362d2fc5784486bc75b06302be9677e2c9760270bb` |
 | `extension-strk20-activity.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-activity.ts`) | `16e0c91cfd37010b34003f289c954749bb0e17dbbc326073910ced2bac05f8ac` |
 | `extension-strk20-multisig.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-multisig.ts`) | `845eadd99a736d661728321c6ab34a9bbec77fd7946571770dc3496f5140b448` |
+| `extension-strk20-typed-relay.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-typed-relay.ts`) | `3bcc0a620cb101a771cf78e06afb9174081f8b448517ba8d0f563e74d32ce028` |
 | `extension-transactions-argent-refusals.json` | `generate-mobile-transaction-vectors.ts` | `f2eb7492ca5425e618b9954b22fc666bf7a2a4645438ba8837a1c3f6b78d2997` |
 | `extension-transactions-argent-upgraded.json` | `generate-mobile-transaction-vectors.ts` | `9d14e829c7c2dfccb940e150984036db18a528ddd65f134763371049981b8156` |
 | `extension-transactions-argent.json` | `generate-mobile-transaction-vectors.ts` | `854103a684d841a7ed2949ac238283d17a934cd7cba9a9d29b522868959edb5f` |
