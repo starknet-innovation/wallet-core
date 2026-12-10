@@ -6,7 +6,7 @@
 //! owner key alone. `invoke::check` refuses every call to the account itself, and the probe
 //! refuses a guardian and an active 2FA signer; only a batch built here by [`Invoke::recovery`]
 //! is let past both, and the plan holds it to the call that constructor builds
-//! ([`Recovery::matches`]). No host and no dapp batch can name one.
+//! (`Recovery::matches`). No host and no dapp batch can name one.
 
 use super::call_decode::CallKind;
 use super::calls::{execute_calldata, Call};

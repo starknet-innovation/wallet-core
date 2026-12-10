@@ -1,4 +1,4 @@
-//! Decodes the leading Span<ServerAction> of the pinned privacy pool ABI.
+//! Decodes the leading `Span<ServerAction>` of the pinned privacy pool ABI.
 //! The remaining calldata is the screening option.
 
 use std::collections::BTreeMap;
