@@ -355,7 +355,11 @@ Grep first; extend in place rather than adding a sibling.
   proof is relayed by `callsets::relay_submit` (`Strk20RelaySubmission`) through the same
   `PendingRelay` journal and `spend::settle_relay` a single signer's uses, never a second path. The
   proof window both submit and `refresh_multisig_strk20` read is `callsets::window`; a card's next
-  step is `Strk20CallSetOffer`.
+  step is `Strk20CallSetOffer`. The typed-data relay (4c): the quote with approvals, its
+  typed-data binding and the recomputed-hash signature are `send::proof_relay_typed`
+  (`bind_typed_data`, `relay_typed_hash`, `SignedInvoke::sign`); a co-owner's invite, its
+  fragments, merge and store are `callsets::relay_invite`, its review `callsets::typed_review`,
+  its import, cards, signature and share `callsets::relay_round`.
 - Remote feature flags live in `crates/wallet-core/src/flags/`: the payload contract
   (`contract`), Ed25519 over canonical JSON (`verify`: `canonical_json`, `decode_base64url`,
   `TrustedKeys`, `verify_document`; the only use of `ed25519-dalek`, public keys only), rollout

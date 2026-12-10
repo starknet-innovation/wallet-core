@@ -137,7 +137,10 @@ co-owner's import, card, signature and returned invite, the merge and the aggreg
 invite validator, fragment and merge rules, and the co-owner invites the sync keeps or refuses.
 Every paymaster and node reply is scripted, not recorded from a live service. The extension never
 quotes typed data for its own multisig send or unshield, so the relay row is built as
-`freezeRelay` writes one for an `invoke_and_apply_action` plan.
+`freezeRelay` writes one for an `invoke_and_apply_action` plan. It is read by `wallet-core`'s
+`send/proof_relay_typed_parity_tests.rs` (quote, single and aggregate bodies) and `bramble-core`'s
+`privacy/callsets/typed_relay_parity_tests.rs` (review, invite import, fragments and merge, the
+shared package, rotation).
 
 A tenth exception: `extension-privacy-rules.json` (A5, another wallet's registration) comes from
 Bramble `2f95092553eb48e0e5864419ca13d88f01ed02f0` (`fixtures/a5-privacy-other-wallet`, cut from

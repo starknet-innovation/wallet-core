@@ -56,7 +56,7 @@ repo's `bramble-core` with `features = ["mobile"]`. Each step is described under
 | [Mobile parity](#mobile-parity) P1–P6 | done and exported | shipped (M15, M16, M18) |
 | [Parity](#parity) P7–P14 | done and exported | shipped (P7's kept accounts, P10, the screens for P11–P14) |
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
-| P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
+| P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
@@ -101,8 +101,8 @@ mechanism, export and tag, then the mobile PR.
   `prepare_multisig_privacy_read` take the `TokenPreferences` (A11c), and a pick found by address
   carries `RecoverySelection.address`, written after a fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before
   enabling it, as the extension asks.
-- **P15**: turn `CAPABILITIES` on (its own change), the typed-data relay route, and the
-  authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
+- **P15**: turn `CAPABILITIES` on (its own change), a single-signer flow that requests the
+  typed-data relay (4c's mechanism is in), and the authorized live relay smoke (see "P15 port" under P15 in [Parity](#parity)).
 - **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
   `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
   from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,
@@ -1983,13 +1983,12 @@ Features, smallest and least dependent first:
        first. Observe co-owner pool writes from signed intents so a later proof waits for their
        state to mature even when this wallet did not broadcast them.
     Steps 1–3 merged (#243–#246) for registration and shield; 4a, 4b and step 5's exports merged
-    by `v0.14.0` (#251, #252, #254, #256); 4c and the app journeys remain. The
+    by `v0.14.0` (#251, #252, #254, #256); 4c's mechanism is in (below); the app journeys remain. The
     oracle is the extension's `multisig-strk20-{prove,send,relay,held,import,cards}.ts` and
     `packages/features/privacy/src/multisig/`.
 
-    4. **Relay private send and unshield.** Three PRs. The typed-data route fails closed for
-       now (decided 2026-12-02), as single-signer mobile already does: `proof_relay`'s quote
-       judge accepts only `type: "apply_action"`.
+    4. **Relay private send and unshield.** Three PRs. The typed-data route failed closed until
+       4c (decided 2026-12-02).
        - *4a, freeze the fee before collection.* `prepare_multisig_strk20_send` and
          `_unshield` follow `proveRelay`: quote through `send::proof_relay`, compile
          `actions + feeAction`, and when co-owners are needed hold the `CallSet` with the
@@ -2009,14 +2008,27 @@ Features, smallest and least dependent first:
          `collecting`, `ready` or `stale`, marking the intent stale before its proof is
          dropped. A lost reply leaves the claim guarded through restart; "Unlock anyway" is the
          existing path. Proof bytes never leave the device.
-       - *4c, the typed-data relay authorization (deferred).* Teach the quote judge the
-         `invoke` + `typed_data` reply (which also unblocks single-signer), then port
-         `typed-review.ts`, `relay-invite.ts` and the relay fragment merge in `records.ts`,
-         hashing through `dapp::typed_data`. Import `kind: "relay"` packages (detected and left
-         waiting today, `callsets/wire.rs`) in `NostrSyncPlan`; merge only distinct valid
-         fragments over the same `messageHash`; bind to the live signer set again before every
-         signature; at submit, sign the paymaster's typed data only when its hash, recomputed
-         under the hold, equals the stored one. Done once, for single-signer and multisig.
+       - *4c, the typed-data relay authorization (done, mechanism only).* The quote judge
+         takes the `invoke_and_apply_action` + `typed_data` reply when the batch carries
+         approvals (`send::proof_relay::judge_quote_with_approvals`), rebinding the typed data
+         to the calls (`proof_relay_typed::bind_typed_data`: V1/V2, a non-zero caller that is
+         the fee recipient, a 30 s window) and hashing through `dapp::typed_data`; a reply with
+         typed data but no approvals is still refused. `SignedInvoke::sign` signs only the
+         hash recomputed under the hold, with 10 s of window left, and the execute body carries
+         it (`RelaySpend.invoke`). Multisig: `callsets::relay_invite` (the invite, fragment
+         add and merge, its own store `strk20-relay-invites.v1.json`, eight per multisig),
+         `callsets::typed_review` (`typed-review.ts`) and `callsets::relay_round` (import of
+         `kind: "relay"` in the coordination sync from a saved co-signer after a fresh
+         authority read; `multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`, which
+         binds to the live signer set and reviews again before every signature, and
+         `share_multisig_strk20_relay`). Fixture: Bramble's
+         `scripts/mobile-strk20-typed-relay.ts`, `extension-strk20-typed-relay.jsonl`.
+         Left: nothing in the core or the extension *requests* a typed relay today. Single
+         signer, `SignedInvoke::sign` waits for a deposit-bearing private invoke (the only
+         batch with approvals while the relay pays no pool fee); multisig, the extension's own
+         `proveRelay` never quotes one (its transfer and withdraw carry no approvals), so the
+         originating side (a relay row with typed data, its collection and a typed multisig
+         submit over `relay_submit`) is not built; the co-owner side above is.
     5. **Ship the mobile journeys.** Key status, share, sign and resume are exported. This
        repository owed (all exported by `v0.14.0`; the send is
        `prepare_multisig_strk20_private_send`): `prepare_multisig_strk20_send` and `_unshield` as a step plan with
@@ -2024,7 +2036,8 @@ Features, smallest and least dependent first:
        the `sign`, `share` or `send` offer in `multisig_strk20_callsets`;
        `submit_multisig_strk20_relay` as a step plan over the host's HTTP;
        `refresh_multisig_strk20` and relay recovery; and `ffi_surface` rows keeping proof bytes
-       and the viewing scalar off the surface. 4c adds `sign_` and `share_multisig_strk20_relay`.
+       and the viewing scalar off the surface. 4c added `multisig_strk20_relay_invites`, `sign_` and
+       `share_multisig_strk20_relay`.
        The apps must also wire `confirm_multisig_strk20_key_shared`. Drive the same Rust steps
        from both apps and cover a 2-of-2 flow between the extension and each app, including
        reopening while waiting for co-signers. `CAPABILITIES` stays false for multisig private
@@ -2042,8 +2055,8 @@ Features, smallest and least dependent first:
     handling, and run `bash tools/check.sh all`.
 
     Order: generator with 4a, then 4b, then step 5's send and unshield exports, then the
-    fixture copy and adversarial tests, then the smoke; 4c when the typed-data route is taken
-    up.
+    fixture copy and adversarial tests, then the smoke. 4c's mechanism is done; its flows wait
+    on a batch that requests the typed-data route.
   - *Left.* A Sepolia smoke needs its own pool, discovery and prover routing. Checking
     `proof_facts` against the proof bytes is tracked separately (#182 decision 3). For Stage B's
     `PROOF2`, use the sequencer's [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs).
