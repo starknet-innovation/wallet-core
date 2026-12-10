@@ -118,6 +118,32 @@ fn kept_records_are_never_listed_selected_or_signed() {
     }
 }
 
+/// The hide rule counts only what mobile operates (`docs/PLAN.md` P6): the extension would let
+/// the last operated Sepolia account go hidden behind the kept one, which mobile neither lists
+/// nor can make active, so mobile refuses it, and a kept record cannot be hidden at all.
+#[test]
+fn a_kept_record_never_counts_as_the_last_visible_account() {
+    let full = full();
+    let kept = kept_ids(&full);
+    let (_dir, core) = unlocked(&full);
+    let operated: Vec<String> = core
+        .account_records(NetworkId::Sepolia)
+        .unwrap()
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    let (last, rest) = operated.split_last().unwrap();
+    for id in rest {
+        core.set_account_hidden(id.clone(), true).unwrap();
+    }
+    for id in [last, &kept.seeded] {
+        assert!(matches!(
+            core.set_account_hidden(id.clone(), true),
+            Err(CoreError::InvalidInput { .. })
+        ));
+    }
+}
+
 /// A write (here, adding an account) puts every kept record and collection back, and a new
 /// record never takes a kept record's id: Sepolia's next OpenZeppelin index (1) is the address
 /// of the kept imported-phrase record, so it is skipped as an imported key's would be.
