@@ -337,3 +337,33 @@ fn a_multisig_submit_body_carries_the_aggregate_in_canonical_hex() {
     expected["params"]["transaction"]["invoke"]["signature"] = json!(canonical);
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), expected);
 }
+
+#[test]
+fn typed_data_over_no_calls_binds_nothing() {
+    let p = parties();
+    let line = case("quote-typed-v2");
+    let typed = &line["exchanges"][0]["reply"]["result"]["typed_data"];
+    let mut empty = typed.clone();
+    empty["message"]["Calls"] = json!([]);
+    let with = |typed: &Value, calls: &[Call]| {
+        bind_typed_data(
+            typed,
+            p.single,
+            &Approvals {
+                calls,
+                network: NetworkId::Mainnet,
+                now: p.now,
+            },
+        )
+        .is_some()
+    };
+    let approvals: Vec<Call> = line["approvals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(call)
+        .collect();
+    assert!(with(typed, &approvals));
+    // An execution of no calls authorizes nothing, even when it hashes the same.
+    assert!(!with(&empty, &[]));
+}

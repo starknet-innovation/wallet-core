@@ -149,7 +149,7 @@ pub(crate) fn authorization(
     calls: &[Call],
 ) -> Option<Quote> {
     only(supplied, &["types", "primaryType", "domain", "message"])?;
-    if supplied.get("primaryType")?.as_str()? != "OutsideExecution" {
+    if calls.is_empty() || supplied.get("primaryType")?.as_str()? != "OutsideExecution" {
         return None;
     }
     let supplied_domain = supplied.get("domain")?;
