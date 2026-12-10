@@ -176,6 +176,9 @@ impl Plan {
             return Err(SendError::PlanClosed);
         }
         let result = self.step(host, reply);
+        if let Ok(SendStep::Failed { failure }) = &result {
+            self.work.failure = Some(failure.code);
+        }
         if matches!(result, Ok(SendStep::Failed { .. }) | Err(_)) {
             self.close();
         }

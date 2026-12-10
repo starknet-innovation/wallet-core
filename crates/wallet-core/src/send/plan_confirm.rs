@@ -20,6 +20,13 @@ impl Plan {
         matches!(self.stage, Stage::Closed)
     }
 
+    /// The code of the `Failed` step a closed plan stopped on; `None` while it runs, or when it
+    /// was closed without one (the person backed out, a lock or an error from `advance`). A
+    /// dapp's invoke tells a node's refusal (`NodeError`) from a cancel by it (audit A12).
+    pub fn failure(&self) -> Option<Code> {
+        self.work.failure.filter(|_| self.is_closed())
+    }
+
     /// The hash the confirmation checkpoints follow.
     pub(crate) fn target_hash(&self) -> Option<Felt> {
         match self.kind {

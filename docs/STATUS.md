@@ -123,10 +123,6 @@ Smaller follow-ups here:
   count; they move onto `NostrPublishPlan` next, and with them goes
   `confirm_multisig_strk20_key_shared` (the host confirms a key share today, where the extension
   marks it shared once a relay accepted a wrap). Until then the apps must wire it.
-- A12: a dapp invoke whose estimate the node refuses at submit, before anything is signed, answers
-  USER_REFUSED here (`settle_invoke`, `signatures_made() == 0`) where the extension answers
-  UNKNOWN_ERROR; telling a refusal from a cancel needs the plan's failure, and `send/plan.rs` is
-  at its 500-line limit.
 - P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
   `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
   `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
@@ -156,7 +152,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A9 Connected sites: #282.
 - A10 Switching to the current network: #279; generator owed.
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
-- A12 The node's reason for a refusal: #288 (Bramble #1151); USER_REFUSED gap owed.
+- A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code, this PR.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
   retention #293 (Bramble #1155).
 - A14 Removing a guardian or 2FA: A14a #308, A14b #309.
