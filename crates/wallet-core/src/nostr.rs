@@ -174,8 +174,7 @@ fn private_key(
     passphrase: Option<&str>,
 ) -> Result<Zeroizing<[u8; 32]>, Error> {
     check_derivation_input(mnemonic, passphrase)?;
-    krusty_kms::derive_nostr_private_key(mnemonic, address_index, account_index, passphrase)
-        .map(Zeroizing::new)
+    krusty_kms::derive_nostr_secret_key(mnemonic, address_index, account_index, passphrase)
         .map_err(|_| Error::kms("nostr key"))
 }
 
