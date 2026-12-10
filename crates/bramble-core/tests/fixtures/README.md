@@ -127,9 +127,9 @@ rows with and without a relay `plan`, co-signing, the relay's quote and execute 
 slots over scripted node, paymaster and prover replies, and each refusal and import verdict.
 
 The typed-data relay fixture, `extension-strk20-typed-relay.jsonl` (step 4c), comes from Bramble
-`47e3b43a3e`, a local commit on `mobile/strk20-typed-relay-fixtures` cut from `main` at
-`914725f7d`; it is not pushed yet and may be rebased before it lands. Its generator,
-`scripts/mobile-strk20-typed-relay.ts`, drives the extension's own code: `buildStrk20PaymasterPlan`
+`e9eeeb7ef` (Bramble #1186, open; the fixture was first written at `47e3b43a3e`, and splitting
+the generator left its bytes unchanged), cut from `main` at `914725f7d`. Its generator,
+`scripts/mobile-strk20-typed-relay.ts` with `mobile-strk20-typed-relay-round.ts`, drives the extension's own code: `buildStrk20PaymasterPlan`
 over `invoke_and_apply_action` quotes for public approvals (accepted and refused),
 `submitStrk20PaymasterPlan` signing as a single signer, `reviewMultisigStrk20TypedData`, a
 multisig relay round through the background router (the `kind: "relay"` invite as published, a
