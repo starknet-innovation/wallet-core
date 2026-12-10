@@ -344,8 +344,9 @@ fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
     };
     let garbage = wrap(r#"{"version":1,"kind":"call-set","authorization":{}}"#);
     assert_eq!(pair.import(&garbage, &pair.guids).received, 1);
+    // An invite naming no multisig here is final, as the extension's `parsedPackage` has it.
     let relay = wrap(r#"{"version":1,"kind":"relay","invite":{}}"#);
-    assert_eq!(pair.import(&relay, &pair.guids).received, 0);
+    assert_eq!(pair.import(&relay, &pair.guids).received, 1);
 }
 
 #[test]

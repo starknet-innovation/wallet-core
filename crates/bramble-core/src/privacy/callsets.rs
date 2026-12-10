@@ -18,9 +18,15 @@ use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 pub(crate) mod account_intent;
 mod prepare;
 pub(crate) mod proof_record;
+pub(crate) mod relay_invite;
+mod relay_round;
+pub use relay_round::Strk20RelayInviteReview;
 mod relay_submit;
 pub use relay_submit::Strk20RelaySubmission;
 mod store;
+#[cfg(test)]
+mod typed_relay_parity_tests;
+mod typed_review;
 mod window;
 mod wire;
 #[cfg(test)]
@@ -73,6 +79,7 @@ pub enum Strk20CallSetOffer {
 
 // The caller holds the maturity lock and the unlocked session.
 pub(super) fn remove_account(dir: &std::path::Path, id: &str) -> Result<(), CoreError> {
+    relay_invite::Store::load(dir)?.remove_account(dir, id)?;
     Store::load(dir)?.remove_account(dir, id)
 }
 

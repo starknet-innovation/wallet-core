@@ -26,10 +26,11 @@ use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::callsets::Authorization;
+use crate::privacy::callsets::{relay_invite, Authorization};
 use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_intents, nostr, CoreError, WalletCore};
 use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
+use wallet_core::js::json::JsValue;
 
 /// A trusted package waiting for its read.
 struct Queued {
@@ -78,6 +79,10 @@ enum Package {
         authorization: Box<Authorization>,
         sender: String,
     },
+    RelayInvite {
+        invite: Box<JsValue>,
+        sender: String,
+    },
 }
 
 /// What opening one wrap decided before any chain read.
@@ -115,10 +120,19 @@ fn triage(
                             sender: sender.into(),
                         })
                     }
-                    // A relay invite waits for a build that imports it; anything else
-                    // that does not parse never will (the extension's `parsedPackage`).
-                    _ => Triage::Settled {
-                        is_final: !Authorization::is_relay(&opened.content),
+                    // Anything else that does not parse never will (`parsedPackage`), and a
+                    // package for another multisig is final.
+                    _ => match relay_invite::package_invite(&opened.content) {
+                        Some(invite)
+                            if invite.get("accountId").and_then(JsValue::as_str)
+                                == Some(record.id.as_str()) =>
+                        {
+                            Triage::Import(Package::RelayInvite {
+                                invite: Box::new(invite),
+                                sender: sender.into(),
+                            })
+                        }
+                        _ => Triage::Settled { is_final: true },
                     },
                 }
             }
@@ -270,25 +284,31 @@ impl WalletCore {
         let settled = match &next.package {
             Package::Intent(package) => self.sync_intent(importing, package, &read),
             Package::Key(event) => self.sync_key(importing, event, &read, &started),
-            Package::CallSet {
-                authorization,
-                sender,
-            } => {
-                let authority = fresh_authority(self, &read, &started);
-                match authority.map(|authority| {
-                    self.import_strk20_callset(
+            Package::RelayInvite { invite, sender } => {
+                strk20(fresh_authority(self, &read, &started).map(|authority| {
+                    self.import_strk20_relay_invite(
                         importing.generation,
                         &importing.record,
                         sender,
                         authority,
-                        *authorization.clone(),
+                        invite,
+                        &importing.tokens,
+                        importing.now,
                     )
-                }) {
-                    Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
-                    Some(Ok(finalized)) => Ok(finalized),
-                    _ => Ok(false),
-                }
+                }))
             }
+            Package::CallSet {
+                authorization,
+                sender,
+            } => strk20(fresh_authority(self, &read, &started).map(|authority| {
+                self.import_strk20_callset(
+                    importing.generation,
+                    &importing.record,
+                    sender,
+                    authority,
+                    *authorization.clone(),
+                )
+            })),
         };
         match settled {
             Ok(is_final) => importing.note(&next.event_id, next.created_at, is_final),
@@ -298,6 +318,15 @@ impl WalletCore {
             }
         }
         self.advance_sync(&plan, &mut stage)
+    }
+}
+
+/// A STRK20 package's import: a lock stops the sync, any other failure (or no read) retries.
+fn strk20(imported: Option<Result<bool, CoreError>>) -> Result<bool, CoreError> {
+    match imported {
+        Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
+        Some(Ok(finalized)) => Ok(finalized),
+        _ => Ok(false),
     }
 }
 

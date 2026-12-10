@@ -147,48 +147,35 @@ fn a_finished_wrap_is_receipted_and_the_next_sync_skips_it() {
     );
 }
 
-/// Pending authorizations from saved contacts hold back the cursor. Malformed key packages
-/// and packages from unknown contacts are final.
+/// Malformed STRK20 packages and packages from unknown contacts are final, a relay invite naming
+/// no multisig of this wallet included (the extension's `parsedPackage` finds no record for it).
+/// A package that waits on a read or a key is held back in `multisig_key_tests`.
 #[test]
-fn a_strk20_wrap_from_a_saved_contact_is_left_for_later() {
-    const DAY: u64 = 24 * 60 * 60;
+fn malformed_strk20_wraps_and_strangers_are_final() {
     let c = coordination();
     let (_dir, unknown) = fresh_wallet();
     let authorization = coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER;
     let metadata = coordination::MULTISIG_STRK20_KEY_IDENTIFIER;
-    let later = [wrap_as(
-        &c.cosigner,
-        &c.ours,
-        authorization,
-        // A relay invite: the one authorization package this build cannot import yet.
-        r#"{"version":1,"kind":"relay","invite":{}}"#,
-        NOW - 5 * DAY,
-    )];
     let finished = [
+        wrap_as(
+            &c.cosigner,
+            &c.ours,
+            authorization,
+            r#"{"version":1,"kind":"relay","invite":{}}"#,
+            NOW,
+        ),
         wrap_as(&unknown, &c.ours, metadata, "{}", NOW),
         wrap_as(&unknown, &c.ours, authorization, "{}", NOW),
         wrap_as(&c.cosigner, &c.ours, metadata, "{}", NOW),
     ];
-    let events: Vec<Value> = later.iter().chain(&finished).cloned().collect();
-    let outcome = sync(&c.ours, &c.record.id, NOW, &events);
-    assert_eq!((outcome.received, outcome.imported), (3, 0));
+    let outcome = sync(&c.ours, &c.record.id, NOW, &finished);
+    assert_eq!((outcome.received, outcome.imported), (4, 0));
     let checkpoint = coordination_file(&c.ours).checkpoints[0].clone();
-    let oldest = later
-        .iter()
-        .map(|event| event["created_at"].as_u64().unwrap())
-        .min()
-        .unwrap();
-    assert_eq!(checkpoint.synced_at, oldest + 3 * DAY);
-    for event in &later {
+    assert_eq!(checkpoint.synced_at, NOW);
+    for event in &finished {
         let id = event["id"].as_str().unwrap().to_string();
-        assert!(!checkpoint.event_ids.contains(&id), "left for later");
+        assert!(checkpoint.event_ids.contains(&id), "finished");
     }
-
-    // Past the first-sync lookback the same wraps are finished too.
-    let late = NOW + 31 * DAY;
-    let outcome = sync(&c.ours, &c.record.id, late, &later);
-    assert_eq!(outcome.received, 1);
-    assert_eq!(coordination_file(&c.ours).checkpoints[0].synced_at, late);
 }
 
 #[test]
