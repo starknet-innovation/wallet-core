@@ -27,7 +27,7 @@ Decisions (2026-11-09 unless dated):
 - UniFFI for every binding, including JavaScript through `uniffi-bindgen-react-native`'s `wasm2`
   flavour. That tool is pre-production; the Rust surface does not depend on it, so the JS layer can
   move to wasm-bindgen directly (or whatever UniFFI's own JS backend becomes) without touching Rust.
-- Krusty KMS is compiled in (`krusty-kms =3.2.0`). The extension drops
+- Krusty KMS is compiled in (`krusty-kms =4.2.0`, bumped for `verify_nostr_event`, #337). The extension drops
   `@starknetfoundation/krusty-kms-wasm`; one Krusty, one pin, checked by `core_info()`.
 - `starknet-types-core` stays at `=0.2.4`, the version Krusty builds on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It
@@ -934,12 +934,12 @@ Questions this plan once held open, now settled.
 - **`ws:` relays on loopback?** The core accepts them, as the extension does; mobile refuses every
   `ws:` relay as a platform rule (App Transport Security, `usesCleartextTraffic=false`) on top of
   the core's grammar (2.5b, M11). Revisit if a mobile build needs a local relay.
-- **Coordination sync and junk wraps** (audit M2, 2026-12-09). Mobile receipts a wrap that does not
-  open under the coordination key, without counting it as received, and drops wraps dated more than
+- **Coordination sync and junk wraps** (audit M2, 2026-12-09). Mobile drops a wrap whose id or
+  signature does not verify (`nostr::verify_event`) unreceipted, receipts an authentic wrap that
+  does not open under the coordination key, without counting it as received, and drops wraps dated more than
   `NOSTR_WRAP_FUTURE_SKEW_SECONDS` (one hour) past the sync's clock; a page of them still counts as
   full, and the next page starts at that bound. The extension skips such a wrap unreceipted and
-  keeps any date, so fifty of them can fill its candidates every sync; it owes the same fix. The
-  known limit (event id not verified) is in STATUS.md.
+  keeps any date, so fifty of them can fill its candidates every sync; it owes the same fix (#339).
 - **Mobile's coordination sync paging?** As the extension's: `RelayStep::NextPage { close_frame,
   request }` at `RELAY_LIMITS` (`MAX_SYNC_PAGES`, 4). On `NextPage` the host sends `close_frame`
   then `request` on the same socket, restarts the per-page timeout and keeps reading.

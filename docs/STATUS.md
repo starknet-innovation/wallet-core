@@ -61,11 +61,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
-    wraps that never open and drops wraps dated more than an hour ahead.
-  - **M2's known limit**: a wrap's event id is not verified, so a hostile relay can send junk under
-    a real share's id; the junk is receipted and the real share then skipped as seen. The fix
-    verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
-    `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
+    authentic wraps that never open, drops forged ones unreceipted, and drops wraps dated more
+    than an hour ahead. Its receipting must verify each wrap first (Krusty's
+    `verify_nostr_event`), or a relay can poison a real share's id.
+  - Done: M2's known limit (#339, over Krusty 4.2.0, krusty-kms#295). `coordination_sync_open`
+    drops a wrap whose id or signature does not verify (`nostr::verify_event`) without
+    receipting it; only an authentic wrap that does not open is receipted.
 - **P15**: turn `CAPABILITIES` on (its own change, after the journeys and a maintainer-authorized
   mainnet smoke of each submitted action, sponsored route included, with explicit amount and fee
   caps); the typed-data relay route (4c, below); the authorized live relay smoke.
@@ -218,7 +219,14 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, shadow balance scans and
   sweeps, and the mobile dapp journeys.
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
-  routing. Checking `proof_facts` against the proof bytes (#182 decision 3) needs an approved
+  routing, and the extension ships none (`DEFAULT_STRK20_NETWORKS` is `SN_MAIN` only; #951 made
+  Sepolia's no-pool state quiet on purpose). Never pin hand-written Sepolia values here.
+  Unblocking takes, in order: a deployed Sepolia pool with discovery and prover behind the
+  gateway; Bramble adding `SN_SEPOLIA` to `DEFAULT_STRK20_NETWORKS`; Bramble's privacy generator
+  emitting `proverUrl` (today `bramble-core` uses `strk20::MAINNET_PROVER` for every network,
+  `privacy/proof_host.rs`); then the regenerated `privacy.json` copied unchanged and the prover
+  read per network. Pool and discovery then route with no Rust change (`privacy/config.rs`
+  already maps `SN_SEPOLIA`). Shadow invokes stay mainnet-only (#335, checked 2026-12-10). Checking `proof_facts` against the proof bytes (#182 decision 3) needs an approved
   capture and a verifier: for Stage B's `PROOF2`, the sequencer's
   [recursive verifier path](https://github.com/starkware-libs/sequencer/blob/312f7f6ca120d9db3ca775ed70166a09d4cc04b1/crates/starknet_proof_verifier/src/proof_verifier.rs);
   the crates.io `stwo-privacy-circuit-verify` 1.3.1 uses a different proof header and output
