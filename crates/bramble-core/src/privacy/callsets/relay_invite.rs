@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use wallet_core::accounts::multisig::{normalize, signer_guid, ArgentMultisigConfig};
 use wallet_core::js::json::{self as js, JsValue};
 use wallet_core::js::num::utf16_len;
-use wallet_core::send::proof_relay::relay_typed_hash;
+use wallet_core::send::proof_relay::{relay_typed_hash, typed_window};
 use wallet_core::{stark_signature_is_valid, Felt};
 
 use super::{refused, CoreError, Record};
@@ -349,13 +349,16 @@ impl Store {
         Some(js::parse(text)?.get("accountId")?.as_str()?.to_string())
     }
 
-    /// `upsertInvite`: merged into a stored copy, else placed; a full multisig makes room only
-    /// from an invite that no longer checks or already holds its threshold.
+    /// `upsertInvite`: merged into a stored copy, else placed; a full multisig makes room from
+    /// an invite that no longer checks, already holds its threshold or whose window has closed
+    /// at `now` (Unix seconds). The extension never evicts an expired invite (`store.ts`), so
+    /// eight lapsed rounds would hold its store for good; this departure is deliberate.
     pub(crate) fn upsert(
         &mut self,
         dir: &Path,
         invite: &Invite,
         network: NetworkId,
+        now: u64,
     ) -> Result<Upsert, CoreError> {
         let at = self
             .invites
@@ -380,7 +383,11 @@ impl Store {
                 let evictable = own.into_iter().find(|at| {
                     js::parse(&next[*at])
                         .and_then(|value| Invite::read(&value, network))
-                        .is_none_or(|old| old.fragments.len() >= old.threshold as usize)
+                        .is_none_or(|old| {
+                            old.fragments.len() >= old.threshold as usize
+                                || typed_window(old.typed_data())
+                                    .is_none_or(|window| window.execute_before <= now)
+                        })
                 });
                 let Some(victim) = evictable else {
                     return Ok(Upsert::Full);

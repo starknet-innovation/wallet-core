@@ -170,12 +170,13 @@ fn a_reordered_copy_of_a_kept_round_conflicts_and_the_first_stays() {
     let (first, second) = (read("first"), read("second"));
     assert_eq!(first.message_hash, second.message_hash, "the same round");
     let network = NetworkId::Mainnet;
+    let now = case("parties")["nowSeconds"].as_u64().unwrap();
     assert_eq!(
-        store.upsert(dir.path(), &first, network).unwrap(),
+        store.upsert(dir.path(), &first, network, now).unwrap(),
         Upsert::Stored
     );
     assert_eq!(
-        store.upsert(dir.path(), &second, network).unwrap(),
+        store.upsert(dir.path(), &second, network, now).unwrap(),
         Upsert::Conflict
     );
     let stored = Store::load(dir.path())

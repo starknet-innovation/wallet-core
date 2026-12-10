@@ -401,3 +401,41 @@ fn the_invite_store_never_grows_past_what_it_can_read_back() {
     assert_eq!(outcome.received, 0, "full: the wrap waits");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), store);
 }
+
+#[test]
+fn an_expired_invite_makes_room_for_a_live_one() {
+    use crate::privacy::callsets::relay_invite::{Invite, Store, Upsert};
+    let round = Round::new();
+    let dir = round.pair.dirs[1].path();
+    let invite = |before: u64| {
+        let typed = typed(SN_MAIN, &pool(), before);
+        let hash = round.hash(&typed, NetworkId::Mainnet);
+        let value = round.invite(typed, &hash, json!([]));
+        let value = wallet_core::js::json::parse(&value.to_string()).unwrap();
+        Invite::read(&value, NetworkId::Mainnet).unwrap()
+    };
+    let mut store = Store::load(dir).unwrap();
+    for at in 0..8 {
+        let row = invite(NOW + 600 + at);
+        assert_eq!(
+            store.upsert(dir, &row, NetworkId::Mainnet, NOW).unwrap(),
+            Upsert::Stored
+        );
+    }
+    let later = invite(NOW + 2_000);
+    assert_eq!(
+        store.upsert(dir, &later, NetworkId::Mainnet, NOW).unwrap(),
+        Upsert::Full,
+        "eight live rounds hold the store"
+    );
+    // Once they have expired, a live round takes one's place.
+    let now = NOW + 1_000;
+    assert_eq!(
+        store.upsert(dir, &later, NetworkId::Mainnet, now).unwrap(),
+        Upsert::Stored
+    );
+    assert_eq!(
+        Store::load(dir).unwrap().invites(NetworkId::Mainnet).len(),
+        8
+    );
+}

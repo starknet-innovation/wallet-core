@@ -134,8 +134,12 @@ impl WalletCore {
             {
                 return Ok(true);
             }
-            let stored =
-                Store::load(self.data_dir())?.upsert(self.data_dir(), &invite, route.network)?;
+            let stored = Store::load(self.data_dir())?.upsert(
+                self.data_dir(),
+                &invite,
+                route.network,
+                now,
+            )?;
             Ok(stored != Upsert::Full)
         })
     }
@@ -232,7 +236,7 @@ impl WalletCore {
                     s: sig.s,
                 })
                 .ok_or_else(|| refused(INVALID))?;
-            if store.upsert(self.data_dir(), &signed, route.network)? != Upsert::Stored {
+            if store.upsert(self.data_dir(), &signed, route.network, now)? != Upsert::Stored {
                 return Err(refused("STRK20 relay invite conflict"));
             }
             let stored = store.get(&id, route.network)?;

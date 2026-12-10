@@ -2016,7 +2016,10 @@ Features, smallest and least dependent first:
          typed data but no approvals is still refused. `SignedInvoke::sign` signs only the
          hash recomputed under the hold, with 10 s of window left, and the execute body carries
          it (`RelaySpend.invoke`). Multisig: `callsets::relay_invite` (the invite, fragment
-         add and merge, its own store `strk20-relay-invites.v1.json`, eight per multisig),
+         add and merge, its own store `strk20-relay-invites.v1.json`, eight per multisig; unlike the
+         extension's `store.ts`, an invite whose window has closed is evictable, so lapsed rounds
+         cannot hold the store; the file never grows past the 1 MiB read cap, and an unreadable
+         one is dropped rather than blocking a multisig's removal),
          `callsets::typed_review` (`typed-review.ts`) and `callsets::relay_round` (import of
          `kind: "relay"` in the coordination sync from a saved co-signer after a fresh
          authority read; `multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`, which
