@@ -20,6 +20,7 @@ mod prepare;
 pub(crate) mod proof_record;
 pub(crate) mod relay_invite;
 mod relay_round;
+pub(crate) use relay_round::Received;
 pub use relay_round::Strk20RelayInviteReview;
 mod relay_submit;
 pub use relay_submit::Strk20RelaySubmission;

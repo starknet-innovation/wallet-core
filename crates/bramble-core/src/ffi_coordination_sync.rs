@@ -26,7 +26,7 @@ use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::callsets::{relay_invite, Authorization};
+use crate::privacy::callsets::{relay_invite, Authorization, Received};
 use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_intents, nostr, CoreError, WalletCore};
 use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
@@ -289,9 +289,8 @@ impl WalletCore {
                     self.import_strk20_relay_invite(
                         importing.generation,
                         &importing.record,
-                        sender,
+                        Received { sender, invite },
                         authority,
-                        invite,
                         &importing.tokens,
                         importing.now,
                     )

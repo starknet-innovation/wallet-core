@@ -99,18 +99,23 @@ pub(super) fn reviewed(
     review(invite.typed_data(), &invite.message_hash, now, &scope)
 }
 
+/// A co-owner's `kind: "relay"` package as the sync opened it.
+pub(crate) struct Received<'a> {
+    /// The wrap's Nostr sender.
+    pub sender: &'a str,
+    pub invite: &'a JsValue,
+}
+
 impl WalletCore {
     /// `importRelay`: a saved co-signer's invite that checks, binds to the live signer set and
     /// reviews at `now` (Unix seconds) is stored, merged with any copy already here. Returns
     /// whether the wrap is settled; only a full store waits for a later sync.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn import_strk20_relay_invite(
         &self,
         generation: u64,
         record: &Record,
-        sender: &str,
+        Received { sender, invite }: Received<'_>,
         authority: (u32, Vec<Felt>),
-        invite: &JsValue,
         tokens: &TokenPreferences,
         now: u64,
     ) -> Result<bool, CoreError> {
