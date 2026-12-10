@@ -9,9 +9,7 @@ use zeroize::Zeroize;
 
 use wallet_core::accounts::multisig_records::Authority;
 use wallet_core::nostr::sync_window::{is_wrap_past_retry, retryable_synced_at};
-use wallet_core::send::multisig_import::ImportError;
 use wallet_core::send::multisig_intent::{IntentPackage, IntentState, SigningIntent};
-use wallet_core::send::multisig_review::CallReviewError;
 
 use crate::clock::ClockReading;
 use crate::coordination::{self, Checkpoint};
@@ -21,15 +19,19 @@ use crate::ffi_coordination::{
 use crate::multisig_rpc::MultisigStateRead;
 #[path = "ffi_coordination_authority.rs"]
 mod authority;
+#[path = "ffi_coordination_settle.rs"]
+mod settle;
 use crate::multisig_store::{self, Record};
 use crate::multisig_tx_import::ImportRefusal;
 use crate::networks::NetworkId;
 use crate::nostr::NostrApplicationData;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::callsets::Authorization;
+use crate::privacy::callsets::{relay_invite, Authorization, Received};
 use crate::privacy::multisig_key::is_key_offer;
 use crate::{contacts, multisig_intents, nostr, CoreError, WalletCore};
 use authority::{fresh_authority, needs_proof_observation, proof_observation_read};
+use settle::{has_update, is_final};
+use wallet_core::js::json::JsValue;
 
 /// A trusted package waiting for its read.
 struct Queued {
@@ -79,6 +81,10 @@ enum Package {
         authorization: Box<Authorization>,
         sender: String,
     },
+    RelayInvite {
+        invite: Box<JsValue>,
+        sender: String,
+    },
 }
 
 /// What opening one wrap decided before any chain read.
@@ -116,10 +122,19 @@ fn triage(
                             sender: sender.into(),
                         })
                     }
-                    // A relay invite waits for a build that imports it; anything else
-                    // that does not parse never will (the extension's `parsedPackage`).
-                    _ => Triage::Settled {
-                        is_final: !Authorization::is_relay(&opened.content),
+                    // Anything else that does not parse never will (`parsedPackage`), and a
+                    // package for another multisig is final.
+                    _ => match relay_invite::package_invite(&opened.content) {
+                        Some(invite)
+                            if invite.get("accountId").and_then(JsValue::as_str)
+                                == Some(record.id.as_str()) =>
+                        {
+                            Triage::Import(Package::RelayInvite {
+                                invite: Box::new(invite),
+                                sender: sender.into(),
+                            })
+                        }
+                        _ => Triage::Settled { is_final: true },
                     },
                 }
             }
@@ -127,47 +142,6 @@ fn triage(
         };
     }
     authority::triage_intent(opened, saved, record, stored)
-}
-
-/// `sharedIntentHasUpdate`: the package is new here, or adds a signer to a collecting or ready
-/// intent.
-fn has_update(current: Option<&SigningIntent>, incoming: &SigningIntent) -> bool {
-    let Some(current) = current else {
-        return true;
-    };
-    matches!(current.state, IntentState::Collecting | IntentState::Ready)
-        && incoming.signatures.iter().any(|signature| {
-            !current
-                .signatures
-                .iter()
-                .any(|stored| stored.public_key == signature.public_key)
-        })
-}
-
-/// `FINAL_IMPORT_REFUSALS`, plus the call-safety refusals the extension throws
-/// (`requireSafeArgentMultisigCalls`, the signer-change review), which it settles as final too.
-/// Anything else (a read that did not finish, a call this wallet may accept once it trusts more,
-/// a full store, storage) is opened again by a later sync.
-fn is_final(refusal: &ImportRefusal) -> bool {
-    match refusal {
-        ImportRefusal::Import(
-            ImportError::AuthorityUnavailable
-            | ImportError::UnsupportedClass
-            | ImportError::ReadForAnotherAccount
-            | ImportError::Review(
-                CallReviewError::MissingCurrentConfig
-                | CallReviewError::PoisonedRecipient
-                | CallReviewError::PoisonedSpender,
-            ),
-        ) => false,
-        ImportRefusal::Import(_) => true,
-        ImportRefusal::Wallet(CoreError::InvalidInput { reason }) => [
-            "Argent multisig intent invalid",
-            "Argent multisig intent conflict",
-        ]
-        .contains(&reason.as_str()),
-        ImportRefusal::Wallet(_) => false,
-    }
 }
 
 #[uniffi::export]
@@ -275,25 +249,30 @@ impl WalletCore {
         let settled = match &next.package {
             Package::Intent(package) => self.sync_intent(importing, package, &read),
             Package::Key(event) => self.sync_key(importing, event, &read, &started),
+            Package::RelayInvite { invite, sender } => {
+                strk20(fresh_authority(self, &read, &started).map(|authority| {
+                    self.import_strk20_relay_invite(
+                        importing.generation,
+                        &importing.record,
+                        Received { sender, invite },
+                        authority,
+                        &importing.tokens,
+                        importing.now,
+                    )
+                }))
+            }
             Package::CallSet {
                 authorization,
                 sender,
-            } => {
-                let authority = fresh_authority(self, &read, &started);
-                match authority.map(|authority| {
-                    self.import_strk20_callset(
-                        importing.generation,
-                        &importing.record,
-                        sender,
-                        authority,
-                        *authorization.clone(),
-                    )
-                }) {
-                    Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
-                    Some(Ok(finalized)) => Ok(finalized),
-                    _ => Ok(false),
-                }
-            }
+            } => strk20(fresh_authority(self, &read, &started).map(|authority| {
+                self.import_strk20_callset(
+                    importing.generation,
+                    &importing.record,
+                    sender,
+                    authority,
+                    *authorization.clone(),
+                )
+            })),
         };
         match settled {
             Ok(is_final) => importing.note(&next.event_id, next.created_at, is_final),
@@ -303,6 +282,15 @@ impl WalletCore {
             }
         }
         self.advance_sync(&plan, &mut stage)
+    }
+}
+
+/// A STRK20 package's import: a lock stops the sync, any other failure (or no read) retries.
+fn strk20(imported: Option<Result<bool, CoreError>>) -> Result<bool, CoreError> {
+    match imported {
+        Some(Err(CoreError::Locked)) => Err(CoreError::Locked),
+        Some(Ok(finalized)) => Ok(finalized),
+        _ => Ok(false),
     }
 }
 

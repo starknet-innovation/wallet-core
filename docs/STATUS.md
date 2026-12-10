@@ -15,7 +15,7 @@ Written 2026-12-08, last updated 2026-12-10.
 | [Mobile parity](PLAN.md#mobile-parity) P1–P6 | done and exported | shipped (M15, M16, M18) |
 | [Parity](PLAN.md#parity) P7–P14 | done and exported | shipped (P7's kept accounts, P10, the screens for P11–P14) |
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
-| P15 STRK20 | the SDK's client ported to Rust and every extension action exported; left: `CAPABILITIES`, the typed-data relay (refused for now), the authorized live relay smoke | journeys merged (#1121–#1123) |
+| P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
@@ -69,7 +69,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     receipting it; only an authentic wrap that does not open is receipted.
 - **P15**: turn `CAPABILITIES` on (its own change, after the journeys and a maintainer-authorized
   mainnet smoke of each submitted action, sponsored route included, with explicit amount and fee
-  caps); the typed-data relay route (4c, below); the authorized live relay smoke.
+  caps); a flow that requests the typed-data relay (4c's mechanism is in, below); the authorized
+  live relay smoke.
 - **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
   `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
   from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,
@@ -207,11 +208,19 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   fee 4.5 STRK flat). The relayed private send and unshield and the sponsored shield still need a
   maintainer-authorized mainnet smoke.
 - Multisig: steps 1–3 (shared key, held `CallSet`, register and shield) #243–#246; 4a, 4b and step
-  5's exports by `v0.14.0` (#251, #252, #254, #256). **Left**: 4c, the typed-data relay
-  authorization (deferred: teach the quote judge the `invoke` + `typed_data` reply, which also
-  unblocks single-signer; port `typed-review.ts`, `relay-invite.ts` and the relay fragment merge;
-  import `kind: "relay"` packages in `NostrSyncPlan`; adds `sign_` and
-  `share_multisig_strk20_relay`); the app journeys, including a 2-of-2 between the extension and
+  5's exports by `v0.14.0` (#251, #252, #254, #256). 4c, the typed-data relay authorization,
+  #340 (fixture Bramble #1186), mechanism only: the quote judge takes `invoke_and_apply_action` +
+  `typed_data` when the batch carries approvals, rebinding the typed data to the calls (V1/V2, a
+  non-zero caller that is the fee recipient, a 30 s window) and hashing through `dapp::typed_data`;
+  `SignedInvoke::sign` signs only the hash recomputed under the hold with 10 s of window left. A
+  co-owner imports `kind: "relay"` invites from saved co-signers, binds them to the live signer
+  set, reviews them (`typed-review.ts`), merges distinct verified fragments, and signs and shares
+  (`multisig_strk20_relay_invites`, `sign_` and `share_multisig_strk20_relay`). Its store
+  (`strk20-relay-invites.v1.json`, eight per multisig) never grows past its read cap, drops an
+  unreadable file rather than block a multisig's removal, and, unlike the extension's
+  `store.ts`, evicts an invite whose window has closed. **Left**: nothing requests a typed relay
+  yet (single signer waits for a deposit-bearing private invoke; the extension's own `proveRelay`
+  never quotes one, so the multisig originating side is not built); the app journeys, including a 2-of-2 between the extension and
   each app and reopening while waiting; then a maintainer-authorized smoke (a 2-of-2 the
   maintainer deploys, explicit caps, each transaction confirmed). The apps must wire
   `confirm_multisig_strk20_key_shared`.

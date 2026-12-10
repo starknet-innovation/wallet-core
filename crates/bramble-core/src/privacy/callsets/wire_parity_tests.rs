@@ -1,6 +1,6 @@
 //! The extension's multisig STRK20 packages (`tests/fixtures/extension-strk20-multisig.jsonl`)
 //! against this crate's wire checks: the parties and shared scalar, the key package, a CallSet
-//! round co-signed and merged, the typed-data relay (which this build does not take yet), and
+//! round co-signed and merged, the typed-data relay invite, and
 //! each co-owner package the extension's sync keeps or refuses.
 //!
 //! A co-owner package is kept here as `import_strk20_callset` keeps it: reviewed against the
@@ -237,16 +237,18 @@ fn an_unshield_callset_is_co_signed_and_merged_as_the_extension_does() {
 }
 
 #[test]
-fn a_typed_data_relay_invite_is_recognised_and_not_imported() {
-    // The extension stores the invite (`receivedInvite`); this build takes no typed-data relay
-    // yet (step 4c), so its sync passes over the package rather than misreading it.
+fn a_typed_data_relay_invite_is_read_as_the_extension_stores_it() {
     let line = case("relay-invite-wrap");
     let invite = &line["invite"];
     assert_eq!(text(&invite["identifier"]), CALL_SET);
     let content = invite["content"].to_string();
-    assert!(Authorization::is_relay(&content));
     assert!(Authorization::parse(&content).is_none());
-    assert!(!line["receivedInvite"].is_null());
+    let read = super::relay_invite::package_invite(&content).unwrap();
+    let read = super::relay_invite::Invite::read(&read, NetworkId::Mainnet).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&read.json()).unwrap(),
+        line["receivedInvite"]
+    );
 }
 
 #[test]

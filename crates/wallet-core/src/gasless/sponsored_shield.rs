@@ -24,6 +24,11 @@ pub struct Quote {
 }
 
 impl Quote {
+    /// The rebuilt execution: what is signed and posted.
+    pub fn typed_data(&self) -> &Value {
+        &self.typed_data
+    }
+
     pub fn live(&self, now: u64, minimum: u64) -> bool {
         now < (1 << 53)
             && self.execute_after < now
@@ -119,7 +124,7 @@ fn only(value: &Value, keys: &[&str]) -> Option<()> {
         .then_some(())
 }
 
-fn wire_felt(value: &Value) -> Option<Felt> {
+pub(crate) fn wire_felt(value: &Value) -> Option<Felt> {
     if let Some(number) = value.as_u64().filter(|n| *n < (1 << 53)) {
         return Some(Felt::from(number));
     }
@@ -134,14 +139,17 @@ fn wire_felt(value: &Value) -> Option<Felt> {
     })
 }
 
-fn authorization(
+/// `bindPaymasterTypedData`: the paymaster's SNIP-9 execution, rebuilt from `calls` for this
+/// account and chain, and accepted only when the supplied body hashes the same. The rebuild is
+/// what is kept and signed.
+pub(crate) fn authorization(
     supplied: &Value,
     account: Felt,
     network: NetworkId,
-    approval: &Call,
+    calls: &[Call],
 ) -> Option<Quote> {
     only(supplied, &["types", "primaryType", "domain", "message"])?;
-    if supplied.get("primaryType")?.as_str()? != "OutsideExecution" {
+    if calls.is_empty() || supplied.get("primaryType")?.as_str()? != "OutsideExecution" {
         return None;
     }
     let supplied_domain = supplied.get("domain")?;
@@ -161,13 +169,16 @@ fn authorization(
     let nonce = field("nonce", "Nonce")?;
     let after = field("execute_after", "Execute After")?;
     let before = field("execute_before", "Execute Before")?;
-    let calldata = approval
-        .calldata
-        .iter()
-        .map(felt::canonical)
-        .collect::<Vec<_>>();
-    let selector = felt::canonical(&kms::selector(&approval.entrypoint));
-    let to = felt::canonical(&approval.contract_address);
+    let parts = |call: &Call| {
+        (
+            felt::canonical(&call.contract_address),
+            felt::canonical(&kms::selector(&call.entrypoint)),
+            call.calldata
+                .iter()
+                .map(felt::canonical)
+                .collect::<Vec<_>>(),
+        )
+    };
     let mut domain = json!({
         "name": OUTSIDE_EXECUTION_DOMAIN,
         "version": version,
@@ -179,8 +190,11 @@ fn authorization(
             json!({
                 "caller": felt::canonical(&caller), "nonce": felt::canonical(&nonce),
                 "execute_after": felt::canonical(&after), "execute_before": felt::canonical(&before),
-                "calls_len": 1, "calls": [{ "to": to, "selector": selector,
-                    "calldata_len": calldata.len(), "calldata": calldata }],
+                "calls_len": calls.len(),
+                "calls": calls.iter().map(parts).map(|(to, selector, calldata)| json!({
+                    "to": to, "selector": selector,
+                    "calldata_len": calldata.len(), "calldata": calldata,
+                })).collect::<Vec<_>>(),
             }),
         )
     } else {
@@ -190,18 +204,24 @@ fn authorization(
             json!({
                 "Caller": felt::canonical(&caller), "Nonce": felt::canonical(&nonce),
                 "Execute After": felt::canonical(&after), "Execute Before": felt::canonical(&before),
-                "Calls": [{ "To": to, "Selector": selector, "Calldata": calldata }],
+                "Calls": calls.iter().map(parts).map(|(to, selector, calldata)| json!({
+                    "To": to, "Selector": selector, "Calldata": calldata,
+                })).collect::<Vec<_>>(),
             }),
         )
     };
     let types: Value = serde_json::from_str(types).ok()?;
     let calls_field = if v1 { "calls" } else { "Calls" };
     let calldata_field = if v1 { "calldata" } else { "Calldata" };
-    let [supplied_call] = supplied_message.get(calls_field)?.as_array()?.as_slice() else {
-        return None;
-    };
+    let supplied_calls = supplied_message.get(calls_field)?.as_array()?;
     if supplied.get("types")? != &types
-        || supplied_call.get(calldata_field)?.as_array()?.len() != approval.calldata.len()
+        || supplied_calls.len() != calls.len()
+        || supplied_calls.iter().zip(calls).any(|(supplied, call)| {
+            supplied
+                .get(calldata_field)
+                .and_then(Value::as_array)
+                .is_none_or(|calldata| calldata.len() != call.calldata.len())
+        })
     {
         return None;
     }
@@ -247,7 +267,12 @@ pub fn judge_quote(
     {
         return None;
     }
-    let mut quote = authorization(result.get("typed_data")?, account, network, approval)?;
+    let mut quote = authorization(
+        result.get("typed_data")?,
+        account,
+        network,
+        std::slice::from_ref(approval),
+    )?;
     if let Some(fee) = result.get("fee") {
         only(
             fee,

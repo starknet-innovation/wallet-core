@@ -11,7 +11,7 @@ use super::super::proof_invoke::{check_shape, Proof};
 use super::super::proof_relay_slots::{
     call_hash, deposit_claim_slots, relay_slots, spend_claim_slots,
 };
-use super::{execute_body, FeeWithdrawal};
+use super::{execute_body, execute_body_with_invoke, FeeWithdrawal, SignedInvoke};
 use crate::{envelope, selector, Felt};
 
 pub struct RelaySpend<'a> {
@@ -19,6 +19,8 @@ pub struct RelaySpend<'a> {
     pub proof: &'a Proof,
     pub fee: FeeWithdrawal,
     pub unshield: Option<FeeWithdrawal>,
+    /// The signed public approvals of a typed-data relay, posted with the proof.
+    pub invoke: Option<&'a SignedInvoke>,
 }
 
 pub struct PendingRelay {
@@ -42,9 +44,10 @@ impl PendingRelay {
             proof,
             fee,
             unshield,
+            invoke,
         } = spend;
         Self::match_output(call, proof)?;
-        let body = execute_body(id, &scope.pool, &fee.token, call, proof)
+        let body = execute_body_with_invoke(id, &scope.pool, &fee.token, call, proof, invoke)
             .map_err(|_| MaturityRefusal::ServiceUnavailable)?;
         let slots = spend_claim_slots(&call.calldata, fee, unshield)
             .map_err(|_| MaturityRefusal::ServiceUnavailable)?;

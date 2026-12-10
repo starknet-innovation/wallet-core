@@ -176,7 +176,10 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
   Mobile's sessions are `bramble-core`'s `privacy/` (`proof_open`, `Strk20SpendSession`,
   `callsets`); shield reuses `privacy::shield`'s registration, fee and balance checks. A
   multisig's proof is relayed by `callsets::relay_submit` through the same `PendingRelay` journal
-  and `spend::settle_relay` a single signer's uses, never a second path.
+  and `spend::settle_relay` a single signer's uses, never a second path. The paymaster's
+  typed-data relay is `send::proof_relay_typed` (binding, recomputed-hash signature); a
+  co-owner's invite is `callsets::relay_invite`, its review `typed_review`, its round
+  `relay_round`.
 - **Dapp requests (P16).** `dapp/`: budget, error codes, request reading, grants, the approval
   queue, connect (in the extension's gate order: blocklist, lock, grant), blocklist and phishing
   feed, chain methods. SNIP-12 typed data is `typed_data`; `message_hash_for_chain` is the only

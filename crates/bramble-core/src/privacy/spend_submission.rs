@@ -174,6 +174,7 @@ impl Strk20SpendSession {
                         proof: &prepared.proof.proof,
                         fee,
                         unshield,
+                        invoke: None,
                     },
                 ))
             })
