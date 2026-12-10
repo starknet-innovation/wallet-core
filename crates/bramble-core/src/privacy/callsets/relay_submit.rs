@@ -278,6 +278,7 @@ impl Strk20RelaySubmission {
                         proof: &proof.proof,
                         fee,
                         unshield,
+                        invoke: None,
                     },
                 ))
             })

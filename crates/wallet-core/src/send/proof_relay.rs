@@ -41,7 +41,23 @@ fn parameters(token: &Felt) -> Value {
     })
 }
 
-fn body(id: u64, method: &str, token: &Felt, action: Value) -> Zeroizing<Vec<u8>> {
+/// The route a quote or submission names: `apply_action` alone, or with the account's public
+/// approvals (`invoke_and_apply_action`).
+const APPLY_ACTION: &str = "apply_action";
+const INVOKE_AND_APPLY_ACTION: &str = "invoke_and_apply_action";
+
+fn body(
+    id: u64,
+    method: &str,
+    token: &Felt,
+    action: Value,
+    invoke: Option<Value>,
+) -> Zeroizing<Vec<u8>> {
+    let mut transaction = json!({"type": APPLY_ACTION, "apply_action": action});
+    if let Some(invoke) = invoke {
+        transaction["type"] = json!(INVOKE_AND_APPLY_ACTION);
+        transaction["invoke"] = invoke;
+    }
     Zeroizing::new(
         json!({
             "jsonrpc": "2.0",
@@ -49,7 +65,7 @@ fn body(id: u64, method: &str, token: &Felt, action: Value) -> Zeroizing<Vec<u8>
             "method": method,
             "params": {
                 "parameters": parameters(token),
-                "transaction": {"type": "apply_action", "apply_action": action},
+                "transaction": transaction,
             },
         })
         .to_string()
@@ -58,14 +74,40 @@ fn body(id: u64, method: &str, token: &Felt, action: Value) -> Zeroizing<Vec<u8>
 }
 
 pub fn quote_body(id: u64, pool: &Felt, token: &Felt) -> Zeroizing<Vec<u8>> {
+    quote_body_with_approvals(id, pool, token, &Felt::ZERO, &[])
+}
+
+/// `buildStrk20PaymasterPlan`'s request: with public `approvals` (a relayed batch that deposits),
+/// the account's calls go to the relay as an `invoke` it answers with typed data to sign.
+pub fn quote_body_with_approvals(
+    id: u64,
+    pool: &Felt,
+    token: &Felt,
+    account: &Felt,
+    approvals: &[Call],
+) -> Zeroizing<Vec<u8>> {
+    let invoke = (!approvals.is_empty()).then(|| {
+        json!({
+            "calls": approvals.iter().map(paymaster_call).collect::<Vec<_>>(),
+            "user_address": felt::canonical(account),
+        })
+    });
     body(
         id,
         "paymaster_buildTransaction",
         token,
-        json!({
-            "pool_address": felt::canonical(pool),
-        }),
+        json!({"pool_address": felt::canonical(pool)}),
+        invoke,
     )
+}
+
+/// `paymasterCall`: canonical felts, the entrypoint as its selector.
+fn paymaster_call(call: &Call) -> Value {
+    json!({
+        "to": felt::canonical(&call.contract_address),
+        "selector": felt::canonical(&selector(&call.entrypoint)),
+        "calldata": call.calldata.iter().map(felt::canonical).collect::<Vec<_>>(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -142,10 +184,24 @@ fn quote_estimate(value: &Value) -> Option<()> {
     Some(())
 }
 
-fn quote(value: &Value, sender: Felt, token: Felt, bound: FeeBound) -> Option<FeeWithdrawal> {
+fn quote(
+    value: &Value,
+    sender: Felt,
+    token: Felt,
+    bound: FeeBound,
+    approvals: Option<&Approvals<'_>>,
+) -> Option<(FeeWithdrawal, Option<RelayAuthorization>)> {
     let result = value.as_object()?;
-    if !only(result, &["type", "parameters", "fee", "fee_action"])
-        || result.get("type")?.as_str()? != "apply_action"
+    let expected = if approvals.is_some() {
+        INVOKE_AND_APPLY_ACTION
+    } else {
+        APPLY_ACTION
+    };
+    if !only(
+        result,
+        &["type", "parameters", "fee", "fee_action", "typed_data"],
+    ) || result.get("type")?.as_str()? != expected
+        || result.contains_key("typed_data") != approvals.is_some()
     {
         return None;
     }
@@ -158,16 +214,25 @@ fn quote(value: &Value, sender: Felt, token: Felt, bound: FeeBound) -> Option<Fe
         FeeBound::Exact(fee) => amount == fee,
         FeeBound::AtMost(ceiling) => amount != 0 && amount <= ceiling,
     };
-    (withdrawal.len() == 4
+    if !(withdrawal.len() == 4
         && withdrawal.get("type")?.as_str()? == "withdraw"
         && felt::parse_non_zero(withdrawal.get("token")?.as_str()?)? == token
         && recipient != sender
         && within)
-        .then_some(FeeWithdrawal {
-            token,
-            recipient,
-            amount,
-        })
+    {
+        return None;
+    }
+    let fee = FeeWithdrawal {
+        token,
+        recipient,
+        amount,
+    };
+    let Some(approvals) = approvals else {
+        return Some((fee, None));
+    };
+    // A mixed route names the forwarder as the typed data's caller; the fee goes to it.
+    let authorization = typed::bind_typed_data(result.get("typed_data")?, sender, approvals)?;
+    (authorization.caller() == recipient).then_some((fee, Some(authorization)))
 }
 
 pub fn judge_quote(
@@ -178,6 +243,37 @@ pub fn judge_quote(
     token: Felt,
     bound: FeeBound,
 ) -> Result<FeeWithdrawal, QuoteRefusal> {
+    judge(id, status, bytes, sender, token, bound, None).map(|(fee, _)| fee)
+}
+
+/// `judge_quote` for a quote asked with public approvals: an `invoke_and_apply_action` answer
+/// whose typed data commits to exactly those approvals on this chain, live for at least 30
+/// seconds, with its fee paid to the typed data's caller.
+#[allow(clippy::too_many_arguments)]
+pub fn judge_quote_with_approvals(
+    id: u64,
+    status: u16,
+    bytes: &[u8],
+    sender: Felt,
+    token: Felt,
+    bound: FeeBound,
+    approvals: &Approvals<'_>,
+) -> Result<(FeeWithdrawal, RelayAuthorization), QuoteRefusal> {
+    match judge(id, status, bytes, sender, token, bound, Some(approvals))? {
+        (fee, Some(authorization)) => Ok((fee, authorization)),
+        _ => Err(QuoteRefusal::InvalidReply),
+    }
+}
+
+fn judge(
+    id: u64,
+    status: u16,
+    bytes: &[u8],
+    sender: Felt,
+    token: Felt,
+    bound: FeeBound,
+    approvals: Option<&Approvals<'_>>,
+) -> Result<(FeeWithdrawal, Option<RelayAuthorization>), QuoteRefusal> {
     let answer = answer(id, status, bytes).ok_or(QuoteRefusal::InvalidReply)?;
     if let Some(error) = answer.error {
         return Err(
@@ -193,7 +289,7 @@ pub fn judge_quote(
     answer
         .result
         .as_ref()
-        .and_then(|result| quote(result, sender, token, bound))
+        .and_then(|result| quote(result, sender, token, bound, approvals))
         .ok_or(QuoteRefusal::InvalidReply)
 }
 
@@ -204,20 +300,32 @@ pub fn execute_body(
     call: &Call,
     proof: &Proof,
 ) -> Result<Zeroizing<Vec<u8>>, SubmissionUnavailable> {
+    execute_body_with_invoke(id, pool, token, call, proof, None)
+}
+
+/// `submitStrk20PaymasterPlan`'s request; with `invoke`, the signed public approvals ride along
+/// (`invoke_and_apply_action`).
+pub fn execute_body_with_invoke(
+    id: u64,
+    pool: &Felt,
+    token: &Felt,
+    call: &Call,
+    proof: &Proof,
+    invoke: Option<&SignedInvoke>,
+) -> Result<Zeroizing<Vec<u8>>, SubmissionUnavailable> {
     check_shape(pool, std::slice::from_ref(call), proof)?;
+    let mut apply_actions_call = paymaster_call(call);
+    apply_actions_call["to"] = json!(felt::canonical(pool));
     Ok(body(
         id,
         "paymaster_executeTransaction",
         token,
         json!({
-            "apply_actions_call": {
-                "to": felt::canonical(pool),
-                "selector": felt::canonical(&selector(&call.entrypoint)),
-                "calldata": call.calldata.iter().map(felt::canonical).collect::<Vec<_>>(),
-            },
+            "apply_actions_call": apply_actions_call,
             "proof": proof.data,
             "proof_facts": proof.proof_facts.iter().map(felt::canonical).collect::<Vec<_>>(),
         }),
+        invoke.map(SignedInvoke::wire),
     ))
 }
 
@@ -231,9 +339,20 @@ pub fn judge_execute(id: u64, status: u16, bytes: &[u8]) -> Option<Felt> {
 mod journal;
 pub use journal::{PendingRelay, RelaySpend};
 
+#[path = "proof_relay_typed.rs"]
+mod typed;
+pub use typed::{
+    bind_typed_data, relay_typed_hash, Approvals, RelayAuthorization, SignedInvoke,
+    QUOTE_LIFETIME_SECONDS, SIGN_LIFETIME_SECONDS,
+};
+
 #[cfg(test)]
 #[path = "proof_relay_multisig_parity_tests.rs"]
 mod multisig_parity_tests;
+
+#[cfg(test)]
+#[path = "proof_relay_typed_parity_tests.rs"]
+mod typed_parity_tests;
 
 #[cfg(test)]
 mod tests {
@@ -275,7 +394,7 @@ mod tests {
         let mut typed_data = valid.clone();
         typed_data["result"]["typed_data"] = Value::Null;
         assert!(check(&typed_data, FeeBound::Exact(5)).is_err());
-        // The typed-data route (an `invoke` quote the account signs) fails closed for now.
+        // A typed-data reply to a quote asked without approvals is refused, as the extension's.
         let mut invoke = valid.clone();
         invoke["result"]["type"] = json!("invoke");
         invoke["result"]["typed_data"] = json!({});
