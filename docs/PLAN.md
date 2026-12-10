@@ -19,9 +19,9 @@ Decisions, 2026-11-09:
 - UniFFI for every binding, including JavaScript through `uniffi-bindgen-react-native`'s `wasm2`
   flavour. That tool is pre-production; the Rust surface does not depend on it, so the JS layer can
   move to wasm-bindgen directly (or whatever UniFFI's own JS backend becomes) without touching Rust.
-- Krusty KMS is compiled in (`krusty-kms =3.1.0`; `=3.2.0` since K2, #105). The extension drops
+- Krusty KMS is compiled in (`krusty-kms =3.1.0`; `=3.2.0` since K2, #105; `=4.2.0` since the M2 follow-up). The extension drops
   `@starknetfoundation/krusty-kms-wasm`; one Krusty, one pin, checked by `core_info()`.
-- `starknet-types-core` stays at `=0.2.4`, the version Krusty 3.1.0 and 3.2.0 build on. `Felt` crosses the
+- `starknet-types-core` stays at `=0.2.4`, the version Krusty 3.1.0 through 4.2.0 build on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It moves
   to 1.x only in the same change as a deliberate Krusty bump, never on its own.
 - The extension's vault schema (v12) is the target. Mobile's own vault payload migrates into it.
@@ -92,8 +92,8 @@ mechanism, export and tag, then the mobile PR.
     wraps that never open and drops wraps dated more than an hour ahead.
   - M2's known limit: a wrap's event id is not verified, so a hostile relay can send junk under
     a real share's id; the junk is receipted and the real share then skipped as seen. The fix
-    verifies the event before receipting it, once Krusty exports `verify_event` (krusty-kms#295;
-    `pub(super)` in 3.2.0). It comes with a Krusty bump, never a local copy.
+    verifies the event before receipting it, over Krusty's `verify_nostr_event` (krusty-kms#295,
+    exported in 4.2.0, now pinned), never a local copy.
 - **Mobile adopts `v0.16.0` to `v0.18.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view), `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`, and the screens for A14 (guardian and 2FA
