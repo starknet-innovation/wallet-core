@@ -1,7 +1,7 @@
 //! The STRK20 live smoke harness (#182, "Live smoke before S5 merges"): one `ProofJob` against a
 //! real discovery service, prover and node, configured entirely from the environment. Never runs
 //! by default (`#[ignore]`), refuses to run under CI, and is run by hand by whoever owns the dev
-//! wallet. How to run it and every variable: `crates/bramble-core/README.md`, "Live STRK20 smoke".
+//! wallet. How to run it and every variable: `docs/strk20-live-smoke.md`.
 //!
 //! Stage A proves: it reads the latest block, runs the job to its end, and prints a report with no
 //! secret in it. It SENDS THE DEV WALLET'S VIEWING KEY to the configured discovery service and
