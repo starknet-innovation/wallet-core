@@ -273,7 +273,7 @@ pub fn verify_event(event: &NostrEvent) -> Result<(), Error> {
     }
 }
 
-/// Opens one parsed gift wrap addressed to this wallet, re-serialised as [`wrap_json`] does.
+/// Opens one parsed gift wrap addressed to this wallet, re-serialised as `wrap_json` does.
 /// Krusty's signature and rumor checks and the output bounds all fail closed, since a relay event
 /// is untrusted.
 pub fn open_nostr_event(

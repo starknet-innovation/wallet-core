@@ -35,7 +35,7 @@ jobs:
             --target wasm32-unknown-unknown
           rustup default "$RUST_TOOLCHAIN"
       - run: cargo install cargo-deny --version 0.19.8 --locked
-      - run: bash tools/check.sh quick lint test deny package
+      - run: bash tools/check.sh quick lint docs test deny package
 
   # The wasm32 module is bramble-core's main consumer; ci.yml's wasm job, repeated for the tag.
   verify-wasm:

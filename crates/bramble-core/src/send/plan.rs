@@ -245,7 +245,7 @@ impl TransferPlan {
     /// What the journey must report if the plan stops (closed by a lock, backgrounding, or
     /// dismissal) after a signed write may have left the device: the invoke as
     /// `SubmissionIndeterminate`, an automatic deployment as `DeploymentUnconfirmed` (the
-    /// extension's "Account deployment was broadcast as <hash>, but confirmation is unknown"),
+    /// extension's `Account deployment was broadcast as <hash>, but confirmation is unknown`),
     /// each with its hash. `None` while no write has been handed out, when "not sent" is true.
     pub fn interrupted_failure(&self) -> Option<SendFailure> {
         self.lock_plan().interrupted_failure()

@@ -11,8 +11,8 @@
 //!
 //! Besides the line, the review keeps every call's `decodeCall` kind and summary and the annotation
 //! flags `verifyCalls` raises on it (`review_flags`), and the builder may name the activity row's
-//! text as the extension's callers do (a swap's or a stake's line, a dapp's "<origin> submitted N
-//! calls"), cut as the activity log cuts it.
+//! text as the extension's callers do (a swap's or a stake's line, a dapp's `<origin> submitted N
+//! calls`), cut as the activity log cuts it.
 
 use super::call_decode::{decode_call, CallKind};
 use super::calls::{execute_calldata, Call};
@@ -375,7 +375,7 @@ impl Invoke {
         self.proof.as_ref()
     }
 
-    /// The activity text of a dapp's batch: "<origin> submitted N call(s)", N this batch's own
+    /// The activity text of a dapp's batch: `<origin> submitted N call(s)`, N this batch's own
     /// count and the origin as `activityOrigin` cuts it. `origin` is the one the wallet saw the
     /// request come from, never a name the dapp gave itself.
     #[must_use]
