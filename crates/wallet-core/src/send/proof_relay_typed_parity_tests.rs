@@ -237,17 +237,21 @@ fn a_single_signers_submit_body_is_the_extensions() {
         &signature[1]
     ));
     let review = &plan["authorization"];
-    let window = Window {
-        execute_after: u64::try_from(f(&review["executeAfter"])).unwrap(),
-        execute_before: u64::try_from(f(&review["executeBefore"])).unwrap(),
-    };
+    // The window signed within is the typed data's own: the plan's reviewed one.
+    let window = typed_window(&typed).unwrap();
+    assert_eq!(
+        (window.execute_after, window.execute_before),
+        (
+            u64::try_from(f(&review["executeAfter"])).unwrap(),
+            u64::try_from(f(&review["executeBefore"])).unwrap()
+        )
+    );
     let sign = |now, stored: &Felt| {
         SignedInvoke::sign(
             p.single,
             NetworkId::Mainnet,
             &typed,
             stored,
-            window,
             now,
             &BUDGET,
             |signed: &Felt| {

@@ -249,7 +249,6 @@ pub fn judge_quote(
 /// `judge_quote` for a quote asked with public approvals: an `invoke_and_apply_action` answer
 /// whose typed data commits to exactly those approvals on this chain, live for at least 30
 /// seconds, with its fee paid to the typed data's caller.
-#[allow(clippy::too_many_arguments)]
 pub fn judge_quote_with_approvals(
     id: u64,
     status: u16,
@@ -342,8 +341,8 @@ pub use journal::{PendingRelay, RelaySpend};
 #[path = "proof_relay_typed.rs"]
 mod typed;
 pub use typed::{
-    bind_typed_data, relay_typed_hash, Approvals, RelayAuthorization, SignRefusal, SignedInvoke,
-    Window, QUOTE_LIFETIME_SECONDS, SIGN_LIFETIME_SECONDS,
+    bind_typed_data, relay_typed_hash, typed_window, Approvals, RelayAuthorization, SignRefusal,
+    SignedInvoke, Window, QUOTE_LIFETIME_SECONDS, SIGN_LIFETIME_SECONDS,
 };
 
 #[cfg(test)]

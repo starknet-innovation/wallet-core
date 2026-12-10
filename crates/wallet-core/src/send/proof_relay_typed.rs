@@ -113,11 +113,27 @@ pub enum SignRefusal {
     Hash,
 }
 
-/// The reviewed window a stored authorization signs within (the plan's `authorization`).
+/// The window an outside execution's typed data carries (its `Execute After`/`Before`, or V1's
+/// `execute_after`/`execute_before`).
 #[derive(Debug, Clone, Copy)]
 pub struct Window {
     pub execute_after: u64,
     pub execute_before: u64,
+}
+
+/// The window `typed` itself carries, read from the data that is hashed and signed.
+pub fn typed_window(typed: &JsValue) -> Option<Window> {
+    let typed: Value = serde_json::from_str(&typed.to_json()).ok()?;
+    let message = typed.get("message")?;
+    let v1 = typed.get("domain")?.get("version")?.as_str()? == "1";
+    let seconds = |v1_key: &str, v2_key: &str| {
+        let value = message.get(if v1 { v1_key } else { v2_key })?;
+        u64::try_from(sponsored_shield::wire_felt(value)?).ok()
+    };
+    Some(Window {
+        execute_after: seconds("execute_after", "Execute After")?,
+        execute_before: seconds("execute_before", "Execute Before")?,
+    })
 }
 
 impl Window {
@@ -131,20 +147,18 @@ impl Window {
 
 impl SignedInvoke {
     /// `signedPublicInvoke` for one signer: `sign` is handed the hash only while ten seconds of
-    /// `window` remain and only when `typed` recomputes (through `dapp::typed_data`) to `stored`.
-    /// Call it under the session hold that signs.
-    #[allow(clippy::too_many_arguments)]
+    /// the window `typed` itself carries remain, and only when `typed` recomputes (through
+    /// `dapp::typed_data`) to `stored`. Call it under the session hold that signs.
     pub fn sign<E>(
         account: Felt,
         network: NetworkId,
         typed: &JsValue,
         stored: &Felt,
-        window: Window,
         now: u64,
         budget: &JsonBudget,
         sign: impl FnOnce(&Felt) -> Result<Vec<Felt>, E>,
     ) -> Result<Result<Self, SignRefusal>, E> {
-        if !window.is_live(now) {
+        if !typed_window(typed).is_some_and(|window| window.is_live(now)) {
             return Ok(Err(SignRefusal::Window));
         }
         let Some(hash) = relay_typed_hash(typed, &account, network, stored, budget) else {

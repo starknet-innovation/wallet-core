@@ -124,7 +124,7 @@ fn only(value: &Value, keys: &[&str]) -> Option<()> {
         .then_some(())
 }
 
-fn wire_felt(value: &Value) -> Option<Felt> {
+pub(crate) fn wire_felt(value: &Value) -> Option<Felt> {
     if let Some(number) = value.as_u64().filter(|n| *n < (1 << 53)) {
         return Some(Felt::from(number));
     }
