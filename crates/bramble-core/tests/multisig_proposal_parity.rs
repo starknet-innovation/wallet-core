@@ -12,6 +12,7 @@
 //! packages are compared as exact strings.
 
 use crate::multisig_support;
+use bramble_core::catalogs::networks::WALLET_GATEWAY_HOSTS;
 
 use bramble_core::MULTISIG_FEE_OVERHEAD;
 use multisig_support::*;
@@ -171,7 +172,14 @@ fn run(network: &Value) {
     assert_eq!(serialized, expected, "{name}");
 
     assert_eq!(intent.prepared, prepared, "{name}");
-    let mut submit = SubmitPlan::new(&intent, &submit_config, &class, summary_length()).unwrap();
+    let mut submit = SubmitPlan::new(
+        &intent,
+        &submit_config,
+        &class,
+        summary_length(),
+        WALLET_GATEWAY_HOSTS,
+    )
+    .unwrap();
     let first = submit.advance(StepReply::Start, &|| true).unwrap();
     let last = drive(first, &exchanges(proposal, "submit"), |reply| {
         submit.advance(reply, &|| true).unwrap()

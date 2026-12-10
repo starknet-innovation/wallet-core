@@ -118,6 +118,7 @@ mod multisig_sync_junk;
 mod multisig_sync_trust;
 mod multisig_tx_binding;
 mod multisig_tx_export;
+mod multisig_tx_gateway_refusal;
 mod multisig_tx_refresh;
 mod multisig_tx_refusals;
 mod multisig_tx_stale;

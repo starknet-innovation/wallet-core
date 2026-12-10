@@ -57,7 +57,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   after a read), and a pick found by address carries `RecoverySelection.address`, written after a
   fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before enabling it, as the
   extension asks. Pass `status` and `url` on every write's `StepReply::Rpc` (A3), or the gateway's
-  refusal is never seen.
+  refusal is never seen; that includes a multisig submission's write, which may now end
+  `MultisigTxStep::GatewayRefused { code }` (show `gateway_refusal_message(code)`).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -114,8 +115,6 @@ generator (a fixture is never written by hand):
 
 Smaller follow-ups here:
 
-- A3: the Argent multisig submit plan (`multisig_invoke_plan`) still reads the gateway's refusal as
-  indeterminate.
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
 - A5: no pool-key cache (an optimisation).
@@ -147,7 +146,8 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 
 - A1 Lookalike spender in a STRK20 private invoke (P15, security): #274 (rows Bramble #1146).
 - A2 A never-seen transaction is not "rejected": #277 (Bramble #1147).
-- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit left.
+- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit in this PR
+  (`MultisigTxStep::GatewayRefused`, read against the same fixture; no multisig generator owed).
 - A4 #1038's spender flag on a queued card: #273 (Bramble #1149); known limit above.
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
 - A6 Sharing an intent over Nostr: #281; STRK20 shares owed.
