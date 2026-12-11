@@ -12,6 +12,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::vault_pq::{PendingTurnOns, Signers};
 use crate::vault_provenance::Provenance;
 
 /// An optional key: absent is `None`, and a present one must hold a value.
@@ -161,7 +162,8 @@ pub(crate) struct MultisigConflict {
     pub(crate) pool_address: String,
 }
 
-/// `VaultV13`, or `VaultV14` with `accountProvenance`, which a v13 vault never holds
+/// `VaultV13`, `VaultV14` with `accountProvenance`, or `VaultV15` with `pqSigners` and
+/// `pqPending` (`vault_pq`); an earlier schema never holds a later one's keys
 /// (`vault_rules::is_valid`). The phrase zeroizes on drop; every secret record zeroizes itself.
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -190,6 +192,20 @@ pub(crate) struct Vault {
     pub(crate) multisig_strk20_viewing_keys: Vec<MultisigKey>,
     #[zeroize(skip)]
     pub(crate) origin_grants: Vec<OriginGrant>,
+    #[zeroize(skip)]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) pq_pending: Option<PendingTurnOns>,
+    #[zeroize(skip)]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) pq_signers: Option<Signers>,
     #[zeroize(skip)]
     pub(crate) schema_version: u32,
     #[zeroize(skip)]
@@ -220,9 +236,23 @@ pub(crate) struct Kept {
     pub(crate) multisig_strk20_viewing_keys: Vec<MultisigKey>,
     pub(crate) origin_grants: Vec<OriginGrant>,
     pub(crate) shadow_account_scopes: Vec<ShadowScope>,
+    /// v15's signers and pending turn-ons; every account they name is kept (`vault_pq`).
+    pub(crate) pq_signers: Option<Signers>,
+    pub(crate) pq_pending: Option<PendingTurnOns>,
 }
 
 impl Kept {
+    /// Whether v15 names `account_id` as protected or turning protection on (`vault_pq`).
+    pub(crate) fn quantum_protected(&self, account_id: &str) -> bool {
+        self.pq_signers
+            .as_ref()
+            .is_some_and(|s| s.names(account_id))
+            || self
+                .pq_pending
+                .as_ref()
+                .is_some_and(|p| p.names(account_id))
+    }
+
     /// The kept records' ids.
     pub(crate) fn account_ids(&self) -> impl Iterator<Item = &str> {
         self.accounts.iter().map(|(_, account)| account.id.as_str())

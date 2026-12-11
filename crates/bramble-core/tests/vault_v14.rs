@@ -133,8 +133,8 @@ fn the_v14_validator_refuses_what_the_extension_refuses() {
             Box::new(|p| p["schemaVersion"] = 13.into()),
         ),
         (
-            "a schema after 14",
-            Box::new(|p| p["schemaVersion"] = 15.into()),
+            "a schema after 15 (a v14 payload at 15 is a valid v15 one, `vault_v15.rs`)",
+            Box::new(|p| p["schemaVersion"] = 16.into()),
         ),
         (
             "a schema before 13",
@@ -165,7 +165,7 @@ fn a_repeated_provenance_key_is_refused() {
 }
 
 /// The container's version is the payload's schema: 13 and 14 open, each only around a payload
-/// of its own schema, and nothing later does.
+/// of its own schema, and a later container does not hold a v14 payload (15: `vault_v15.rs`).
 #[test]
 fn the_container_and_the_payload_agree_on_the_schema() {
     let v13 = full();
@@ -174,7 +174,8 @@ fn the_container_and_the_payload_agree_on_the_schema() {
     assert!(sealed_at(14, &v14).2);
     assert!(!sealed_at(14, &v13).2);
     assert!(!sealed_at(13, &v14).2);
-    let (dir, _core, _) = sealed_at(15, &v14);
+    assert!(!sealed_at(15, &v14).2);
+    let (dir, _core, _) = sealed_at(16, &v14);
     // A container past what mobile knows does not even parse.
     assert!(open_vault(&dir.path().to_string_lossy(), PASSWORD).is_err());
 }

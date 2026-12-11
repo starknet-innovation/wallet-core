@@ -3,7 +3,9 @@
 //! (`container.rs`), whose `version` is the schema version. A new vault is written at
 //! `NEW_VAULT_SCHEMA`, 14; a v13 vault is raised to 14 on unlock and written back
 //! (`WalletCore::install`), as the extension's migration does. A v14 vault's provenance is kept,
-//! and maintained as the extension's service maintains it (`vault_provenance`).
+//! and maintained as the extension's service maintains it (`vault_provenance`). A v15 vault
+//! (`pqSigners`, `pqPending`) opens and stays at 15; every account its maps name is kept
+//! (`vault_pq`).
 //!
 //! Reading accepts every vault the extension's v13 or v14 validator accepts (`vault_rules`,
 //! `vault_budget`), a vault with no phrase (a Ledger-only or key-only wallet) among them: it
@@ -48,10 +50,14 @@ use crate::{kms, vault, vault_budget, vault_rules, CoreError};
 /// The schema a new vault is written at (Bramble's choice): the extension's
 /// `CURRENT_SCHEMA_VERSION`, 14 since v0.10.11.
 pub(crate) const NEW_VAULT_SCHEMA: u32 = PROVENANCE_SCHEMA;
-/// The extension's schema 14, which adds `accountProvenance`; the newest one mobile reads.
+/// The extension's schema 14, which adds `accountProvenance`.
 pub(crate) const PROVENANCE_SCHEMA: u32 = 14;
+/// The extension's schema 15, which adds `pqSigners` and `pqPending` (`vault_pq`); the newest one
+/// mobile reads. Mobile writes it only back to a vault already at 15: it never raises one, since it
+/// cannot yet sign for a protected account.
+pub(crate) const PQ_SCHEMA: u32 = 15;
 /// The schemas mobile reads, as the payload's `schemaVersion` and the container's `version`.
-const READABLE_SCHEMAS: [u32; 2] = [13, PROVENANCE_SCHEMA];
+const READABLE_SCHEMAS: [u32; 3] = [13, PROVENANCE_SCHEMA, PQ_SCHEMA];
 
 fn invalid() -> CoreError {
     storage("vault payload is invalid")
@@ -232,6 +238,8 @@ pub(crate) fn encode(payload: &VaultPayload) -> Result<Zeroizing<Vec<u8>>, CoreE
         multisig_strk20_key_conflicts: kept.multisig_strk20_key_conflicts.clone(),
         multisig_strk20_viewing_keys: kept.multisig_strk20_viewing_keys.clone(),
         origin_grants: kept.origin_grants.clone(),
+        pq_pending: kept.pq_pending.clone(),
+        pq_signers: kept.pq_signers.clone(),
         schema_version: payload.schema_version,
         shadow_account_scopes: kept.shadow_account_scopes.clone(),
         signing_keys,
@@ -250,7 +258,7 @@ pub(crate) fn encode(payload: &VaultPayload) -> Result<Zeroizing<Vec<u8>>, CoreE
     Ok(json)
 }
 
-/// Parses and validates a decrypted v13 or v14 payload in full. Labels, groups and the backup
+/// Parses and validates a decrypted v13, v14 or v15 payload in full. Labels, groups and the backup
 /// flag are not in the vault; the caller loads them (`public_store::load_preferences`).
 pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
     // The size budget first: it is linear, and it bounds what the rules then scan.
@@ -276,6 +284,8 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
         multisig_strk20_viewing_keys: std::mem::take(&mut vault.multisig_strk20_viewing_keys),
         origin_grants: std::mem::take(&mut vault.origin_grants),
         shadow_account_scopes: std::mem::take(&mut vault.shadow_account_scopes),
+        pq_signers: vault.pq_signers.take(),
+        pq_pending: vault.pq_pending.take(),
         ..Kept::default()
     };
     if !mnemonic.as_deref().is_none_or(kms::validate_mnemonic) {
@@ -287,6 +297,7 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
     let mut held_keys = BTreeMap::new();
     for account in std::mem::take(&mut vault.accounts) {
         let candidate = (vault_rules::is_operable(&account)
+            && !kept.quantum_protected(&account.id)
             && accounts.len() < MAX_ACCOUNT_RECORDS)
             .then(|| stored(&account))
             .flatten();

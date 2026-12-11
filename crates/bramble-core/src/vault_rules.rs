@@ -16,12 +16,12 @@ use crate::account_catalog::{deployment_classes, AccountFamily};
 use crate::account_names::{js_trim, utf16_len};
 use crate::felt;
 use crate::networks::NetworkId;
-use crate::vault_provenance;
-use crate::vault_v13::PROVENANCE_SCHEMA;
+use crate::vault_v13::{PQ_SCHEMA, PROVENANCE_SCHEMA};
 use crate::vault_wire::{
     Account, AccountSecret, Derivation, ImportedSeed, MultisigConflict, MultisigKey, OriginGrant,
     ShadowScope, SigningKey, Vault,
 };
+use crate::{vault_pq, vault_provenance};
 
 /// `STARKNET_NETWORKS.SN_DEVNET.chainId`: the short string `SN_DEVNET`. The extension knows a
 /// local devnet mobile has no network for; its records are kept, never operated.
@@ -346,12 +346,18 @@ fn has_multisig_keys(keys: &[MultisigKey], conflicts: &[MultisigConflict]) -> bo
         && conflict_ids.iter().all(|id| key_ids.contains(id))
 }
 
-/// `isVaultV13` or `isVaultV14`, but for the JSON budget (`vault_budget::within`).
+/// `isVaultV13`, `isVaultV14` or `isVaultV15`, but for the JSON budget (`vault_budget::within`).
 pub(crate) fn is_valid(vault: &Vault) -> bool {
     let provenance = vault.account_provenance.as_ref();
+    let (signers, pending) = (vault.pq_signers.as_ref(), vault.pq_pending.as_ref());
+    let no_pq = signers.is_none() && pending.is_none();
     let version_ok = match vault.schema_version {
-        13 => provenance.is_none(),
-        PROVENANCE_SCHEMA => vault_provenance::is_valid(provenance, &vault.accounts),
+        13 => provenance.is_none() && no_pq,
+        PROVENANCE_SCHEMA => vault_provenance::is_valid(provenance, &vault.accounts) && no_pq,
+        PQ_SCHEMA => {
+            vault_provenance::is_valid(provenance, &vault.accounts)
+                && vault_pq::is_valid(signers, pending, &vault.accounts)
+        }
         _ => false,
     };
     version_ok

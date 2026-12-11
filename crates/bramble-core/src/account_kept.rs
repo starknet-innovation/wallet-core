@@ -4,7 +4,7 @@
 
 use crate::account_names::address_label;
 use crate::vault_rules::{is_ledger, seed_id};
-use crate::vault_wire::Account;
+use crate::vault_wire::{Account, Kept};
 use crate::wallet::WalletCore;
 use crate::{CoreError, NetworkId};
 
@@ -22,6 +22,10 @@ pub enum UnusableReason {
     /// the number of accounts mobile operates. A phrase account found by address is operated
     /// (`vault_admit`, A15c).
     NotDerivedHere,
+    /// Protected by a post-quantum signer, or turning protection on (vault schema 15, issue
+    /// 1140): its account refuses a Stark-only signature, and mobile does not sign the post-quantum
+    /// one yet.
+    QuantumProtected,
 }
 
 /// One account kept unused.
@@ -36,9 +40,11 @@ pub struct UnusableAccount {
     pub reason: UnusableReason,
 }
 
-fn reason(account: &Account) -> UnusableReason {
+fn reason(account: &Account, kept: &Kept) -> UnusableReason {
     // A Ledger record has no seed id, so only its place relative to the network check moved.
-    if seed_id(account).is_some() {
+    if kept.quantum_protected(&account.id) {
+        UnusableReason::QuantumProtected
+    } else if seed_id(account).is_some() {
         UnusableReason::ImportedPhrase
     } else if NetworkId::from_catalog_id(&account.network_id).is_none() {
         UnusableReason::OtherNetwork
@@ -64,7 +70,7 @@ impl WalletCore {
                     network_id: account.network_id.clone(),
                     address: account.address.clone(),
                     short_address: address_label(&account.address),
-                    reason: reason(account),
+                    reason: reason(account, &session.payload.kept),
                 })
                 .collect())
         })
