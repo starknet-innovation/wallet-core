@@ -146,7 +146,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 
 - A1 Lookalike spender in a STRK20 private invoke (P15, security): #274 (rows Bramble #1146).
 - A2 A never-seen transaction is not "rejected": #277 (Bramble #1147).
-- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit in this PR
+- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit #349
   (`MultisigTxStep::GatewayRefused`, read against the same fixture; no multisig generator owed).
 - A4 #1038's spender flag on a queued card: #273 (Bramble #1149); known limit above.
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
