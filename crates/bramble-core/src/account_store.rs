@@ -152,8 +152,9 @@ pub(crate) struct VaultPayload {
     /// preference). May carry an API key: never logged or put in an error.
     #[zeroize(skip)]
     pub rpc_overrides: BTreeMap<String, String>,
-    /// The schema the vault is written back at: 14 (`NEW_VAULT_SCHEMA`), or 13 only between
-    /// reading a v13 vault and raising it on unlock.
+    /// The schema the vault is written back at: 14 (`NEW_VAULT_SCHEMA`), 15 for a vault the
+    /// extension wrote at 15 (never raised to it here), or 13 only between reading a v13 vault and
+    /// raising it on unlock.
     #[zeroize(skip)]
     pub schema_version: u32,
     /// Catalog ids whose refused override was dropped on load (`public_store::load_preferences`):

@@ -455,9 +455,10 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
 
 ### Parity steps (P7–P18)
 
-- **P7 Vault: all of v13, then v14.** The reader accepts every vault the extension's validator
-  accepts (`vault_wire.rs` the records, `vault_rules.rs` the `isVaultV13` rules, `vault_budget.rs`
-  the JSON budget, `vault_provenance.rs` v14's `accountProvenance`), and runs them on every open
+- **P7 Vault: all of v13, then v14 and v15.** The reader accepts every vault the extension's
+  validator accepts (`vault_wire.rs` the records, `vault_rules.rs` the `isVaultV13` rules,
+  `vault_budget.rs` the JSON budget, `vault_provenance.rs` v14's `accountProvenance`,
+  `vault_pq.rs` v15's `pqSigners` and `pqPending`), and runs them on every open
   and every write, so mobile neither opens nor writes a vault the extension refuses. Matched to the
   extension (product owner, 2026-11-22): mobile opens every vault the extension opens; its
   stronger rules decide which records mobile *operates*, never whether the vault opens. It operates
@@ -473,7 +474,10 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   kept opens with no active account; one holding a phrase and only kept records opens as waiting
   for discovery (both kept by the product owner, 2026-11-22). At v14, new vaults are written at
   `NEW_VAULT_SCHEMA` (14), a v13 vault is raised on unlock, and mobile records `created` and
-  `imported` origins as the extension's service does. *Stricter than the extension*: an origin is
+  `imported` origins as the extension's service does. A v15 vault (Bramble #1143) opens and stays at
+  15, never raised to it: every account its post-quantum maps name is kept
+  (`UnusableReason::QuantumProtected`), since it refuses a Stark-only signature on chain and
+  mobile does not sign the post-quantum one yet (P18). *Stricter than the extension*: an origin is
   held to the shared endpoint grammar (letters, digits, `-`, `_`; at most 2,048 characters), a
   number to a plain integer literal, and serde refuses repeated keys and lone surrogates; one gap
   the other way, an `xn--` label that is not valid punycode passes. The provenance map is bounded

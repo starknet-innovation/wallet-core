@@ -211,6 +211,7 @@ mod vault_v13_poisoning;
 mod vault_v13_rules;
 mod vault_v14;
 mod vault_v14_writes;
+mod vault_v15;
 mod wallet;
 mod wallet_accounts_parity;
 mod wallet_nostr_coordination_parity;

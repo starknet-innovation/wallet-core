@@ -29,7 +29,7 @@ pub use crate::records::{AccountInfo, RecoveryPhrase, SecurityStatus, WalletStat
 use crate::recovery_scan::ScanState;
 use crate::security;
 use crate::vault::{self, Envelope, SealingKey};
-use crate::vault_v13::{self, open_stored, Opened, NEW_VAULT_SCHEMA, PROVENANCE_SCHEMA};
+use crate::vault_v13::{self, open_stored, Opened, NEW_VAULT_SCHEMA, PQ_SCHEMA, PROVENANCE_SCHEMA};
 use crate::{kms, public_store, CoreError};
 
 pub(crate) const VAULT_FILE: &str = "vault.json";
@@ -100,7 +100,7 @@ impl WalletCore {
     }
 
     pub(crate) fn read_vault(&self) -> Result<StoredVault, CoreError> {
-        container::read(&Directory(&self.data_dir), VAULT_FILE, PROVENANCE_SCHEMA)?
+        container::read(&Directory(&self.data_dir), VAULT_FILE, PQ_SCHEMA)?
             .ok_or(CoreError::NoWallet)
     }
 
