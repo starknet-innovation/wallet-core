@@ -6,7 +6,8 @@
 //! What a wallet owns comes in from outside (`types`): its numbers as a `Policy`, its account
 //! catalog inside `Authorization`, and its session, key custody and activity log through `PlanHost`,
 //! which every `advance` borrows. Review steps live in `plan_review`, account-state reads in
-//! `plan_probe`, the submit path in `plan_submit` and the deployment in `plan_deploy`.
+//! `plan_probe`, the submit path in `plan_submit`, the confirmation in `plan_confirm` and the
+//! deployment in `plan_deploy`.
 
 use super::fees::Bounds;
 pub use super::invoke::{ActivityAsset, Invoke, InvokeRefusal};
@@ -175,6 +176,9 @@ impl Plan {
             return Err(SendError::PlanClosed);
         }
         let result = self.step(host, reply);
+        if let Ok(SendStep::Failed { failure }) = &result {
+            self.work.failure = Some(failure.code);
+        }
         if matches!(result, Ok(SendStep::Failed { .. }) | Err(_)) {
             self.close();
         }
@@ -388,16 +392,6 @@ impl Plan {
         }
     }
 
-    /// The hash the confirmation checkpoints follow.
-    pub(crate) fn target_hash(&self) -> Option<Felt> {
-        match self.kind {
-            Kind::Transfer(_) | Kind::Invoke(_) => self.work.invoke_hash,
-            Kind::Deployment => self.work.deploy_hash,
-            Kind::Refresh { hash } => Some(hash),
-            Kind::Authorize => None,
-        }
-    }
-
     /// Emits one JSON-RPC step under a fresh id.
     pub(crate) fn rpc(
         &mut self,
@@ -444,30 +438,6 @@ impl Plan {
         self.stage = Stage::Broadcasted;
         SendStep::Broadcast {
             hash: felt::canonical(&hash),
-        }
-    }
-
-    pub(crate) fn finish(&mut self, host: &dyn PlanHost, status: TxStatus, hash: Felt) -> SendStep {
-        self.stage = Stage::Finished(status);
-        let hash = felt::canonical(&hash);
-        SendStep::Finished {
-            status,
-            explorer_url: host.explorer_url(&hash),
-            hash,
-        }
-    }
-
-    /// Starts (or restarts) the confirmation checkpoints at `index`.
-    pub(crate) fn checkpoint(&mut self, host: &dyn PlanHost, index: usize) -> SendStep {
-        let Some(hash) = self.target_hash() else {
-            return self.fail(SendFailureCode::SubmissionIndeterminate, None);
-        };
-        match self.policy.confirmation_delays_ms.get(index) {
-            Some(delay) => {
-                self.work.checkpoint = index;
-                self.wait(*delay, AfterWait::Checkpoint)
-            }
-            None => self.finish(host, TxStatus::Pending, hash),
         }
     }
 }

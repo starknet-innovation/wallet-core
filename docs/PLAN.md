@@ -512,7 +512,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `status` and `url` on every write or it never sees one. The node's own reason (A12) is kept only
   when it names a limit or fee, from `message` only, never logged, and never chooses a dapp's
   error code (the core keeps UNKNOWN_ERROR where the extension's `errorForMessage` may pick
-  another). *Departures*: the self-call refusal, bounds and grammar apply to every batch, not only
+  another). A dapp's invoke the node refuses (`Plan::failure` is `NodeError`), its estimate at
+  submit before anything is signed included, answers UNKNOWN_ERROR as the extension does; only a
+  plan closed with no failure and nothing signed is the person's USER_REFUSED. *Departures*: the self-call refusal, bounds and grammar apply to every batch, not only
   a dapp's; a poisoned payee refuses at `Invoke::reviewed` (a dapp's card only flags it, P16); each
   flag is attached to its call; the trusted set is fixed when the batch is built; standing totals
   are filtered in the core; an empty activity text keeps the review line. Not ported: fee

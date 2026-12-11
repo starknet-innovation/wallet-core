@@ -134,6 +134,43 @@ fn a_review_closed_before_signing_is_the_persons_refusal() {
     assert_eq!(code(&dapp.settle_invoke(card)[0].reply), 113);
 }
 
+/// Audit A12: the node refusing the estimate at submit, before anything is signed, is the
+/// extension's execution error (`extension-node-rejection.jsonl`'s `dapp`: UNKNOWN_ERROR), not
+/// the person's refusal.
+#[test]
+fn a_refused_estimate_at_submit_is_not_the_persons_refusal() {
+    let (_dir, core, dapp) = connected();
+    let card = pending(ask(
+        &dapp,
+        "wallet_addInvokeTransaction",
+        Some(&transfer(RECIPIENT)),
+        1,
+    ));
+    let plan = plan(dapp.approve_invoke(card.clone(), None, NOW));
+    let mut node = sepolia(true);
+    let first = plan.advance(StepReply::Start).unwrap();
+    run_until(&plan, &core, &mut node, first, never);
+    let step = plan.advance(StepReply::Confirm).unwrap();
+    let estimate = run_until(&plan, &core, &mut node, step, |method, _| {
+        method == "starknet_estimateFee"
+    });
+    let refusal = serde_json::json!({"error": {"code": 53, "message": "Fee below minimum"}});
+    let step = plan
+        .advance(rpc_reply(rpc_parts(&estimate).0, &refusal))
+        .unwrap();
+    assert_eq!(failure(step).code, bramble_core::SendFailureCode::NodeError);
+    assert_eq!(plan.signatures_made(), 0);
+    let settled = dapp.settle_invoke(card);
+    assert_eq!(
+        settled[0].reply,
+        DappReply::Error {
+            code: 163,
+            message: "The wallet request failed".into(),
+            data: None,
+        }
+    );
+}
+
 #[test]
 fn the_gates_refuse_before_any_card() {
     let (_dir, core, dapp) = connected();

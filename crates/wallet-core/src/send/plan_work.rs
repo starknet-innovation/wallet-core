@@ -33,6 +33,8 @@ pub(crate) struct Work {
     pub expire_at: Felt,
     /// An Argent multisig invoke: the chain refused one signature (`MultisigAuthorityChanged`).
     pub multisig_changed: bool,
+    /// The code of the `Failed` step the plan stopped on (`Plan::failure`).
+    pub failure: Option<super::types::SendFailureCode>,
     pub fee: Option<FeeQuote>,
     /// The node's reason for refusing the review's fee estimate (`feeRejection`), if it gave one.
     pub fee_rejection: Option<String>,
