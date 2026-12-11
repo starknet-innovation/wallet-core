@@ -435,7 +435,12 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   the read was in flight.
 - **P6 Hidden accounts.** `hiddenAccountIds` in preferences (`public_store.rs`), not the vault:
   hiding an unknown account or the last one a network shows is refused, the active account moves
-  off first; a hidden account can still be selected. Hiding keeps its dapp grants.
+  off first; a hidden account can still be selected. Hiding keeps its dapp grants. *Departure*:
+  the extension's `decideAccountHide` counts every vault record toward the last visible account;
+  mobile counts only the accounts it operates, since a `VaultPayload::kept` record is in none of
+  its lists and cannot be made active. Counting one would let the last operated account on a
+  network be hidden and could pick a kept record as the new active account. So mobile refuses
+  that hide, and a kept record cannot be hidden here (`vault_v13_kept.rs`).
 
 ### Parity steps (P7–P17)
 
