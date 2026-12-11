@@ -8,8 +8,7 @@ use crate::Felt;
 
 use super::calls::ReviewFlag;
 use super::fees::{self, Bounds, FeeQuote, FeeRefusal};
-use super::judge::TxStatus;
-use super::judge::{self, Answer, ChainAnswer, EstimateAnswer, Observation, WriteAnswer};
+use super::judge::{self, Answer, ChainAnswer, EstimateAnswer, WriteAnswer};
 use super::plan::{
     DeploymentFor, Expect, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal,
 };
@@ -371,17 +370,6 @@ impl Plan {
         )
     }
 
-    /// The invoke's hash once the node accepted its write (`Broadcast`), for a dapp's
-    /// `transaction_hash`; `None` before, or for a write that was not accepted.
-    pub fn accepted_invoke(&self) -> Option<Felt> {
-        self.work.invoke_hash.filter(|_| self.work.invoke_accepted)
-    }
-
-    /// Whether the plan has ended without a transaction to follow (refused, failed, closed).
-    pub fn is_closed(&self) -> bool {
-        matches!(self.stage, super::plan::Stage::Closed)
-    }
-
     fn on_invoke_write(
         &mut self,
         host: &dyn PlanHost,
@@ -405,38 +393,6 @@ impl Plan {
             WriteAnswer::NodeError => Code::NodeError,
         };
         with_reason(self.after_deployment(deployment, code, Some(hash)), reason)
-    }
-
-    fn on_confirm_status(
-        &mut self,
-        host: &dyn PlanHost,
-        expect: Expect,
-        answer: Option<Answer>,
-    ) -> SendStep {
-        let Some(hash) = self.target_hash() else {
-            return self.fail(Code::SubmissionIndeterminate, None);
-        };
-        let observation = judge::status(answer);
-        let recorded = host.observe(&hash, observation);
-        let status = recorded.unwrap_or(match observation {
-            Observation::Found { status, .. } => status,
-            _ => TxStatus::Pending,
-        });
-        if expect == Expect::RefreshStatus || status != TxStatus::Pending {
-            // `tx-reconcile.ts`: a record that settled with a receipt reads its fee once, in the
-            // same pass as the status; a failed read records nothing and settles the same.
-            if matches!(status, TxStatus::Accepted | TxStatus::Reverted) && host.wants_fee(&hash) {
-                return self.rpc(
-                    Expect::FeeReceipt(status),
-                    RpcPurpose::TransactionReceipt,
-                    false,
-                    |_, id| rpc_bodies::transaction_receipt(id, &hash),
-                );
-            }
-            return self.finish(host, status, hash);
-        }
-        let next = self.work.checkpoint + 1;
-        self.checkpoint(host, next)
     }
 
     /// Has the host sign under the plan's session and returns the account's signature array

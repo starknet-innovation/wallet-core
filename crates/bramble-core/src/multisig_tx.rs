@@ -296,6 +296,11 @@ pub enum MultisigTxStep {
     Submitted { hash: String },
     /// Terminal. The plan is closed.
     Failed { failure: MultisigTxFailure },
+    /// Terminal: the wallet gateway refused the submission before forwarding it (audit A3), so
+    /// nothing was submitted, nothing is filed and the intent is unchanged. Show
+    /// `gateway_refusal_message(code)`. Only a write replied to with its `status` and `url`
+    /// reaches this.
+    GatewayRefused { code: String },
 }
 
 pub(crate) fn rpc_step(step: MultisigStep) -> Result<MultisigTxStep, MultisigStep> {
@@ -314,6 +319,7 @@ pub(crate) fn rpc_step(step: MultisigStep) -> Result<MultisigTxStep, MultisigSte
         MultisigStep::Failed(failure) => Ok(MultisigTxStep::Failed {
             failure: failure.into(),
         }),
+        MultisigStep::GatewayRefused { code } => Ok(MultisigTxStep::GatewayRefused { code }),
         other => Err(other),
     }
 }

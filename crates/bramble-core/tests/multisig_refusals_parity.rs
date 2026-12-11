@@ -9,6 +9,7 @@
 //! and lives with its wire in `multisig_deploy_parity.rs`.
 
 use crate::multisig_support;
+use bramble_core::catalogs::networks::WALLET_GATEWAY_HOSTS;
 
 use bramble_core::MULTISIG_FEE_OVERHEAD;
 use multisig_support::*;
@@ -447,7 +448,13 @@ fn submissions_the_extension_refuses_are_refused() {
             .iter()
             .map(decode)
             .collect();
-        let got = match SubmitPlan::new(&candidate, &config, &class, summary_length()) {
+        let got = match SubmitPlan::new(
+            &candidate,
+            &config,
+            &class,
+            summary_length(),
+            WALLET_GATEWAY_HOSTS,
+        ) {
             Err(error) => {
                 assert!(wire.is_empty(), "{name}");
                 Rust::Invoke(error)

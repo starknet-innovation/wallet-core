@@ -4,6 +4,7 @@
 //! expired fee ceiling, a tampered intent). Replies come from the Sepolia capture.
 
 use crate::multisig_support;
+use bramble_core::catalogs::networks::WALLET_GATEWAY_HOSTS;
 
 use bramble_core::MULTISIG_FEE_OVERHEAD;
 use multisig_support::*;
@@ -57,7 +58,7 @@ fn prepared() -> PreparedInvoke {
 }
 
 /// The intent signed by the fixture's co-signers (accounts 1 and 2), in GUID order.
-fn ready_intent() -> SigningIntent {
+pub(crate) fn ready_intent() -> SigningIntent {
     let record = record(&sepolia());
     let config = current_config(&record);
     let (normalized, guids) = normalize(&config, &class()).unwrap();
@@ -86,18 +87,19 @@ fn valid(intent: &SigningIntent) -> bool {
     intent.is_valid(&class(), summary_length())
 }
 
-fn submit_plan(intent: &SigningIntent) -> SubmitPlan {
+pub(crate) fn submit_plan(intent: &SigningIntent) -> SubmitPlan {
     SubmitPlan::new(
         intent,
         &current_config(&record(&sepolia())),
         &class(),
         summary_length(),
+        WALLET_GATEWAY_HOSTS,
     )
     .unwrap()
 }
 
 /// Proves the chain and returns the write step (authorised).
-fn to_write(plan: &mut SubmitPlan) -> MultisigStep {
+pub(crate) fn to_write(plan: &mut SubmitPlan) -> MultisigStep {
     let step = plan.advance(StepReply::Start, &|| true).unwrap();
     let (id, method, _, _) = rpc_parts(&step);
     assert_eq!(method, "starknet_chainId");
@@ -286,7 +288,14 @@ fn submit_refuses_a_tampered_transaction_or_an_incomplete_signature() {
     let intent = ready_intent();
     let config = current_config(&record(&sepolia()));
     let submit = |candidate: &SigningIntent| {
-        SubmitPlan::new(candidate, &config, &class(), summary_length()).err()
+        SubmitPlan::new(
+            candidate,
+            &config,
+            &class(),
+            summary_length(),
+            WALLET_GATEWAY_HOSTS,
+        )
+        .err()
     };
     let refusal = |prepared: &PreparedInvoke, signatures: &[MultisigSignature]| {
         submit(&SigningIntent {

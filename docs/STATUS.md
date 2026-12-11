@@ -57,7 +57,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   after a read), and a pick found by address carries `RecoverySelection.address`, written after a
   fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before enabling it, as the
   extension asks. Pass `status` and `url` on every write's `StepReply::Rpc` (A3), or the gateway's
-  refusal is never seen.
+  refusal is never seen; that includes a multisig submission's write, which may now end
+  `MultisigTxStep::GatewayRefused { code }` (show `gateway_refusal_message(code)`).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -114,24 +115,15 @@ generator (a fixture is never written by hand):
 
 Smaller follow-ups here:
 
-- A3: the Argent multisig submit plan (`multisig_invoke_plan`) still reads the gateway's refusal as
-  indeterminate.
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
 - A5: no pool-key cache (an optimisation).
-- A12: a dapp invoke whose estimate the node refuses at submit, before anything is signed, answers
-  USER_REFUSED here (`settle_invoke`, `signatures_made() == 0`) where the extension answers
-  UNKNOWN_ERROR; telling a refusal from a cancel needs the plan's failure, and `send/plan.rs` is
-  at its 500-line limit.
 - P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
   `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
   `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
   starknet.js signs (fails closed).
 - P8: when the extension defines its Ledger viewing-key ceremony (`ledger-strk20-typed-data-v1`),
   port it, Krusty deriving the key, before P15 runs on a Ledger account. Android USB later.
-- Housekeeping: `bramble-core` doc comments cite `docs/nostr-multisig.md`, which is Bramble's; the
-  hide rule counts only operated accounts toward the last visible one, where the extension counts
-  every account.
 - Process: the key-custody second review of #13, #19, #20, #22, #25 and #31 (`envelope.rs`,
   `container.rs`, `send/sign.rs`, `send/plan*.rs`) was recorded as not done on 2026-11-10; nothing
   since records it.
@@ -143,7 +135,8 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 
 - A1 Lookalike spender in a STRK20 private invoke (P15, security): #274 (rows Bramble #1146).
 - A2 A never-seen transaction is not "rejected": #277 (Bramble #1147).
-- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit left.
+- A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit #349
+  (`MultisigTxStep::GatewayRefused`, read against the same fixture; no multisig generator owed).
 - A4 #1038's spender flag on a queued card: #273 (Bramble #1149); known limit above.
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
 - A6 Sharing an intent over Nostr: #281; the STRK20 key, `CallSet` and relay shares: #347.
@@ -152,7 +145,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A9 Connected sites: #282.
 - A10 Switching to the current network: #279; generator owed.
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
-- A12 The node's reason for a refusal: #288 (Bramble #1151); USER_REFUSED gap owed.
+- A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
   retention #293 (Bramble #1155).
 - A14 Removing a guardian or 2FA: A14a #308, A14b #309.

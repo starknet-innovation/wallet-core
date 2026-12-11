@@ -18,9 +18,10 @@
 //! the host the
 //! plan: fee review, the person's confirm, signature (a Ledger account's on its device) and
 //! submission, as every other batch runs. The page is answered by `settle_invoke` once the plan
-//! has moved on: `{ transaction_hash }` when the node accepted the invoke, USER_REFUSED_OP when the
-//! plan closed before anything was signed, UNKNOWN_ERROR when it closed after. Every refusal is
-//! UNKNOWN_ERROR (163), as the extension's strings map.
+//! has moved on: `{ transaction_hash }` when the node accepted the invoke, UNKNOWN_ERROR when the
+//! node refused it (its fee estimate at submit, before anything is signed, included; audit A12)
+//! or the plan closed after signing, USER_REFUSED_OP when it closed before anything was signed
+//! otherwise. Every refusal is UNKNOWN_ERROR (163), as the extension's strings map.
 
 use std::sync::Arc;
 
@@ -43,7 +44,7 @@ use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_tx::MultisigProposal;
 use crate::networks::NetworkId;
 use crate::send::plan::{TransferPlan, SEND_POLICY};
-use crate::send::types::RiskFlag;
+use crate::send::types::{RiskFlag, SendFailureCode};
 use crate::send::wallet_ext::{PlanAccount, Use};
 use crate::wallet::guard;
 use crate::{felt, CoreError};
@@ -289,9 +290,10 @@ impl DappSession {
     }
 
     /// Answers the pages waiting on `approval_id`'s plan once it has moved on: the transaction
-    /// hash once the node accepted it, USER_REFUSED_OP if the plan closed with nothing signed
-    /// (the person backed out of the review, or a lock voided it), UNKNOWN_ERROR if it closed
-    /// after signing. Nothing while the plan is still running, or for an id with no plan.
+    /// hash once the node accepted it, UNKNOWN_ERROR if the node refused it (`NodeError`, as the
+    /// extension's execution error maps) or it closed after signing, USER_REFUSED_OP if it
+    /// closed with nothing signed otherwise (the person backed out of the review, or a lock
+    /// voided it). Nothing while the plan is still running, or for an id with no plan.
     pub fn settle_invoke(&self, approval_id: String) -> Vec<DappSettled> {
         let mut state = guard(&self.state);
         let Some(flight) = state.in_flight.get(&approval_id) else {
@@ -302,6 +304,8 @@ impl DappSession {
                 Some(hash) => result(&invoke_result(&hash)),
                 None if !plan.is_closed() => return Vec::new(),
                 None if plan.multisig_changed() => error(WalletRpcError::unknown_saying(CHANGED)),
+                // The node refused it (its estimate at submit, say): not the person's cancel.
+                None if plan.failure() == Some(SendFailureCode::NodeError) => refused(),
                 None if plan.signatures_made() == 0 => error(WalletRpcError::user_refused_op()),
                 None => refused(),
             },

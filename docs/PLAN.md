@@ -362,7 +362,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   authority read of another address, network or class is `ReadForAnotherAccount`; a read other
   than `Available` is `AuthorityUnavailable` (the extension's fixed fallback sentence); a
   non-member deployer is refused before any read; a write answered with another hash is
-  `HashMismatch`; `merge_imported` refuses another intent (it stops at the threshold, as the
+  `HashMismatch`; a submission's write is judged as a single signer's (A3): HTTP 429 is
+  `NodeError`, the gateway's coded refusal `GatewayRefused { code }` with nothing filed and the
+  claim released; `merge_imported` refuses another intent (it stops at the threshold, as the
   extension does since Bramble #1003);
   `SubmitPlan` verifies the `SigningIntent` rather than loose signatures; the deployment review
   refuses an address running another class (`AccountClassUnrecognised`) where the extension says
@@ -435,7 +437,12 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   the read was in flight.
 - **P6 Hidden accounts.** `hiddenAccountIds` in preferences (`public_store.rs`), not the vault:
   hiding an unknown account or the last one a network shows is refused, the active account moves
-  off first; a hidden account can still be selected. Hiding keeps its dapp grants.
+  off first; a hidden account can still be selected. Hiding keeps its dapp grants. *Departure*:
+  the extension's `decideAccountHide` counts every vault record toward the last visible account;
+  mobile counts only the accounts it operates, since a `VaultPayload::kept` record is in none of
+  its lists and cannot be made active. Counting one would let the last operated account on a
+  network be hidden and could pick a kept record as the new active account. So mobile refuses
+  that hide, and a kept record cannot be hidden here (`vault_v13_kept.rs`).
 
 ### Parity steps (P7–P17)
 
@@ -505,7 +512,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `status` and `url` on every write or it never sees one. The node's own reason (A12) is kept only
   when it names a limit or fee, from `message` only, never logged, and never chooses a dapp's
   error code (the core keeps UNKNOWN_ERROR where the extension's `errorForMessage` may pick
-  another). *Departures*: the self-call refusal, bounds and grammar apply to every batch, not only
+  another). A dapp's invoke the node refuses (`Plan::failure` is `NodeError`), its estimate at
+  submit before anything is signed included, answers UNKNOWN_ERROR as the extension does; only a
+  plan closed with no failure and nothing signed is the person's USER_REFUSED. *Departures*: the self-call refusal, bounds and grammar apply to every batch, not only
   a dapp's; a poisoned payee refuses at `Invoke::reviewed` (a dapp's card only flags it, P16); each
   flag is attached to its call; the trusted set is fixed when the batch is built; standing totals
   are filtered in the core; an empty activity text keeps the review line. Not ported: fee

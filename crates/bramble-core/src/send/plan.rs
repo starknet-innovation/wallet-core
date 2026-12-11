@@ -19,8 +19,8 @@ use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
 
 use super::types::{
-    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
-    StepReply, TransferReview,
+    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure,
+    SendFailureCode, SendStep, StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
 use wallet_core::activity::store::{kind_text, Entry};
@@ -197,6 +197,11 @@ impl TransferPlan {
     /// (`Plan::multisig_changed`).
     pub(crate) fn multisig_changed(&self) -> bool {
         self.lock_plan().multisig_changed()
+    }
+
+    /// The code of the `Failed` step a closed plan stopped on (`Plan::failure`).
+    pub(crate) fn failure(&self) -> Option<SendFailureCode> {
+        self.lock_plan().failure()
     }
 
     /// Whether the plan ended with nothing to follow (`Plan::is_closed`).
