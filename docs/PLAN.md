@@ -362,7 +362,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   authority read of another address, network or class is `ReadForAnotherAccount`; a read other
   than `Available` is `AuthorityUnavailable` (the extension's fixed fallback sentence); a
   non-member deployer is refused before any read; a write answered with another hash is
-  `HashMismatch`; `merge_imported` refuses another intent (it stops at the threshold, as the
+  `HashMismatch`; a submission's write is judged as a single signer's (A3): HTTP 429 is
+  `NodeError`, the gateway's coded refusal `GatewayRefused { code }` with nothing filed and the
+  claim released; `merge_imported` refuses another intent (it stops at the threshold, as the
   extension does since Bramble #1003);
   `SubmitPlan` verifies the `SigningIntent` rather than loose signatures; the deployment review
   refuses an address running another class (`AccountClassUnrecognised`) where the extension says

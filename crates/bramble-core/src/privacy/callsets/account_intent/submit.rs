@@ -14,6 +14,7 @@ use super::{
     invalid, matching_proof, maturity, proof_base_block, review, route_for, CoreError, Record,
     SigningIntent, WalletCore,
 };
+use crate::catalogs::networks::WALLET_GATEWAY_HOSTS;
 use crate::multisig_tx::{MultisigTxFailure as Failure, MultisigTxStep as Step};
 use crate::send::types::{RpcPurpose, SendError, StepReply};
 use crate::{
@@ -54,8 +55,14 @@ pub(crate) fn plans(
     config: &ArgentMultisigConfig,
 ) -> Result<(SubmitPlan, Option<PrivateSubmission>), CoreError> {
     let Some(proof) = matching_proof(wallet, record, intent)? else {
-        let plan =
-            SubmitPlan::new(intent, config, class(), summary_length()).map_err(|_| invalid())?;
+        let plan = SubmitPlan::new(
+            intent,
+            config,
+            class(),
+            summary_length(),
+            WALLET_GATEWAY_HOSTS,
+        )
+        .map_err(|_| invalid())?;
         return Ok((plan, None));
     };
     let reviewed = wallet
@@ -63,8 +70,15 @@ pub(crate) fn plans(
             review(&session.payload, record, &intent.prepared)
         })?
         .ok_or_else(invalid)?;
-    let plan = SubmitPlan::with_proof(intent, config, class(), summary_length(), proof)
-        .map_err(|_| invalid())?;
+    let plan = SubmitPlan::with_proof(
+        intent,
+        config,
+        class(),
+        summary_length(),
+        WALLET_GATEWAY_HOSTS,
+        proof,
+    )
+    .map_err(|_| invalid())?;
     let route = route_for(record)?;
     let sender = felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?;
     let scope = MaturityScope::of(route.network, &sender, route.pool).ok_or_else(invalid)?;

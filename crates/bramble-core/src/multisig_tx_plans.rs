@@ -344,7 +344,8 @@ impl MultisigSubmission {
                     MultisigStep::Failed(
                         wallet_core::send::multisig_invoke_plan::MultisigFailure::FeeExpired
                         | wallet_core::send::multisig_invoke_plan::MultisigFailure::NodeError,
-                    ) => private.settle(false),
+                    )
+                    | MultisigStep::GatewayRefused { .. } => private.settle(false),
                     _ => {}
                 }
             }

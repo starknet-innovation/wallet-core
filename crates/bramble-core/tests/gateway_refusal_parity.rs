@@ -4,11 +4,17 @@
 //! it, what `timedRpcFetch` does with it, and the text `withRpcWrite` ends with. The core's
 //! `write_refusal` over Bramble's gateway hosts must give the same verdict as the transport
 //! (`gateway` is `Gateway(code)`, `refused` is `RateLimited`, `response` is `None`), and
-//! `gateway_refusal_message` the extension's sentence.
+//! `gateway_refusal_message` the extension's sentence. The Argent multisig submission broadcasts
+//! through the same transport (`submitPreparedArgentMultisigInvokeV3` runs `withRpcWrite` over
+//! `createRpcProvider`), so its `SubmitPlan` must read each answer the same way.
 
+use crate::multisig_proposal_mechanism::{ready_intent, submit_plan, to_write};
+use crate::multisig_support::rpc_parts;
 use bramble_core::catalogs::networks::WALLET_GATEWAY_HOSTS;
 use serde_json::Value;
 use starknet_wallet_core::send::judge::{gateway_refusal_message, write_refusal, WriteRefusal};
+use starknet_wallet_core::send::multisig_invoke_plan::{MultisigFailure, MultisigStep};
+use starknet_wallet_core::send::types::StepReply;
 
 fn rows() -> Vec<Value> {
     let rows: Vec<Value> = include_str!("fixtures/extension-gateway-refusal.jsonl")
@@ -80,4 +86,42 @@ fn each_refusal_shows_the_extensions_sentence() {
             "transaction_rejected",
         ]
     );
+}
+
+#[test]
+fn the_multisig_submission_reads_each_answer_as_the_extensions_transport() {
+    let intent = ready_intent();
+    for row in rows() {
+        let name = text(&row["name"]);
+        let mut plan = submit_plan(&intent);
+        let (id, _, _, is_write) = rpc_parts(&to_write(&mut plan));
+        assert!(is_write, "{name}");
+        let reply = StepReply::Rpc {
+            id,
+            body: text(&row["body"]).to_string(),
+            now_ms: 0,
+            status: Some(u16::try_from(row["status"].as_u64().unwrap()).unwrap()),
+            url: Some(text(&row["url"]).to_string()),
+        };
+        let step = plan.advance(reply, &|| true).unwrap();
+        match text(&row["transport"]) {
+            "gateway" => assert_eq!(
+                step,
+                MultisigStep::GatewayRefused {
+                    code: text(&row["refusal"]["code"]).to_string()
+                },
+                "{name}"
+            ),
+            "refused" => assert_eq!(
+                step,
+                MultisigStep::Failed(MultisigFailure::NodeError),
+                "{name}"
+            ),
+            // Judged as JSON-RPC: never "nothing was submitted" on the gateway's word.
+            _ => assert!(
+                !matches!(step, MultisigStep::GatewayRefused { .. }),
+                "{name}: {step:?}"
+            ),
+        }
+    }
 }

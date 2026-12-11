@@ -31,6 +31,7 @@ pub mod multisig_invoke_plan;
 pub mod multisig_reconcile;
 pub mod multisig_review;
 pub mod multisig_stale;
+mod multisig_submit_plan;
 pub mod node_rejection;
 pub mod plan;
 pub mod plan_authorize;
