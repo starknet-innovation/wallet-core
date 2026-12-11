@@ -315,6 +315,15 @@ the extension owns, area by area, and found A1–A20, now all merged; each entry
 in STATUS.md, and its departures are recorded under the P-step below that owns it or in Decisions. A second audit
 (2026-12-09) found M1–M3 and a set of low findings, released in `v0.17.0`.
 
+A sweep (2026-12-11) read every extension change from `eb7c649db` to Bramble `main` at
+`074424ed6` (47 merges). Nearly all of it is post-quantum accounts (Bramble #1140: #1142, #1143,
+#1176, #1179, #1181, #1193, #1200, #1201), which becomes P18 below. Outside it: the gasless
+charged fee (A21) and the activity row's new field (A22) are owed here; #1176's deployment
+journal already matches (the core files its pending row before the broadcast and drops it on a
+refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and side-panel behaviour with
+nothing to port, though #1185's first-run batch is worth checking against mobile's Ledger
+picker. Open items are in STATUS.md.
+
 Departures from the extension recorded here are decisions. Where the extension has a bug the
 core does not copy, the entry says so, and the extension owes the fix.
 
@@ -444,7 +453,7 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   network be hidden and could pick a kept record as the new active account. So mobile refuses
   that hide, and a kept record cannot be hidden here (`vault_v13_kept.rs`).
 
-### Parity steps (P7–P17)
+### Parity steps (P7–P18)
 
 - **P7 Vault: all of v13, then v14.** The reader accepts every vault the extension's validator
   accepts (`vault_wire.rs` the records, `vault_rules.rs` the `isVaultV13` rules, `vault_budget.rs`
@@ -608,6 +617,38 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
   animation shows "art unavailable"; an IDNA-only host is dropped; a metadata URI normalising to an
   image `data:` URI is no metadata. Not yet ported: discovery for a watched multisig.
+- **P18 Post-quantum accounts** ("Quantum protection", Bramble #1140; found by the 2026-12-11
+  sweep, not started). The extension ships it behind `pq.accounts`, bundled off with a remote
+  `toggle` (#1200); the flag gates only the Settings screen and the create switch, never signing
+  or restore. The contract (#1142, audit #1141 not finished) is one class
+  (`0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754` on Mainnet and Sepolia; `LEGACY_SEPOLIA_PQ_CLASS` still discovered and signed
+  for), schemes 1 SLH-DSA-BLAKE2s-128s and 2 Falcon-512, modes hybrid and PQ-only; a signature is
+  `[1, scheme, (r, s if hybrid), ...pq]` at fixed per-scheme lengths. Krusty already has the
+  signers (`pq_account`, `krusty-kms =4.2.0`; Falcon needs its `pq-falcon` feature, whose `fn-dsa`
+  crates are new dependencies to justify). Proposed split, in landing order:
+  - *Vault v15, first and on its own.* The extension now writes `schemaVersion` 15 (optional
+    `pqSigners` and `pqPending` maps keyed by account id, public data only, accepted only on the
+    vault's own `starknet-bip44` OpenZeppelin accounts). P7's rule says mobile opens what the
+    extension opens, and every regenerated vault fixture is now v15 (#1174), so the reader takes
+    15 before any PQ feature. An account with a signer or a pending turn-on is kept
+    (`VaultPayload::kept`, listed, never operated), since a Stark-only signature for it is
+    refused on chain; both maps are written back unchanged. New mobile vaults stay at 14 until
+    mobile can sign for a protected account.
+  - *Recovery.* The scan reads each index's protected addresses after its plain shapes (#1193's
+    pacing, lock checked between the halves) at both schemes, and on Sepolia at the legacy class
+    too, whatever the flag says, so a protected account is never restored as plain. A pick is
+    re-read on chain at one pinned block (class, scheme, mode, key) and refused unless the
+    phrase's key matches; the signer is recorded in the same write as the account.
+  - *Signing chokepoint.* One Stark signer in the core refuses any account with a recorded
+    signer or a pending turn-on; a protected account signs the composite on the lanes that carry
+    it (invoke, transfer, SNIP-12, SNIP-9, gasless with the raised cap) and is refused on the
+    rest (declare, multisig co-signing). Estimates add the validation gas floor (36M SLH, 34M
+    Falcon, #1181); only a node answer classified as `__validate__` refusing reconciles.
+  - *Turn on, create, deploy.* `[upgrade, initialize_pq]` alone in its batch, its fee frozen
+    and single-use, a per-account generation bumped; settled only on chain evidence. A created
+    account deploys before its first send (the Braavos refusal), with the L1 data floor.
+  - *Keys.* The PQ secret key is derived inside Krusty from the phrase and never crosses the FFI;
+    the surface returns public keys only (Key exposure; `ffi_surface` grows a case).
 - **QR scan for recipients (mobile only).** No client scans a QR code, the extension included,
   and it stays without one. A scanned value (a bare address or a Bramble wallet card) goes
   through exactly the checks a pasted one does, fills the recipient field and stops at review; it
@@ -724,6 +765,8 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   deployer like any other; the class check before a multisig is created re-hashes the declared
   CASM against the pinned compiled class hash (`accounts::multisig_declared`); adding a co-signer
   by account address is `accounts::signer_account`.
+- The extension's Ledger WebHID lookup budget and popup notice (#1154, #1161, #1177): browser
+  transport and surface, with no mobile counterpart.
 - Bramble's alone: Android's token management, its multisig stepper, participant picker and
   shared-account home, analytics consent and diagnostics, and screens for what the core has.
 
@@ -923,6 +966,11 @@ Items marked *proposed* are not agreed.
   - **Multisig recovery's maturity record (P15).** The extension's in-operation recovery journals
     the pool write; the core's `multisig_guard::apply` files the row and allowances only. Probably
     only a co-owner's stale version found by recovery rather than import; confirm.
+  - **Post-quantum accounts on mobile (P18).** Whether mobile ships Quantum protection at all
+    before the contract audit (#1141) and the legal wording (#1178) clear, or only the v15
+    reader and the recovery and signing refusals that keep a protected account safe; and
+    whether mobile mirrors `pq.accounts` in `BUNDLED_FLAGS` (today an unknown flag, so the
+    publisher's toggle cannot reach mobile).
   - **Ledger's own stale handle (P8).** Since #994 the extension maps its stale handle errors to
     `replug`; the core's `TransportFailure` has no kind that maps to `RejectionCode::Replug`, and
     its doc cites `THROWN_SIGNATURES`, which the extension no longer has.

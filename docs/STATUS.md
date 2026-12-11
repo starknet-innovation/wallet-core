@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-11.
+Written 2026-12-08, last updated 2026-12-11 (extension sweep to Bramble `074424ed6`).
 
 ## Status
 
@@ -18,6 +18,7 @@ Written 2026-12-08, last updated 2026-12-11.
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
+| P18 Post-quantum accounts | not started (2026-12-11 sweep); vault v15 reader first | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -67,6 +68,29 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   `outcome()` records it). The co-owner side of 4c's relay invites is new
   (`multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`, and
   `share_multisig_strk20_relay`, which returns a `NostrPublishPlan` too).
+- **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
+  - **Vault v15 reader** (P18's first step): the extension writes `schemaVersion` 15
+    (`pqSigners`, `pqPending`); `READABLE_SCHEMAS` is `[13, 14]`, so the regenerated fixtures
+    below cannot be copied until it reads 15.
+  - **Fixtures to recopy** (each with its sha256 row and Bramble commit line):
+    `extension-address-import.jsonl` (`87697b118`, now v15 with empty `pqSigners`),
+    `extension-own-accounts.jsonl` (`0116ea3ac`, the same), `extension-flags.jsonl`
+    (`d98a0175a`, adds `pq.accounts` `{ enabled: false, remote: "toggle" }`; `BUNDLED_FLAGS`
+    follows, or records why mobile leaves it out).
+  - **A21 Gasless charged fee** (Bramble #1143 `7bae61cde`, every gasless send, not only PQ): on
+    acceptance the activity row's fee becomes (account → forwarder) − (forwarder → account) in
+    the gas token's Transfer events against the pinned forwarder, only when the account sent
+    exactly the signed cap and 0 < charged ≤ cap, from a receipt whose hash is the requested
+    one; otherwise the cap stays. Generator owed (`gasless-charged-activity.ts`,
+    `tx-reconcile.ts`).
+  - **A22 Activity row shape**: entries gain `chargedFeeRead: true` (and an outcome's
+    `chargedFee`); `ActivityLog`'s validator must accept the field before Phase 3 reads an
+    extension log.
+  - **P18 Post-quantum accounts**: the rest, in PLAN.md's order, after the open question on
+    whether mobile ships it.
+  - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
+    four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
+    2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -190,6 +214,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P17 NFTs: G-NFT (Bramble #1077); fixtures #213, core #214–#217, export #218; gallery
   (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
   (3.1.1).** Not yet ported: discovery for a watched multisig.
+- P18 Post-quantum accounts: found 2026-12-11; nothing landed.
 
 ### P15 STRK20
 
