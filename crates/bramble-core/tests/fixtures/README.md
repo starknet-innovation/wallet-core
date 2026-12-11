@@ -275,7 +275,9 @@ on the parity phrase; its `import` and `refusal` blocks drive `wallet.importOwnA
 background's message handler over that service (each refusal also through the service's
 `importSeedAccounts` alone), recording the answer and the vault written; its `row` block is
 `candidateState` with the row's enabled and note rules read from `recovery-account-ui.ts`. The
-second phrase is BIP-39's published reference phrase.
+second phrase is BIP-39's published reference phrase. Recopied from Bramble `main` at
+`074424ed6d`, byte-identical to its regeneration in `0116ea3ac` (after #1143): the two vaults it
+writes are now at schema 15 with an empty `pqSigners`, and nothing else changed.
 
 A twenty-second exception: `extension-address-import.jsonl` (audit A15b and A15c, importing an
 account by its pasted address) comes from Bramble `98b92d296` (`fixtures/a15-address-import`;
@@ -289,6 +291,9 @@ stubbed reader per source; `find` and `write` drive `wallet.findOwnAccountByAddr
 through the background's message handler over the real vault service on the parity phrase, with
 the owner reader answering per address and source and the advisory probes stubbed. Every pasted
 address and the foreign owner key are made up; every phrase key is the parity phrase's.
+Recopied from Bramble `main` at `074424ed6d`, byte-identical to `87697b118` (#1174), which gives
+the generator the own-accounts stub chain (`pqChain: unprotected`): the vaults it writes are now
+at schema 15 with an empty `pqSigners`, and nothing else changed.
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
@@ -371,8 +376,8 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
 | `extension-flags.jsonl` | `mobile-parity-flags/` | `e197021e015d36d757f78a69fcb9db7a858d39908f2ca801528fcaedb9d87c15` |
 | `extension-account-recovery.jsonl` | `mobile-parity-account-recovery/` | `ce72c30ba1333e7d3ae38be83bcf6e77ff11e72cbfc4c703b34dadf22d5248d9` |
-| `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `c5fb8a0c0aa908f6c6654e25c5fff9ec86a6adb5f685e2fdff6d22f52d592cc2` |
-| `extension-address-import.jsonl` | `mobile-parity-address-import/` | `5c4f57491b009501bfeea6a8903af58aecde9df51cdde2eb489c8999de44d854` |
+| `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `8c71144a4df56477b036ed988bcd486fde9f2b65dbd961ea47689cf3d981bd5a` |
+| `extension-address-import.jsonl` | `mobile-parity-address-import/` | `072244839e15dea14e0cdf6f87388fd0d1165fd33e68a6c35eda56d74dda9d3a` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
