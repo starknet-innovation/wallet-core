@@ -38,7 +38,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     let shared = restarted
         .share_multisig_strk20_callset(id.clone(), pair.read_for(&restarted), NOW)
         .unwrap();
-    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
+    let wrap: Value = serde_json::from_str(&shared.events()[0]).unwrap();
     assert_eq!(
         pair.import(&wrap, &pair.guids).received,
         0,
@@ -58,7 +58,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     let again = restarted
         .share_multisig_strk20_callset(id.clone(), pair.read_for(&restarted), NOW)
         .unwrap();
-    let again: Value = serde_json::from_str(&again.events[0]).unwrap();
+    let again: Value = serde_json::from_str(&again.events()[0]).unwrap();
     assert_eq!(pair.import(&again, &pair.guids).received, 1);
 
     let signer = recipient
@@ -82,7 +82,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     let reply = recipient
         .share_multisig_strk20_callset(id.clone(), pair.read_for(recipient), NOW)
         .unwrap();
-    let reply: Value = serde_json::from_str(&reply.events[0]).unwrap();
+    let reply: Value = serde_json::from_str(&reply.events()[0]).unwrap();
     assert_eq!(pair.sync(0, &[&reply, &reply], &pair.guids).received, 1);
 
     let cards = restarted

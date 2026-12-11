@@ -10,6 +10,7 @@ use super::{
     maturity,
 };
 use crate::clock::ClockReading;
+use crate::ffi_coordination::NostrPublishPlan;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::wallet_accounts::{sign_for, signing_record};
@@ -363,13 +364,14 @@ impl WalletCore {
         })
     }
 
-    /// Prepares encrypted, versioned authorization packages for saved current co-signers.
+    /// Wraps the versioned authorization package for the saved current co-signers and returns
+    /// their publish.
     pub fn share_multisig_strk20_callset(
         &self,
         id: String,
         read: Arc<MultisigAuthorityRead>,
         now: u64,
-    ) -> Result<super::multisig_key::MultisigStrk20KeyShare, CoreError> {
+    ) -> Result<Arc<NostrPublishPlan>, CoreError> {
         let now_reading = self.now();
         let _file = maturity::lock_file();
         let saved = contacts::load(self.data_dir())?;
@@ -394,16 +396,17 @@ impl WalletCore {
                 return Err(refused("STRK20 CallSet package is too large to share"));
             }
             let vault = &session.payload;
-            let events = coordination::cosigner_events(
+            let recipients =
+                coordination::cosigner_recipients(vault, &saved, &record.network_id, &guids)?;
+            NostrPublishPlan::wrap(
                 vault,
-                &saved,
-                &record.network_id,
-                &guids,
+                &recipients,
                 coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
                 &content,
                 now,
-            )?;
-            Ok(super::multisig_key::MultisigStrk20KeyShare { relay_urls, events })
+                &relay_urls,
+                None,
+            )
         })
     }
 }

@@ -332,7 +332,7 @@ pub(super) fn sign_both(pair: &Pair, held: &Strk20CallSetReview) -> Strk20CallSe
     let shared = sender
         .share_multisig_strk20_callset(id.clone(), pair.read_for(sender), NOW)
         .unwrap();
-    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
+    let wrap: Value = serde_json::from_str(&shared.events()[0]).unwrap();
     assert_eq!(
         pair.sync(1, &[&pair.share(), &wrap], &pair.guids).received,
         2
@@ -348,7 +348,7 @@ pub(super) fn sign_both(pair: &Pair, held: &Strk20CallSetReview) -> Strk20CallSe
     let back = co_owner
         .share_multisig_strk20_callset(id.clone(), pair.read_for(co_owner), NOW)
         .unwrap();
-    let back: Value = serde_json::from_str(&back.events[0]).unwrap();
+    let back: Value = serde_json::from_str(&back.events()[0]).unwrap();
     assert_eq!(pair.sync(0, &[&back], &pair.guids).received, 1);
     card
 }

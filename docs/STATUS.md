@@ -119,10 +119,6 @@ Smaller follow-ups here:
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
 - A5: no pool-key cache (an optimisation).
-- A6: the STRK20 key, CallSet and relay shares still return events for the host to publish and
-  count; they move onto `NostrPublishPlan` next, and with them goes
-  `confirm_multisig_strk20_key_shared` (the host confirms a key share today, where the extension
-  marks it shared once a relay accepted a wrap). Until then the apps must wire it.
 - A12: a dapp invoke whose estimate the node refuses at submit, before anything is signed, answers
   USER_REFUSED here (`settle_invoke`, `signatures_made() == 0`) where the extension answers
   UNKNOWN_ERROR; telling a refusal from a cancel needs the plan's failure, and `send/plan.rs` is
@@ -150,7 +146,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit left.
 - A4 #1038's spender flag on a queued card: #273 (Bramble #1149); known limit above.
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
-- A6 Sharing an intent over Nostr: #281; STRK20 shares owed.
+- A6 Sharing an intent over Nostr: #281; the STRK20 key, `CallSet` and relay shares: this PR.
 - A7 Renaming a multisig: #276.
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283; generator owed.
 - A9 Connected sites: #282.
@@ -222,8 +218,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   yet (single signer waits for a deposit-bearing private invoke; the extension's own `proveRelay`
   never quotes one, so the multisig originating side is not built); the app journeys, including a 2-of-2 between the extension and
   each app and reopening while waiting; then a maintainer-authorized smoke (a 2-of-2 the
-  maintainer deploys, explicit caps, each transaction confirmed). The apps must wire
-  `confirm_multisig_strk20_key_shared`.
+  maintainer deploys, explicit caps, each transaction confirmed).
 - Follow-ups: site-prepared proofs (`wallet_strk20PrepareInvoke` and a proof-bearing
   `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, shadow balance scans and
   sweeps, and the mobile dapp journeys.

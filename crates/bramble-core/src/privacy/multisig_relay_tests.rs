@@ -311,7 +311,7 @@ fn a_ledger_co_owner_is_offered_share_not_sign() {
     let shared = sender
         .share_multisig_strk20_callset(held.id.clone(), pair.read_for(sender), NOW)
         .unwrap();
-    let wrap: Value = serde_json::from_str(&shared.events[0]).unwrap();
+    let wrap: Value = serde_json::from_str(&shared.events()[0]).unwrap();
     assert_eq!(
         pair.sync(1, &[&pair.share(), &wrap], &pair.guids).received,
         2

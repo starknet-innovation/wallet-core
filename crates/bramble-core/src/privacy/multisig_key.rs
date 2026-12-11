@@ -1,7 +1,7 @@
 //! Vault custody and NIP-59 sharing of an Argent multisig's scoped viewing key.
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use wallet_core::SecretFelt;
 use zeroize::Zeroizing;
@@ -10,6 +10,7 @@ use super::plan::{PrivacyReadPlan, TokenUpkeep};
 use super::{config, types::PrivacyError};
 use crate::account_store::VaultPayload;
 use crate::clock::ClockReading;
+use crate::ffi_coordination::NostrPublishPlan;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_store::Record;
 use crate::portfolio::tokens::TokenPreferences;
@@ -23,11 +24,31 @@ pub enum MultisigStrk20KeyStatus {
     Conflict,
 }
 
-#[derive(uniffi::Record)]
-pub struct MultisigStrk20KeyShare {
-    pub relay_urls: Vec<String>,
-    /// One encrypted Nostr event JSON per eligible co-owner.
-    pub events: Vec<String>,
+/// The extension's `markKeyShared(id, true)` once a key share's `recipients > 0`: held by the
+/// share's `NostrPublishPlan` and recorded by its outcome, only while the key shared is still this
+/// wallet's key in the unlock session that shared it.
+pub(crate) struct SharedKeyMark {
+    core: Weak<WalletCore>,
+    generation: u64,
+    binding: KeyBinding,
+}
+
+impl SharedKeyMark {
+    pub(crate) fn record(&self) -> Result<(), CoreError> {
+        let core = self.core.upgrade().ok_or(CoreError::Locked)?;
+        let _file = super::maturity::lock_file();
+        if core.lock_epoch.load(Ordering::SeqCst) != self.generation {
+            return Err(CoreError::Locked);
+        }
+        // A key forgotten or replaced while the host published is not the one a co-owner holds.
+        if core
+            .multisig_viewing_key(self.generation, &self.binding)
+            .is_none()
+        {
+            return Err(refused("multisig viewing key is absent or in conflict"));
+        }
+        super::callsets::mark_key_shared(core.data_dir(), &self.binding.scope.multisig_id, true)
+    }
 }
 
 mod record;
@@ -236,20 +257,23 @@ impl WalletCore {
         })
     }
 
-    /// Prepares encrypted wraps addressed to saved contacts who are current signers.
+    /// Wraps the key for the saved contacts who are current signers and returns their publish.
+    /// Its outcome records that a co-owner holds the key; until then, or after this wallet
+    /// creates or forgets the key, preparing a registration is refused while the multisig has
+    /// co-owners.
     pub fn share_multisig_strk20_key(
-        &self,
+        self: Arc<Self>,
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
         now: u64,
-    ) -> Result<MultisigStrk20KeyShare, CoreError> {
+    ) -> Result<Arc<NostrPublishPlan>, CoreError> {
         let now_reading = self.now();
         let saved = contacts::load(self.data_dir())?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
         self.with_session(true, |session| {
             let record = self.multisig_record(&multisig_id)?;
             let (scope, _) = scope_for(&record)?;
-            let guids = signer_guids(self, &record, &read, &now_reading)?;
+            let guids = signer_guids(&self, &record, &read, &now_reading)?;
             let vault = &session.payload;
             if scope.status(vault) != MultisigStrk20KeyStatus::Held {
                 return Err(refused("multisig viewing key is absent or in conflict"));
@@ -268,30 +292,25 @@ impl WalletCore {
                 serde_json::to_string(&package)
                     .map_err(|_| refused("multisig viewing key package is invalid"))?,
             );
-            let events = coordination::cosigner_events(
+            let identity = scope
+                .usable_key(vault)
+                .and_then(|key| scope.identity(&key))
+                .ok_or_else(|| refused("multisig viewing key is absent"))?;
+            let recipients =
+                coordination::cosigner_recipients(vault, &saved, &record.network_id, &guids)?;
+            NostrPublishPlan::wrap(
                 vault,
-                &saved,
-                &record.network_id,
-                &guids,
+                &recipients,
                 coordination::MULTISIG_STRK20_KEY_IDENTIFIER,
                 &content,
                 now,
-            )?;
-            Ok(MultisigStrk20KeyShare { relay_urls, events })
-        })
-    }
-
-    /// Records that a relay accepted a `share_multisig_strk20_key` event for at least one
-    /// co-owner. Until then, or after this wallet creates or forgets the key, preparing a
-    /// registration is refused while the multisig has co-owners.
-    pub fn confirm_multisig_strk20_key_shared(&self, multisig_id: String) -> Result<(), CoreError> {
-        let _file = super::maturity::lock_file();
-        self.with_session(true, |session| {
-            let (scope, _) = scope_for(&self.multisig_record(&multisig_id)?)?;
-            if scope.status(&session.payload) != MultisigStrk20KeyStatus::Held {
-                return Err(refused("multisig viewing key is absent or in conflict"));
-            }
-            super::callsets::mark_key_shared(self.data_dir(), &multisig_id, true)
+                &relay_urls,
+                Some(SharedKeyMark {
+                    core: Arc::downgrade(&self),
+                    generation: self.lock_epoch.load(Ordering::SeqCst),
+                    binding: KeyBinding { scope, identity },
+                }),
+            )
         })
     }
 

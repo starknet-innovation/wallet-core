@@ -6,7 +6,7 @@
 //! Sharing a stored intent (`share_multisig_intent`, the extension's
 //! `wallet.shareArgentMultisigIntent`) is the other direction: the core picks the recipients and
 //! wraps the package, the host sends the frames of a `NostrPublishPlan`, and the core counts the
-//! acknowledgements.
+//! acknowledgements. The STRK20 key, CallSet and relay shares publish through the same plan.
 //!
 //! A sync imports every trusted package it opens, as the extension's `syncIntents` does
 //! (`importSharedIntent` in `multisig-coordination-ops.ts`): each import is checked against a
@@ -16,6 +16,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use wallet_core::nostr::relay::PublishMany;
+
+use crate::account_store::VaultPayload;
+use crate::privacy::multisig_key::SharedKeyMark;
 use wallet_core::nostr::sync_window::nostr_sync_since;
 
 use crate::account_names::utf16_len;
@@ -131,9 +134,31 @@ pub struct NostrShareOutcome {
 #[derive(uniffi::Object)]
 pub struct NostrPublishPlan {
     publish: Mutex<PublishMany>,
+    /// A STRK20 key share's mark, recorded once a relay accepted a wrap.
+    key_shared: Option<SharedKeyMark>,
 }
 
 impl NostrPublishPlan {
+    /// Wraps `content` for `recipients` (`coordination::cosigner_recipients`) and starts its
+    /// publish to `relay_urls`. Every wrap is built or none is; a failure is `SHARE_UNAVAILABLE`.
+    pub(crate) fn wrap(
+        vault: &VaultPayload,
+        recipients: &[String],
+        identifier: &str,
+        content: &str,
+        now: u64,
+        relay_urls: &[String],
+        key_shared: Option<SharedKeyMark>,
+    ) -> Result<Arc<Self>, CoreError> {
+        let wraps = coordination::cosigner_wraps(vault, recipients, identifier, content, now)
+            .map_err(|_| unavailable())?;
+        let publish = nostr_relay::publish_many(&wraps, relay_urls).map_err(|_| unavailable())?;
+        Ok(Arc::new(Self {
+            publish: Mutex::new(publish),
+            key_shared,
+        }))
+    }
+
     fn publish(&self) -> MutexGuard<'_, PublishMany> {
         self.publish
             .lock()
@@ -164,13 +189,18 @@ impl NostrPublishPlan {
     }
 
     /// The counts once the relays are done; "Secure co-signer sharing is unavailable. Try again
-    /// shortly" when no relay accepted anything.
+    /// shortly" when no relay accepted anything. A key share's outcome also records that a
+    /// co-owner holds the key, as the extension's `markKeyShared` does once `recipients > 0`.
     pub fn outcome(&self) -> Result<NostrShareOutcome, CoreError> {
         let counts = self
             .publish()
             .acknowledgements()
             .map_err(|_| unavailable())?;
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        // `acknowledgements` refuses a publish no relay accepted, so a wrap reached a co-owner.
+        if let Some(mark) = &self.key_shared {
+            mark.record()?;
+        }
         Ok(NostrShareOutcome {
             recipients: count(counts.iter().filter(|acks| **acks > 0).count()),
             relays: counts
@@ -178,6 +208,33 @@ impl NostrPublishPlan {
                 .fold(0u32, |sum, acks| sum.saturating_add(*acks)),
             total_recipients: count(counts.len()),
         })
+    }
+}
+
+#[cfg(test)]
+impl NostrPublishPlan {
+    /// The gift wraps it sends, as event JSON.
+    pub(crate) fn events(&self) -> Vec<String> {
+        self.event_frames()
+            .iter()
+            .map(|frame| {
+                let frame: serde_json::Value = serde_json::from_str(frame).unwrap();
+                frame[1].to_string()
+            })
+            .collect()
+    }
+
+    /// The first relay answers every wrap with `accepted`.
+    pub(crate) fn answer_all(&self, accepted: bool) {
+        for event in self.events() {
+            let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+            let ok = serde_json::json!(["OK", event["id"], accepted, ""]);
+            self.accept_frame(0, ok.to_string());
+        }
+    }
+
+    pub(crate) fn accept_all(&self) {
+        self.answer_all(true);
     }
 }
 
@@ -249,19 +306,15 @@ impl WalletCore {
                     "This intent is too large for secure relay sharing. Copy the intent package instead",
                 ));
             }
-            let wraps = coordination::cosigner_wraps(
+            NostrPublishPlan::wrap(
                 vault,
                 &recipients,
                 coordination::MULTISIG_NOSTR_IDENTIFIER,
                 &content,
                 now,
+                &relay_urls,
+                None,
             )
-            .map_err(|_| unavailable())?;
-            let publish =
-                nostr_relay::publish_many(&wraps, &relay_urls).map_err(|_| unavailable())?;
-            Ok(Arc::new(NostrPublishPlan {
-                publish: Mutex::new(publish),
-            }))
         })
     }
 
