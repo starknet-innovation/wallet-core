@@ -146,7 +146,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A3 A broadcast the wallet gateway refused: #280 (Bramble #1148); multisig submit left.
 - A4 #1038's spender flag on a queued card: #273 (Bramble #1149); known limit above.
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
-- A6 Sharing an intent over Nostr: #281; the STRK20 key, `CallSet` and relay shares: this PR.
+- A6 Sharing an intent over Nostr: #281; the STRK20 key, `CallSet` and relay shares: #347.
 - A7 Renaming a multisig: #276.
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283; generator owed.
 - A9 Connected sites: #282.
