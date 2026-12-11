@@ -61,11 +61,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   extension asks. Pass `status` and `url` on every write's `StepReply::Rpc` (A3), or the gateway's
   refusal is never seen; that includes a multisig submission's write, which may now end
   `MultisigTxStep::GatewayRefused { code }` (show `gateway_refusal_message(code)`).
-  `v0.19.0`: `share_multisig_strk20_key`, `share_multisig_strk20_callset` and
-  `share_multisig_strk20_relay` return a `NostrPublishPlan`, driven as the intent share's is, and
-  its relays must be `wss:`; `confirm_multisig_strk20_key_shared` and `MultisigStrk20KeyShare`
-  are gone (a key share's `outcome()` records it). The co-owner side of 4c's relay invites is
-  exported (`multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`).
+  `v0.19.0`: `share_multisig_strk20_key` and `share_multisig_strk20_callset` return a
+  `NostrPublishPlan`, driven as the intent share's is, and its relays must be `wss:`;
+  `confirm_multisig_strk20_key_shared` and `MultisigStrk20KeyShare` are gone (a key share's
+  `outcome()` records it). The co-owner side of 4c's relay invites is new
+  (`multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`, and
+  `share_multisig_strk20_relay`, which returns a `NostrPublishPlan` too).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
