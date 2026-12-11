@@ -150,7 +150,7 @@ impl Round {
         let core = &self.pair.wallets[at];
         core.share_multisig_strk20_relay(id.into(), self.pair.read_for(core), NOW)
             .unwrap()
-            .events
+            .events()
             .iter()
             .map(|event| serde_json::from_str(event).unwrap())
             .collect()

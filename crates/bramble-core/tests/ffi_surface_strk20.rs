@@ -102,7 +102,7 @@ fn the_relay_round_exports_carry_only_reviewed_fields() {
              -> Result<Strk20RelayInviteReview, CoreError>",
             "fn share_multisig_strk20_relay( &self, id: String, \
              read: Arc<MultisigAuthorityRead>, now: u64, ) \
-             -> Result<MultisigStrk20KeyShare, CoreError>",
+             -> Result<Arc<NostrPublishPlan>, CoreError>",
         ]
     );
     let body = source

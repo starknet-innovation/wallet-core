@@ -135,13 +135,13 @@ impl Pair {
     pub(super) fn share(&self) -> Value {
         let (sender, id) = (&self.wallets[0], &self.record.id);
         let key = sender
+            .clone()
             .share_multisig_strk20_key(id.clone(), self.read_for(sender), NOW)
             .unwrap();
-        assert_eq!(key.events.len(), 1);
-        sender
-            .confirm_multisig_strk20_key_shared(id.clone())
-            .unwrap();
-        serde_json::from_str(&key.events[0]).unwrap()
+        assert_eq!(key.events().len(), 1);
+        key.accept_all();
+        key.outcome().unwrap();
+        serde_json::from_str(&key.events()[0]).unwrap()
     }
 }
 
@@ -288,14 +288,17 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
         .create_multisig_strk20_key(id.clone(), old.clone())
         .unwrap();
     assert!(sender
+        .clone()
         .share_multisig_strk20_key(id.clone(), pair.read_for(recipient), NOW)
         .is_err());
     assert!(sender
+        .clone()
         .share_multisig_strk20_key(id.clone(), pair.read.clone(), NOW)
         .is_err());
     sender.lock();
     sender.unlock(PASSWORD.into()).unwrap();
     assert!(sender
+        .clone()
         .share_multisig_strk20_key(id.clone(), old, NOW)
         .is_err());
     let mut stale = sender.now();
@@ -310,6 +313,7 @@ fn sharing_requires_authority_from_this_wallet_and_unlock_generation() {
     .unwrap();
     finish_authority(&read, NetworkId::Mainnet, 2, &pair.guids);
     assert!(sender
+        .clone()
         .share_multisig_strk20_key(id.clone(), read, NOW)
         .is_err());
     assert_eq!(pair.share()["kind"], 1059);
@@ -375,9 +379,10 @@ fn a_wallet_whose_only_co_owner_is_a_ledger_account_accepts_reads_and_shares_the
         .unwrap();
     assert!(plan.viewing_key(&chain, &route.pool_address).is_some());
     let back = recipient
+        .clone()
         .share_multisig_strk20_key(id.clone(), pair.read_for(recipient), NOW)
         .unwrap();
-    assert_eq!(back.events.len(), 1);
+    assert_eq!(back.events().len(), 1);
 
     recipient.forget_multisig_strk20_key(id.clone()).unwrap();
     assert_eq!(
@@ -401,7 +406,7 @@ fn a_key_share_with_no_saved_cosigner_is_refused_in_the_extensions_words() {
         sender.remove_contact(contact.id).unwrap();
     }
     assert!(matches!(
-        sender.share_multisig_strk20_key(id.clone(), pair.read_for(sender), NOW),
+        sender.clone().share_multisig_strk20_key(id.clone(), pair.read_for(sender), NOW),
         Err(CoreError::InvalidInput { reason })
             if reason == "Save a co-signer wallet card before sharing securely"
     ));

@@ -205,7 +205,7 @@ pub use privacy::callsets::{
     Strk20CallSetKind, Strk20CallSetOffer, Strk20CallSetPreparation, Strk20CallSetReview,
     Strk20ProofRefresh, Strk20RelayInviteReview, Strk20RelaySubmission,
 };
-pub use privacy::multisig_key::{MultisigStrk20KeyShare, MultisigStrk20KeyStatus};
+pub use privacy::multisig_key::MultisigStrk20KeyStatus;
 pub use privacy::plan::PrivacyReadPlan;
 pub use privacy::private_invoke::{Strk20InvokeFee, Strk20RelayRequest};
 pub use privacy::proof_session::Strk20ProofSession;

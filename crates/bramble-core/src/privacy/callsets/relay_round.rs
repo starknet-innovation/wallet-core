@@ -17,9 +17,9 @@ use super::{
     live_authority, maturity, refused, route_for, CoreError, Record, Route, Strk20CallSetOffer,
 };
 use crate::account_store::{KeySource, VaultPayload};
+use crate::ffi_coordination::NostrPublishPlan;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::portfolio::tokens::TokenPreferences;
-use crate::privacy::multisig_key::MultisigStrk20KeyShare;
 use crate::wallet_accounts::{sign_for, signing_record};
 use crate::{contacts, coordination, felt, WalletCore};
 
@@ -256,7 +256,7 @@ impl WalletCore {
         id: String,
         read: Arc<MultisigAuthorityRead>,
         now: u64,
-    ) -> Result<MultisigStrk20KeyShare, CoreError> {
+    ) -> Result<Arc<NostrPublishPlan>, CoreError> {
         let now_reading = self.now();
         let _file = maturity::lock_file();
         let saved = contacts::load(self.data_dir())?;
@@ -274,16 +274,21 @@ impl WalletCore {
                 return Err(refused("STRK20 relay invite is too large to share"));
             }
             let guids = authority.1.iter().map(felt::canonical).collect::<Vec<_>>();
-            let events = coordination::cosigner_events(
+            let recipients = coordination::cosigner_recipients(
                 &session.payload,
                 &saved,
                 &record.network_id,
                 &guids,
+            )?;
+            NostrPublishPlan::wrap(
+                &session.payload,
+                &recipients,
                 coordination::MULTISIG_STRK20_AUTHORIZATION_IDENTIFIER,
                 &content,
                 now,
-            )?;
-            Ok(MultisigStrk20KeyShare { relay_urls, events })
+                &relay_urls,
+                None,
+            )
         })
     }
 }

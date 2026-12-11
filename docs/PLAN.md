@@ -655,7 +655,12 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   and restored only at the key slot) and resumed under a new scope claim, with a changed signer
   set or an expired proof window or quote requiring a fresh review; register and shield through a
   proof-bearing multisig INVOKE; relayed spends freeze their fee before collection. Sharing with
-  at least one co-owner is required when co-owners exist; the local proof is made durable before
+  at least one co-owner is required when co-owners exist, and the key, `CallSet` and relay shares
+  publish through `NostrPublishPlan` as an intent share does (A6): the plan's outcome records the
+  key shared once a relay accepted a wrap, as the extension's `markKeyShared` does, but only for
+  the key it carried and in the unlock session that shared it. A lock while the host publishes
+  records nothing, as in the extension; *departing*, so does a key forgotten and replaced
+  meanwhile, which the extension would mark shared. The local proof is made durable before
   the intent is shared; authority, nonce, fee bounds and proof window are rechecked and the write
   journaled before broadcast; co-owner pool writes seen in signed intents hold a later proof
   until their state matures. Only the wallet holding the matching local proof bytes can submit;
