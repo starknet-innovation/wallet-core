@@ -152,7 +152,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A9 Connected sites: #282.
 - A10 Switching to the current network: #279; generator owed.
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
-- A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code, this PR.
+- A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
   retention #293 (Bramble #1155).
 - A14 Removing a guardian or 2FA: A14a #308, A14b #309.
