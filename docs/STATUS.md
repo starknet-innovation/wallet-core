@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-10.
+Written 2026-12-08, last updated 2026-12-11.
 
 ## Status
 
@@ -27,14 +27,16 @@ after that, and needs Extension Krusty 3 first. As of 2026-12-08 the pace is set
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.18.0` (2026-12-09, #312,
-#328: A15c and A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the
-2026-12-09 audit's M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried
-#293–#310, #313, #314 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes
-list what the apps change when they bump to it. Mobile pins `v0.13.0` (Bramble #1128).
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.19.0` (2026-12-11,
+#329, #335–#349: Krusty 4.2.0, wrap verification, 4c's typed-data relay, A3's multisig submit, A6's
+STRK20 shares and A12's estimate code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
+A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
+M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
+(A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
+change when they bump to it. Mobile pins `v0.13.0` (Bramble #1128).
 
 crates.io holds only `0.2.2` of both crates: the `publish-crates.yml` runs for `v0.4.0` through
-`v0.16.0` are waiting for the `crates-io` environment's reviewer (checked 2026-12-09), and the
+`v0.18.0` are waiting for the `crates-io` environment's reviewer (checked 2026-12-11), and the
 runs for `v0.3.0` and `v0.9.0` were cancelled. **GitHub drops a waiting run after 30 days, so
 `v0.4.0`'s (2026-11-19) lapses about 2026-12-19.** Mobile pins a git tag, so it does not depend on
 crates.io.
@@ -49,7 +51,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile adopts `v0.16.0` to `v0.18.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
+- **Mobile adopts `v0.16.0` to `v0.19.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
   `ActivityMerge` (`finish(responses)` gives the view); `SendFailureCode` gains
   `deploymentInProgress` and `recoveryRefused`; the screens for A14 (guardian and 2FA removal),
   A15a–c, A16, A17, A18 and A11 follow. `v0.18.0`: `prepare_privacy_read` and
@@ -59,6 +61,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   extension asks. Pass `status` and `url` on every write's `StepReply::Rpc` (A3), or the gateway's
   refusal is never seen; that includes a multisig submission's write, which may now end
   `MultisigTxStep::GatewayRefused { code }` (show `gateway_refusal_message(code)`).
+  `v0.19.0`: `share_multisig_strk20_key`, `share_multisig_strk20_callset` and
+  `share_multisig_strk20_relay` return a `NostrPublishPlan`, driven as the intent share's is, and
+  its relays must be `wss:`; `confirm_multisig_strk20_key_shared` and `MultisigStrk20KeyShare`
+  are gone (a key share's `outcome()` records it). The co-owner side of 4c's relay invites is
+  exported (`multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
