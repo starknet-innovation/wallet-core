@@ -112,5 +112,6 @@ pub fn scan_config(
         tokens,
         privacy_pool,
         authorizations: authorizations(),
+        pq_classes: Vec::new(),
     }
 }

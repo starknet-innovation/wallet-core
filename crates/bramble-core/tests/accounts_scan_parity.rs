@@ -58,6 +58,7 @@ fn unused(shape: &ScanShape, account_index: u32) -> Found {
         funded: false,
         restriction: None,
         privacy_elsewhere: false,
+        pq: None,
     }
 }
 

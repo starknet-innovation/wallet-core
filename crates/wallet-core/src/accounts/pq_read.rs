@@ -22,6 +22,10 @@ use crate::{felt, Error};
 const PINNED_READ_ATTEMPTS: u32 = 3;
 const READ_FAILED: &str = "post-quantum account read failed";
 
+/// The most requests one read sends, so a caller running several at once can give each its own
+/// ids: the chain id, then the block, class, scheme, mode and key under each pin.
+pub const MAX_REQUESTS: u64 = 1 + 5 * PINNED_READ_ATTEMPTS as u64;
+
 /// The signer an account holds on chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PqObservation {
@@ -83,6 +87,8 @@ pub struct PqObservationRead {
     phase: Phase,
     pending: Option<u64>,
     next_id: u64,
+    /// One past the last id this read may use.
+    ids_end: u64,
     outcome: Option<Result<PqObservation, &'static str>>,
 }
 
@@ -110,13 +116,24 @@ impl PqObservationRead {
     /// A read of `address` on `network`. `classes` are the post-quantum classes the wallet signs
     /// for there (Bramble's current class, and on Sepolia the original one too).
     pub fn new(network: NetworkId, address: Felt, classes: Vec<Felt>) -> Self {
+        Self::starting_at(network, address, classes, 1)
+    }
+
+    /// A read whose requests take the ids `first_id..first_id + MAX_REQUESTS`.
+    pub fn starting_at(
+        network: NetworkId,
+        address: Felt,
+        classes: Vec<Felt>,
+        first_id: u64,
+    ) -> Self {
         Self {
             network,
             address,
             classes,
             phase: Phase::ChainId,
             pending: None,
-            next_id: 1,
+            next_id: first_id,
+            ids_end: first_id.saturating_add(MAX_REQUESTS),
             outcome: None,
         }
     }
@@ -151,6 +168,13 @@ impl PqObservationRead {
         };
         let id = self.pending.unwrap_or(self.next_id);
         if self.pending.is_none() {
+            // Unreachable while `MAX_REQUESTS` bounds the phases; a read past it fails rather
+            // than take an id another read owns.
+            if id >= self.ids_end {
+                self.phase = Phase::Done;
+                self.outcome = Some(Err(READ_FAILED));
+                return None;
+            }
             self.pending = Some(id);
             self.next_id += 1;
         }

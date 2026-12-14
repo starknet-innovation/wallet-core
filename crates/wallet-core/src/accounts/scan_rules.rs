@@ -6,6 +6,7 @@
 use starknet_types_core::felt::Felt;
 
 use super::advisory::Restriction;
+use super::pq::{PqMode, PqScheme};
 use super::{AccountFamily, ArgentShape, Ladder};
 use crate::kms::NetworkId;
 use crate::rpc::Request;
@@ -57,12 +58,26 @@ pub struct ScanConfig {
     pub privacy_pool: Option<Felt>,
     /// The live classes this wallet signs for: the send plan's `Authorization` data.
     pub authorizations: Vec<Authorization>,
+    /// The post-quantum classes a created protected account's address is placed under, in scan
+    /// order (Bramble's current class, and on Sepolia its original one), each also accepted as
+    /// protected when read. Empty scans no protected addresses.
+    pub pq_classes: Vec<Felt>,
 }
 
 impl ScanConfig {
     pub(crate) fn usable(&self, index: u32) -> bool {
         index <= self.limits.max_index && !self.reserved_indexes.contains(&index)
     }
+}
+
+/// A created protected account's coordinate (the extension's `RecoveryPqCoordinate`): the
+/// scheme whose key its address commits to, and the signer the chain reports today (for an
+/// undeployed one, its creation signer). Its address class is `Found::class_hash`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PqPick {
+    pub address_scheme: PqScheme,
+    pub scheme: PqScheme,
+    pub mode: PqMode,
 }
 
 /// A candidate found by the scan. Public data only.
@@ -80,6 +95,9 @@ pub struct Found {
     pub restriction: Option<Restriction>,
     /// Another wallet's viewing key is registered for this account in the privacy pool.
     pub privacy_elsewhere: bool,
+    /// Set on a created protected account: an `OpenZeppelin` key on the `Account` ladder at
+    /// the address its post-quantum key commits to.
+    pub pq: Option<PqPick>,
 }
 
 /// Where the scan stands after a call.

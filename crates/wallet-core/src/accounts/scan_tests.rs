@@ -41,6 +41,7 @@ fn config(shapes: Vec<ScanShape>) -> ScanConfig {
         tokens: vec![Felt::from(0x7u8)],
         privacy_pool: None,
         authorizations: Vec::new(),
+        pq_classes: Vec::new(),
     }
 }
 
@@ -79,6 +80,7 @@ fn at(account_index: u32, deployed: bool, funded: bool) -> Found {
         funded,
         restriction: None,
         privacy_elsewhere: false,
+        pq: None,
     }
 }
 
@@ -266,4 +268,39 @@ fn a_reply_from_the_class_round_cannot_complete_the_detail_round() {
     assert_eq!(retry.checked, 0);
     assert_eq!(retry.requests.len(), 1);
     assert!(retry.requests[0].id > details.requests[0].id);
+}
+
+/// The protected addresses are read only after the plain shapes (Bramble #1193), and a scheme
+/// Krusty cannot derive stops the batch rather than be skipped.
+#[test]
+fn protected_addresses_follow_the_plain_reads_and_fail_closed() {
+    let oz = shape(AccountFamily::OpenZeppelin, Ladder::Account, OZ);
+    let mut config = config(vec![oz]);
+    config.limits.batch_size = 1;
+    config.pq_classes = vec![Felt::from_hex_unchecked(
+        "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754",
+    )];
+    let mut scan = Scan::new();
+    let step = scan.next(PHRASE, None, &config, None).unwrap();
+    // One plain probe: nothing protected is derived or read yet.
+    assert_eq!(step.requests.len(), 1);
+    let answer = |step: &ScanStep, body: &str| -> Vec<Response> {
+        step.requests
+            .iter()
+            .map(|request| Response {
+                id: request.id,
+                body: body.replace("ID", &request.id.to_string()),
+            })
+            .collect()
+    };
+    let none = r#"{"jsonrpc":"2.0","id":ID,"error":{"code":20,"message":"Contract not found"}}"#;
+    let zero = r#"{"jsonrpc":"2.0","id":ID,"result":["0x0","0x0"]}"#;
+    let step = scan
+        .submit(PHRASE, None, &config, &answer(&step, none))
+        .unwrap();
+    // ponytail: Falcon-512 keys need Krusty's `pq-falcon-keys`; once wallet-core enables it,
+    // this batch goes on to probe two protected addresses (one per scheme).
+    let failed = scan.submit(PHRASE, None, &config, &answer(&step, zero));
+    assert!(matches!(failed, Err(Error::Kms { .. })), "{failed:?}");
+    assert_eq!(scan.next(PHRASE, None, &config, None).unwrap().checked, 0);
 }
