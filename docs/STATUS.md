@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-11 (extension sweep to Bramble `074424ed6`).
+Written 2026-12-08, last updated 2026-12-14 (last extension sweep: Bramble `074424ed6`).
 
 ## Status
 
@@ -18,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-11 (extension sweep to Bramble `074424e
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| P18 Post-quantum accounts | not started (2026-12-11 sweep); vault v15 reader first | not started |
+| P18 Post-quantum accounts | vault v15 reader in (#353, #354); recovery's refusal in review (#355–#357) | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -34,10 +34,10 @@ STRK20 shares and A12's estimate code); `v0.18.0` (2026-12-09) carried #312 and 
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.13.0` (Bramble #1128).
+change when they bump to it. Mobile pins `v0.19.0` (Bramble #1199).
 
 crates.io holds only `0.2.2` of both crates: the `publish-crates.yml` runs for `v0.4.0` through
-`v0.18.0` are waiting for the `crates-io` environment's reviewer (checked 2026-12-11), and the
+`v0.19.0` are waiting for the `crates-io` environment's reviewer (checked 2026-12-14), and the
 runs for `v0.3.0` and `v0.9.0` were cancelled. **GitHub drops a waiting run after 30 days, so
 `v0.4.0`'s (2026-11-19) lapses about 2026-12-19.** Mobile pins a git tag, so it does not depend on
 crates.io.
@@ -52,22 +52,11 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile adopts `v0.16.0` to `v0.19.0`** (Bramble): `scan_apply` and `starkscan_apply` return an
-  `ActivityMerge` (`finish(responses)` gives the view); `SendFailureCode` gains
-  `deploymentInProgress` and `recoveryRefused`; the screens for A14 (guardian and 2FA removal),
-  A15a–c, A16, A17, A18 and A11 follow. `v0.18.0`: `prepare_privacy_read` and
-  `prepare_multisig_privacy_read` take the `TokenPreferences` (A11c; the host saves `persisted()`
-  after a read), and a pick found by address carries `RecoverySelection.address`, written after a
-  fresh `AddressLookup` (A15c). Run sponsored deployment once on Sepolia before enabling it, as the
-  extension asks. Pass `status` and `url` on every write's `StepReply::Rpc` (A3), or the gateway's
-  refusal is never seen; that includes a multisig submission's write, which may now end
-  `MultisigTxStep::GatewayRefused { code }` (show `gateway_refusal_message(code)`).
-  `v0.19.0`: `share_multisig_strk20_key` and `share_multisig_strk20_callset` return a
-  `NostrPublishPlan`, driven as the intent share's is, and its relays must be `wss:`;
-  `confirm_multisig_strk20_key_shared` and `MultisigStrk20KeyShare` are gone (a key share's
-  `outcome()` records it). The co-owner side of 4c's relay invites is new
-  (`multisig_strk20_relay_invites`, `sign_multisig_strk20_relay`, and
-  `share_multisig_strk20_relay`, which returns a `NostrPublishPlan` too).
+- **Mobile's screens for `v0.16.0` to `v0.19.0`** (Bramble): mobile pins `v0.19.0` and took every
+  shape change (Bramble #1172, #1199); the screens are owed for A14 (guardian and 2FA removal),
+  A15a–c, A16, A17, A18, A11, A6's Nostr share, A7's rename and A9's connected sites. Run sponsored
+  deployment once on Sepolia before enabling it, as the extension asks. The multisig STRK20 share
+  APIs and 4c's relay invites wait for mobile's multisig STRK20 screen.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - **Vault v15 reader** (P18's first step): the extension writes `schemaVersion` 15
     (`pqSigners`, `pqPending`); `READABLE_SCHEMAS` is `[13, 14]`, so the regenerated fixtures
@@ -111,17 +100,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   wallet is locked or unavailable. Unlock it and try again."
 - **M-QR**: scanning a QR code to fill the recipient, on both apps ([PLAN.md](PLAN.md), "QR scan
   for recipients"). Nothing needed here; unblocked.
-- **Extension Krusty 3** (Bramble `main`, before Phase 3): `main` pins
-  `@starknetfoundation/krusty-kms-wasm` `3.1.0` (checked 2026-11-25). Before Phase 3, confirm it
-  shipped the [migration](https://github.com/starknet-innovation/krusty-kms/blob/v3.0.0/docs/migration-3.0.md)
-  that keeps the old key for any existing account whose public key differs. Its users have funds,
-  and Krusty 0.11's derivation differs from 3.x for affected phrases.
 - **crates.io publish runs** await the `crates-io` reviewer (see Releases); `v0.4.0`'s lapses about
   2026-12-19.
-- **Mobile's coordination sync paging** (Bramble): `RelayTransport.swift` and
-  `CoordinationTransport.kt` must handle `RelayStep::NextPage` (send `close_frame` then `request`,
-  restart the per-page timeout); a host that checks only for `Finish` times out and loses the
-  relay's first page. Owed in the same PR as the bump that brought it.
 
 ### Owed generators and smaller follow-ups
 
@@ -214,7 +194,8 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P17 NFTs: G-NFT (Bramble #1077); fixtures #213, core #214–#217, export #218; gallery
   (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
   (3.1.1).** Not yet ported: discovery for a watched multisig.
-- P18 Post-quantum accounts: found 2026-12-11; nothing landed.
+- P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
+  model, scan and restore refusal #355–#357 in review.
 
 ### P15 STRK20
 

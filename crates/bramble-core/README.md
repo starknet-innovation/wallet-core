@@ -12,8 +12,8 @@ through UniFFI as one library for the browser extension (wasm32, npm
   cap, the sync window, recipient selection and the sender rule), its portfolio and history
   choices (`PORTFOLIO_POLICY`, `HISTORY_POLICY`, `ALLOWANCE_POLICY`), its swap, staking, NFT,
   gasless, dapp-provider, flag and Ledger numbers (`swap`, `staking`, `nft`, `gasless`, `dapp`,
-  `flags`, `ledger`), and, under `mobile`, the mobile vault's schema (the extension's v13 and
-  v14).
+  `flags`, `ledger`), and, under `mobile`, the mobile vault's schema (the extension's v13,
+  v14 and v15).
 - **Bramble's catalogs.** `catalogs` embeds `generated/` (`networks.json`, `token-registry.json`,
   `accounts.json`, `multisig.json`, rendered by Bramble's `bun run mobile:assets` and copied
   unchanged) and parses each once: the networks and token registry `wallet-core` takes as
@@ -41,10 +41,12 @@ through UniFFI as one library for the browser extension (wasm32, npm
   `lib.rs` includes, so the Swift and Kotlin names are mobile's. The extension's wasm32 build
   leaves it off. `testing` (implies `mobile`) adds the integration-test hooks; mobile's suite
   needs it (`cargo test -p bramble-core --features mobile,testing`).
-- **The mobile vault.** `src/vault_v13.rs` reads the extension's schema v13 or v14 inside
+- **The mobile vault.** `src/vault_v13.rs` reads the extension's schema v13, v14 or v15 inside
   mobile's DEK container and writes a new vault at `NEW_VAULT_SCHEMA` (14); v14 adds
-  `accountProvenance` (`src/vault_provenance.rs`). `src/account_store.rs` is the unlocked form;
-  labels, groups, hidden accounts and the backup flag are `public_store`'s `preferences.json`.
+  `accountProvenance` (`src/vault_provenance.rs`), and v15 `pqSigners` and `pqPending`
+  (`src/vault_pq.rs`), whose accounts mobile keeps and writes back at 15.
+  `src/account_store.rs` is the unlocked form; labels, groups, hidden accounts and the backup
+  flag are `public_store`'s `preferences.json`.
   The only migration is 13 to 14, a version bump on unlock, as the extension's. A vault from an
   earlier mobile build (versions 1 to 5) is refused once its password is proven, and can be
   deleted (`docs/PLAN.md`, Vault switch).
