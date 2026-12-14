@@ -175,7 +175,10 @@ impl WalletCore {
             .ok_or_else(|| refused(BALANCES_UNAVAILABLE))?;
         let key = self
             .plan_viewing_key_bound(acting.generation, &account_id, &chain, &pool, None)
-            .map_err(|_| refused(BALANCES_UNAVAILABLE))?;
+            .map_err(|error| match error {
+                CoreError::Locked => CoreError::Locked,
+                _ => refused(BALANCES_UNAVAILABLE),
+            })?;
         let partial = scope_commitment(&acting.account.address, &key, &anonymizer, &scope, None);
         drop(key);
         let tokens = preferences.tracked(acting.network);
