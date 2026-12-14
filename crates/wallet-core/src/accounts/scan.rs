@@ -30,7 +30,7 @@ use crate::send::judge::{self, Answer};
 use crate::{felt, Error};
 
 pub use super::scan_rules::{
-    keep, scan_target, Found, SaltRule, ScanConfig, ScanLimits, ScanShape, ScanStep,
+    keep, scan_target, Found, PqPick, SaltRule, ScanConfig, ScanLimits, ScanShape, ScanStep,
 };
 
 /// Candidates one scan may accumulate, and probes one batch may issue (an input bound).
@@ -125,6 +125,11 @@ impl Scan {
             batch: None,
             next_id: 1,
         }
+    }
+
+    /// The candidates found so far, as the last step listed them.
+    pub fn candidates(&self) -> &[Found] {
+        &self.candidates
     }
 
     fn allocate_id(&mut self) -> u64 {
@@ -235,6 +240,7 @@ impl Scan {
                         address,
                         deployed: false,
                         funded: false,
+                        live_class: None,
                         restriction: None,
                         privacy_elsewhere: false,
                         pq: None,
@@ -320,6 +326,7 @@ impl Scan {
                     let probe = &mut batch.probes[position];
                     probe.gathered.live_class = judge_class_hash(&response.body, response.id)?;
                     probe.found.deployed = probe.gathered.live_class.is_some();
+                    probe.found.live_class = probe.gathered.live_class;
                 }
                 let mut outstanding = HashMap::new();
                 let requests = self.detail_requests(&batch.probes, &mut outstanding, config)?;

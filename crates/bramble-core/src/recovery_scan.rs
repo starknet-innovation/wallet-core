@@ -16,7 +16,7 @@ use crate::account_store::VaultPayload;
 use crate::address_import::AddressProof;
 use crate::networks::{self, NetworkId};
 use crate::privacy::config::route_for;
-use crate::recovery::{candidate, scan_shapes, RecoveryCandidate};
+use crate::recovery::{candidate, is_quantum_protected, scan_shapes, RecoveryCandidate};
 use crate::rpc_request::{RpcRequest, RpcResponse};
 use crate::{felt, CoreError};
 
@@ -44,6 +44,21 @@ pub(crate) struct ScanState {
 /// The address proofs the session holds.
 pub(crate) fn proofs(state: &Option<ScanState>) -> &[AddressProof] {
     state.as_ref().map_or(&[], |state| &state.proofs)
+}
+
+/// The canonical addresses the session's scan on `network` found quantum-protected, which a
+/// restore refuses.
+pub(crate) fn protected(state: &Option<ScanState>, network: NetworkId) -> Vec<String> {
+    state
+        .as_ref()
+        .filter(|state| state.network == network)
+        .map_or_else(Vec::new, |state| {
+            let found = state.scan.candidates().iter();
+            found
+                .filter(|found| is_quantum_protected(found))
+                .map(|found| felt::canonical(&found.address))
+                .collect()
+        })
 }
 
 /// Holds a finished lookup's proof, starting the session's discovery state if none is.
@@ -88,8 +103,8 @@ pub(crate) fn config(network: NetworkId) -> Result<ScanConfig, CoreError> {
             .into_iter()
             .map(send_authorization)
             .collect(),
-        // ponytail: no protected addresses until restore can write a post-quantum pick (P18
-        // part C) and Krusty derives Falcon keys; then Bramble's classes for the network.
+        // ponytail: no created protected addresses until Krusty derives Falcon keys; then
+        // Bramble's classes for the network, whose rows `recovery::candidate` lists unselectable.
         pq_classes: Vec::new(),
     })
 }

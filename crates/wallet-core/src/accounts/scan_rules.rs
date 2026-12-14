@@ -90,6 +90,9 @@ pub struct Found {
     pub address: Felt,
     pub deployed: bool,
     pub funded: bool,
+    /// The class a deployed candidate runs at `latest`, as the scan read it; `None` when
+    /// undeployed or not read.
+    pub live_class: Option<Felt>,
     /// The advisory signability verdict for a deployed account; `None` when there is none or
     /// the reads did not answer. The send path re-checks authoritatively either way.
     pub restriction: Option<Restriction>,

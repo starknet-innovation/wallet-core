@@ -46,6 +46,7 @@ fn probe(address: u64) -> Probe {
             address: Felt::from(address),
             deployed: false,
             funded: false,
+            live_class: None,
             restriction: None,
             privacy_elsewhere: false,
             pq: None,

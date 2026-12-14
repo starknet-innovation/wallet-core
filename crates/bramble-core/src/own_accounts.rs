@@ -10,7 +10,6 @@
 use crate::account_store::push_active;
 use crate::networks::NetworkId;
 use crate::recovery::{derive_selections, RecoverySelection};
-use crate::recovery_scan::proofs;
 use crate::vault_provenance::Origin;
 use crate::wallet::WalletCore;
 use crate::wallet_accounts::{render, AccountRecord};
@@ -50,13 +49,8 @@ impl WalletCore {
             if session.payload.recovery_pending() {
                 return Err(invalid("finish finding your accounts first"));
             }
-            let records = derive_selections(
-                &session.payload,
-                network,
-                &selections,
-                proofs(&session.scan),
-                &now,
-            )?;
+            let records =
+                derive_selections(&session.payload, network, &selections, &session.scan, &now)?;
             let ids: Vec<String> = records.iter().map(|record| record.id.clone()).collect();
             self.commit(session, |payload| {
                 for record in records {

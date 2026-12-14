@@ -78,6 +78,7 @@ fn at(account_index: u32, deployed: bool, funded: bool) -> Found {
         address: Felt::from(u64::from(account_index) + 1),
         deployed,
         funded,
+        live_class: None,
         restriction: None,
         privacy_elsewhere: false,
         pq: None,

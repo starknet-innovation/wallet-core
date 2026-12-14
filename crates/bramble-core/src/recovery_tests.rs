@@ -13,6 +13,7 @@ fn found(family: AccountFamily, class_hash: Felt, index: u32) -> Found {
         address: Felt::from(99u64),
         deployed: false,
         funded: false,
+        live_class: None,
         restriction: None,
         privacy_elsewhere: false,
         pq: None,
@@ -149,4 +150,33 @@ fn selections_default_to_each_familys_vendor_ladder() {
     assert!(path(AccountFamily::Argent, Some(Ladder::Address)).is_err());
     assert!(path(AccountFamily::Braavos, Some(Ladder::Account)).is_err());
     assert!(path(AccountFamily::Braavos, Some(Ladder::ArgentX)).is_err());
+}
+
+#[test]
+fn a_quantum_protected_row_is_listed_but_not_selectable() {
+    let oz = catalog().open_zeppelin_class;
+    let deployed = |live_class: Felt| Found {
+        deployed: true,
+        live_class: Some(live_class),
+        ..found(AccountFamily::OpenZeppelin, oz, 2)
+    };
+    let plain = candidate(&deployed(oz), false);
+    assert!(plain.selectable && plain.auto_select);
+    for protected in [
+        deployed(PQ_CLASSES[0]),
+        deployed(PQ_CLASSES[1]),
+        Found {
+            funded: true,
+            pq: Some(wallet_core::accounts::scan::PqPick {
+                address_scheme: wallet_core::accounts::pq::PqScheme::SlhDsa,
+                scheme: wallet_core::accounts::pq::PqScheme::SlhDsa,
+                mode: wallet_core::accounts::pq::PqMode::Hybrid,
+            }),
+            ..found(AccountFamily::OpenZeppelin, PQ_CLASSES[0], 2)
+        },
+    ] {
+        let row = candidate(&protected, false);
+        assert_eq!(row.hint, QUANTUM_PROTECTED_HINT);
+        assert!(!row.selectable && !row.auto_select);
+    }
 }

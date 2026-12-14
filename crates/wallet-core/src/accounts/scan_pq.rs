@@ -81,6 +81,7 @@ pub(super) fn start(
                         address,
                         deployed: false,
                         funded: false,
+                        live_class: None,
                         restriction: None,
                         privacy_elsewhere: false,
                         pq: None,
@@ -143,6 +144,7 @@ impl PqStage {
                             }
                         }
                         Some(class) if config.pq_classes.contains(&class) => {
+                            probe.found.live_class = Some(class);
                             let first = take_id(next_id, MAX_REQUESTS);
                             let classes = config.pq_classes.clone();
                             let address = probe.found.address;

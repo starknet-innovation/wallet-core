@@ -280,3 +280,46 @@ fn a_failed_restore_write_leaves_the_vault_pending() {
         "the disk never saw a partial restore"
     );
 }
+
+/// P18, a mobile divergence: an own OpenZeppelin account upgraded in place to the post-quantum
+/// class is listed, never selectable, and refused at restore, since mobile cannot sign for it.
+#[test]
+fn a_quantum_protected_account_is_listed_but_never_restored() {
+    const PQ_CLASS: &str = "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754";
+    let (_dir, _clock, core) = pending();
+    let first = core.recovery_scan_next(NetworkId::Sepolia, None).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&first.requests[0].body).unwrap();
+    let oz_zero = body["params"]["contract_address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut node = Node::default();
+    node.deployed.insert(oz_zero.clone());
+    node.classes.insert(oz_zero.clone(), PQ_CLASS.into());
+    let step = node.run_scan(&core, NetworkId::Sepolia);
+    let row = step
+        .candidates
+        .iter()
+        .find(|c| c.address == oz_zero)
+        .expect("the protected account is listed");
+    assert_eq!(
+        row.hint,
+        "Quantum-protected · not available on this device yet"
+    );
+    assert!(!row.selectable && !row.auto_select);
+    let refused = core
+        .restore_recovered_accounts(NetworkId::Sepolia, vec![oz(0)])
+        .unwrap_err();
+    assert!(
+        matches!(refused, CoreError::InvalidInput { ref reason }
+            if reason == "This account is quantum-protected, so it can't be restored on this device yet."),
+        "{refused:?}"
+    );
+    // A plain pick beside it still restores.
+    assert_eq!(
+        core.restore_recovered_accounts(NetworkId::Sepolia, vec![oz(1)])
+            .unwrap()
+            .len(),
+        1
+    );
+}

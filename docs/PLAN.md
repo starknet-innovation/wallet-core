@@ -643,7 +643,16 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
     pacing, lock checked between the halves) at both schemes, and on Sepolia at the legacy class
     too, whatever the flag says, so a protected account is never restored as plain. A pick is
     re-read on chain at one pinned block (class, scheme, mode, key) and refused unless the
-    phrase's key matches; the signer is recorded in the same write as the account.
+    phrase's key matches; the signer is recorded in the same write as the account. *Mobile, until
+    it signs for a protected account (decided 2026-12-14):* no signer is ever written. A
+    candidate the scan finds protected (a created protected address, or an own account whose
+    live class is a post-quantum one) is listed, not selectable, and refused at restore
+    (`recovery::is_quantum_protected`), so the vault stays below 15. The check is scan-only: a
+    restore refuses only addresses the session's live scan on that network read as protected.
+    A pick the scan never read (no scan, another network, a second `import_own_accounts` after
+    the first cleared the scan, "Regular account" landing on an upgraded own account) and an
+    account protected after the scan are not caught there; they are the signing chokepoint's to
+    refuse.
   - *Signing chokepoint.* One Stark signer in the core refuses any account with a recorded
     signer or a pending turn-on; a protected account signs the composite on the lanes that carry
     it (invoke, transfer, SNIP-12, SNIP-9, gasless with the raised cap) and is refused on the
