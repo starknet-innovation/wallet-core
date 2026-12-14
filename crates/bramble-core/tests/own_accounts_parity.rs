@@ -226,6 +226,7 @@ fn an_already_added_row_reads_as_the_extensions() {
             address: felt::parse("0x1").unwrap(),
             deployed: row["deployed"] == true,
             funded: row["funded"] == true,
+            live_class: None,
             restriction: None,
             privacy_elsewhere: row["name"] == "deployed, privacy elsewhere",
             pq: None,

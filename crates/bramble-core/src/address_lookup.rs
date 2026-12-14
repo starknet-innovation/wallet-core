@@ -272,6 +272,7 @@ impl AddressLookup {
             address: self.address,
             deployed: true,
             funded: false,
+            live_class: Some(owner.class_hash),
             restriction: None,
             privacy_elsewhere: false,
             pq: None,

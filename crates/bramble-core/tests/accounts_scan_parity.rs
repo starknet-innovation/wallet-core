@@ -56,6 +56,7 @@ fn unused(shape: &ScanShape, account_index: u32) -> Found {
         address: Felt::ONE,
         deployed: false,
         funded: false,
+        live_class: None,
         restriction: None,
         privacy_elsewhere: false,
         pq: None,

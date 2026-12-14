@@ -10,6 +10,12 @@
 //! fresh lookup in this session proved this phrase's key at that coordinate controls it
 //! (`address_import::proved`). The same checks serve the first-run restore and, after
 //! onboarding, `own_accounts.rs`.
+//!
+//! *Mobile divergence (P18, decided 2026-12-14):* mobile does not sign for a post-quantum
+//! protected account yet, so where the extension restores one with its signer
+//! (`resolvePqSelections`), mobile lists it as not selectable and refuses it at restore, and the
+//! vault never takes a signer. The check is the scan's own read of the live class; an account
+//! protected after the scan read it is not caught here.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,11 +29,33 @@ use crate::account_names::address_label;
 use crate::account_store::{
     is_usable_account_index, record_at, KeySource, StoredAccount, VaultPayload,
 };
-use crate::address_import::{pick_address, proved, AddressProof};
+use crate::address_import::{pick_address, proved};
 use crate::clock::ClockReading;
 use crate::kms::Ladder;
 use crate::networks::NetworkId;
+use crate::recovery_scan::{self, ScanState};
 use crate::{felt, CoreError};
+
+/// Bramble's post-quantum account class (`pqAccountClassHash`, Mainnet and Sepolia) and
+/// `LEGACY_SEPOLIA_PQ_CLASS`, still discovered and signed for on Sepolia.
+const PQ_CLASSES: [Felt; 2] = [
+    Felt::from_hex_unchecked("0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754"),
+    Felt::from_hex_unchecked("0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908"),
+];
+
+const QUANTUM_PROTECTED_HINT: &str = "Quantum-protected · not available on this device yet";
+const QUANTUM_PROTECTED_REFUSAL: &str =
+    "This account is quantum-protected, so it can't be restored on this device yet.";
+
+/// Whether the scan found the account protected by a post-quantum signer: a created protected
+/// address, or a deployed account running a post-quantum class (an own account upgraded in
+/// place). Mobile signs neither.
+pub(crate) fn is_quantum_protected(found: &Found) -> bool {
+    found.pq.is_some()
+        || found
+            .live_class
+            .is_some_and(|class| PQ_CLASSES.contains(&class))
+}
 
 /// One discovered account, with the chain evidence behind it and its row wording.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -276,6 +304,7 @@ fn selection_path(selection: &RecoverySelection) -> Result<Ladder, CoreError> {
 
 /// Words one found account for the discovery screen; `held` when the vault already holds it.
 pub(crate) fn candidate(found: &Found, held: bool) -> RecoveryCandidate {
+    let protected = is_quantum_protected(found);
     let address = felt::canonical(&found.address);
     let class_hash = (found.family != AccountFamily::OpenZeppelin).then_some(&found.class_hash);
     RecoveryCandidate {
@@ -290,14 +319,17 @@ pub(crate) fn candidate(found: &Found, held: bool) -> RecoveryCandidate {
         // `candidateState(candidate, duplicate)`.
         hint: if held {
             "Already in this wallet".into()
+        } else if protected {
+            QUANTUM_PROTECTED_HINT.into()
         } else {
             hint(found)
         },
         deployed: found.deployed,
         funded: found.funded,
         selectable: !held
+            && !protected
             && (found.family == AccountFamily::OpenZeppelin || found.deployed || found.funded),
-        auto_select: !held && (found.deployed || found.funded),
+        auto_select: !held && !protected && (found.deployed || found.funded),
         note: (found.privacy_elsewhere && !held).then(|| privacy_pool_note(found.family)),
         already_added: held,
         by_address: false,
@@ -341,15 +373,18 @@ fn selection_class(selection: &RecoverySelection) -> Result<Option<Felt>, CoreEr
 }
 
 /// Checks and re-derives a restore request (`recoverVaultAccounts`): 1-40 well-formed, distinct
-/// coordinates whose derived addresses are distinct. Returns the records to commit; the caller
-/// writes them in one vault write.
+/// coordinates whose derived addresses are distinct, none of them an address the session's scan
+/// found quantum-protected, and a pick by address only with the session's fresh proof. Returns
+/// the records to commit; the caller writes them in one vault write.
 pub(crate) fn derive_selections(
     payload: &VaultPayload,
     network: NetworkId,
     selections: &[RecoverySelection],
-    proofs: &[AddressProof],
+    scan: &Option<ScanState>,
     now: &ClockReading,
 ) -> Result<Vec<StoredAccount>, CoreError> {
+    let proofs = recovery_scan::proofs(scan);
+    let protected = recovery_scan::protected(scan, network);
     let limit = catalog().limits.max_selections as usize;
     if selections.is_empty() || selections.len() > limit {
         return Err(invalid("invalid recovery account selection"));
@@ -412,6 +447,12 @@ pub(crate) fn derive_selections(
             // phrase's, and `Plan::new` never deploys a record they do not place.
             record.address = felt::canonical(&address);
             record.id = format!("{}:{}", network.catalog_id(), record.address);
+        }
+        if protected
+            .iter()
+            .any(|address| felt::canonical(address) == record.address)
+        {
+            return Err(invalid(QUANTUM_PROTECTED_REFUSAL));
         }
         records.push(record);
     }
