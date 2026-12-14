@@ -297,6 +297,9 @@ impl Strk20SpendSession {
         recipient: &str,
         kind: Strk20SpendKind,
     ) -> Result<Arc<Self>, Error> {
+        if !core.strk20_allows(kind.into()) {
+            return Err(Strk20ProofError::Refused.into());
+        }
         let (acting, route, scope) = account_scope(core, account_id)?;
         let terms = (token_address, amount, recipient, kind);
         Self::open_for(core, Spender::Account(acting), route, scope, terms)
@@ -309,9 +312,6 @@ impl Strk20SpendSession {
         scope: MaturityScope,
         (token_address, amount, recipient, kind): (&str, &str, &str, Strk20SpendKind),
     ) -> Result<Arc<Self>, Error> {
-        if !core.strk20_allows(kind.into()) {
-            return Err(Strk20ProofError::Refused.into());
-        }
         let network = spender.network();
         if network != NetworkId::Mainnet {
             return Err(PrivacyError::NotConfigured.into());

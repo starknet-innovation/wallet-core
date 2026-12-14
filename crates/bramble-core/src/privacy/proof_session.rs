@@ -173,13 +173,6 @@ impl Strk20ProofSession {
         scope: &MaturityScope,
         shield: Option<Shield>,
     ) -> Result<Arc<Self>, Strk20ProofError> {
-        let write = match shield {
-            Some(_) => super::Strk20Write::Shield,
-            None => super::Strk20Write::Register,
-        };
-        if !core.strk20_allows(write) {
-            return Err(Strk20ProofError::Refused);
-        }
         // This is the only bundled prover route.
         if acting.network != NetworkId::Mainnet {
             return Err(PrivacyError::NotConfigured.into());
