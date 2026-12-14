@@ -153,3 +153,16 @@ fn dapp_writes_follow_the_capability_of_every_action_they_carry() {
     assert_eq!(approve(&dapp, call, invoke(false)), Some(true));
     assert_eq!(approve(&dapp, call, invoke(true)), Some(false));
 }
+
+/// The apps' DEBUG capability switch: a debug core (every test build) takes the override, and
+/// the per-core read the apps gate on reports it.
+#[test]
+fn a_debug_core_takes_the_capability_switch_and_reports_it() {
+    let (_dir, core) = crate::wallet_privacy_support::core();
+    set_capabilities(&core, bramble_core::privacy_capabilities());
+    assert_eq!(core.strk20_capabilities(), NONE);
+    core.debug_set_privacy_capabilities(ALL).unwrap();
+    assert_eq!(core.strk20_capabilities(), ALL);
+    core.debug_set_privacy_capabilities(NONE).unwrap();
+    assert_eq!(core.strk20_capabilities(), NONE);
+}

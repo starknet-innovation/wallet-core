@@ -729,6 +729,9 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   `can_unshield`, notes and invokes `can_send_privately`). Reads, the dapp's balance disclosure
   and shadow commitment (no write; the invoke that uses a commitment is gated), refresh, forget
   and "Unlock anyway" stay ungated. Tests switch them per core (`testing::privacy::set_capabilities`).
+  The apps' DEBUG capability switch calls `WalletCore::debug_set_privacy_capabilities`, which a
+  core built without `debug_assertions` (mobile's `--release`) refuses, so a release build cannot
+  enable a write; screens gate on the per-core `WalletCore::strk20_capabilities`.
 
 **P16 spike findings** (2026-11-25, D2's basis).
 - *What the extension injects.* One MV3 content script at `document_start`, top frame only,

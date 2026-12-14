@@ -44,6 +44,7 @@ use wallet_core::privacy::{gates, home};
 use crate::networks::{self, NetworkId};
 use crate::portfolio::model::TokenBalance;
 use crate::send::types::DeploymentState;
+use crate::WalletCore;
 
 fn routes() -> &'static [config::Route] {
     &config::routing().routes
@@ -81,7 +82,8 @@ pub fn privacy_discovery_url(network: NetworkId) -> Option<String> {
     config::route_for(network).map(|route| route.discovery_url)
 }
 
-/// Which privacy writes mobile supports; every surface branches on these, never on a literal.
+/// Which privacy writes this core version supports. A wallet's screens gate on its core's
+/// `WalletCore::strk20_capabilities`, which a DEBUG build can override; this never changes.
 #[uniffi::export]
 pub fn privacy_capabilities() -> PrivacyCapabilities {
     wallet_core::privacy::CAPABILITIES
@@ -298,6 +300,21 @@ impl crate::WalletCore {
         write.allowed(*crate::wallet::guard(&self.privacy_capabilities))
     }
 
+    /// Sets the capabilities when `debug`; refuses, changing nothing, otherwise.
+    fn override_capabilities(
+        &self,
+        capabilities: PrivacyCapabilities,
+        debug: bool,
+    ) -> Result<(), crate::CoreError> {
+        if !debug {
+            return Err(crate::CoreError::InvalidInput {
+                reason: "privacy capability overrides are debug-only".into(),
+            });
+        }
+        *crate::wallet::guard(&self.privacy_capabilities) = capabilities;
+        Ok(())
+    }
+
     /// `strk20_allows` as the CallSet and key exports' refusal.
     pub(crate) fn require_strk20(&self, write: Strk20Write) -> Result<(), crate::CoreError> {
         if self.strk20_allows(write) {
@@ -306,6 +323,27 @@ impl crate::WalletCore {
         Err(crate::CoreError::InvalidInput {
             reason: "unsupported STRK20 action".into(),
         })
+    }
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// The STRK20 writes this core accepts now: `privacy_capabilities()` unless a DEBUG build's
+    /// `debug_set_privacy_capabilities` replaced them. Hosts gate write screens on this, so app
+    /// and core agree.
+    pub fn strk20_capabilities(&self) -> PrivacyCapabilities {
+        *crate::wallet::guard(&self.privacy_capabilities)
+    }
+
+    /// DEBUG builds of the core only (`debug_assertions`): replaces the STRK20 writes this core
+    /// accepts until it is dropped, for the apps' DEBUG capability switch. Exported in every
+    /// profile so the bindings match, but a release build refuses every call and changes nothing:
+    /// it cannot enable a write, and its gate stays the shared core's `CAPABILITIES`.
+    pub fn debug_set_privacy_capabilities(
+        &self,
+        capabilities: PrivacyCapabilities,
+    ) -> Result<(), crate::CoreError> {
+        self.override_capabilities(capabilities, cfg!(debug_assertions))
     }
 }
 
@@ -337,3 +375,30 @@ pub use sponsored_shield::{
     Strk20SponsoredShieldPlan, Strk20SponsoredShieldReply, Strk20SponsoredShieldReview,
     Strk20SponsoredShieldStep,
 };
+
+#[cfg(test)]
+mod capability_override_tests {
+    use std::sync::Arc;
+
+    #[test]
+    fn a_release_core_refuses_a_capability_override_and_keeps_its_capabilities() {
+        struct Clock;
+        impl crate::HostClock for Clock {
+            fn monotonic_ms(&self) -> u64 {
+                0
+            }
+            fn boot_id(&self) -> String {
+                "boot".into()
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_string_lossy().into();
+        let core = crate::WalletCore::new(path, Arc::new(Clock)).unwrap();
+        let all = super::testing::ALL;
+        assert!(core.override_capabilities(all, false).is_err());
+        let production = wallet_core::privacy::CAPABILITIES;
+        assert_eq!(core.strk20_capabilities(), production);
+        core.override_capabilities(all, true).unwrap();
+        assert_eq!(core.strk20_capabilities(), super::testing::ALL);
+    }
+}
