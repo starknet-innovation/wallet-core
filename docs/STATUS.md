@@ -226,8 +226,11 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   each app and reopening while waiting; then a maintainer-authorized smoke (a 2-of-2 the
   maintainer deploys, explicit caps, each transaction confirmed).
 - Follow-ups: site-prepared proofs (`wallet_strk20PrepareInvoke` and a proof-bearing
-  `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, shadow balance scans and
-  sweeps, and the mobile dapp journeys.
+  `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, shadow
+  account sweeps (C2, stacked on the read), and the mobile dapp journeys. The Shadow accounts
+  view's balance read is ported (C1, `prepare_strk20_shadow_balances` →
+  `Strk20ShadowBalanceRead`, `privacy/shadow_balances.rs`): every `read` line of
+  `extension-strk20-shadow-ops.jsonl` replays, request for request; no app screen calls it yet.
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
   routing, and the extension ships none (`DEFAULT_STRK20_NETWORKS` is `SN_MAIN` only; #951 made
   Sepolia's no-pool state quiet on purpose). Never pin hand-written Sepolia values here.

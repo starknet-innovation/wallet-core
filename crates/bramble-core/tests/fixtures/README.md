@@ -297,6 +297,16 @@ Recopied from Bramble `main` at `074424ed6d`, byte-identical to `87697b118` (#11
 the generator the own-accounts stub chain (`pqChain: unprotected`): the vaults it writes are now
 at schema 15 with an empty `pqSigners`, and nothing else changed.
 
+A twenty-third exception: `extension-strk20-shadow-ops.jsonl` (the Shadow accounts view's balance
+read and sweep, #443 PR 5) comes from Bramble `9e32eaf59` (#1218), which adds
+`scripts/mobile-strk20-shadow-ops.ts`, wires it into `generate-mobile-privacy-vectors.ts`, adds a
+drift test (`mobile-generated.test.ts`) and changes no other code. Each line runs the background's message handler
+(`wallet.strk20ShadowAccountBalances`, `wallet.strk20PrepareShadowSweep`, `wallet.strk20Execute`)
+over recorded scopes, with the production `get_shadow_accounts` and `getTokenBalances` reads against
+a scripted JSON-RPC node, recording every request body in order with its reply and the handler's
+answer. Its `read` lines are replayed by `privacy/shadow_balances_tests.rs`; its `sweep` lines are
+C2's.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -380,6 +390,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-account-recovery.jsonl` | `mobile-parity-account-recovery/` | `ce72c30ba1333e7d3ae38be83bcf6e77ff11e72cbfc4c703b34dadf22d5248d9` |
 | `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `8c71144a4df56477b036ed988bcd486fde9f2b65dbd961ea47689cf3d981bd5a` |
 | `extension-address-import.jsonl` | `mobile-parity-address-import/` | `072244839e15dea14e0cdf6f87388fd0d1165fd33e68a6c35eda56d74dda9d3a` |
+| `extension-strk20-shadow-ops.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow-ops.ts`) | `9522fbe456b0a42ca1d3cd96179be4f2643dc99affde8a913426ce236c9b8704` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |

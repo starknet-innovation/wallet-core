@@ -63,7 +63,10 @@ fn a_well_formed_reply_is_read_in_order() {
 
 #[test]
 fn every_malformed_reply_is_refused() {
-    let malformed = Err(ShadowReadRefusal::Malformed);
+    let (shape, malformed) = (
+        Err(ShadowReadRefusal::Shape),
+        Err(ShadowReadRefusal::Malformed),
+    );
     for result in [
         // A length that is not the window's, or entries that do not match it.
         &["0x2", "0x7", "0xa", "0x1"][..],
@@ -71,6 +74,16 @@ fn every_malformed_reply_is_refused() {
         &["0x2", "0x7", "0xa", "0x1", "0x8", "0xb"],
         &["0x2", "0x7", "0xa", "0x1", "0x8", "0xb", "0x0", "0x0"],
         &[],
+        // Not a felt.
+        &["0x2", "0x7", "zz", "0x1", "0x8", "0xb", "0x0"],
+    ] {
+        assert_eq!(
+            judge_shadow_accounts(&reply(3, result), 3, (7, 9)),
+            shape,
+            "{result:?}"
+        );
+    }
+    for result in [
         // Nonces out of sequence.
         &["0x2", "0x8", "0xa", "0x1", "0x7", "0xb", "0x0"],
         &["0x2", "0x7", "0xa", "0x1", "0x7", "0xb", "0x0"],
@@ -78,8 +91,6 @@ fn every_malformed_reply_is_refused() {
         &["0x2", "0x7", "0x0", "0x1", "0x8", "0xb", "0x0"],
         // A flag that is not 0 or 1.
         &["0x2", "0x7", "0xa", "0x2", "0x8", "0xb", "0x0"],
-        // Not a felt.
-        &["0x2", "0x7", "zz", "0x1", "0x8", "0xb", "0x0"],
     ] {
         assert_eq!(
             judge_shadow_accounts(&reply(3, result), 3, (7, 9)),
@@ -87,10 +98,15 @@ fn every_malformed_reply_is_refused() {
             "{result:?}"
         );
     }
-    // Another request's reply, or not JSON-RPC.
+    // Another request's reply, not JSON-RPC, or no reply (a failed POST): no answer.
+    let unavailable = Err(ShadowReadRefusal::Unavailable);
     let good = reply(3, &["0x1", "0x7", "0xa", "0x1"]);
-    assert_eq!(judge_shadow_accounts(&good, 4, (7, 8)), malformed);
-    assert_eq!(judge_shadow_accounts("[]", 3, (7, 8)), malformed);
+    assert_eq!(judge_shadow_accounts(&good, 4, (7, 8)), unavailable);
+    assert_eq!(judge_shadow_accounts("[]", 3, (7, 8)), unavailable);
+    assert_eq!(judge_shadow_accounts("", 3, (7, 8)), unavailable);
+    // A result that is not a span.
+    let object = r#"{"id":3,"jsonrpc":"2.0","result":{}}"#;
+    assert_eq!(judge_shadow_accounts(object, 3, (7, 8)), shape);
     // A node error.
     let error = r#"{"id":3,"jsonrpc":"2.0","error":{"code":40,"message":"x"}}"#;
     assert_eq!(

@@ -723,6 +723,11 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   privacy service requests (`ffi_surface` keeps both off the surface).
 - *Dapp requests.* A balance disclosure begins after consent and returns only the approved token
   scope; a shadow scope's use is recorded in the vault before disclosure or relay handoff.
+- *Shadow accounts view.* The balance read (`readShadowAccounts`) is a sans-IO machine in
+  `privacy/shadow_balances.rs`: the viewing key is used once, in Rust, for the partial
+  commitment; the host posts each step's requests together (the extension's batches of four
+  `balanceOf`) and returns every reply. Refusals keep the extension's text. A sweep (C2) reuses
+  it through `shadow_target`'s exact-nonce form.
 - *Following upstream.* The port moves only when the extension's SDK pin does; every bump diffs
   the ported files in `sdk/src`, regenerates the fixtures and ports the diff, and an unchanged
   fixture over a changed SDK is still a review item. A known trap: the SDK's randomness depends on

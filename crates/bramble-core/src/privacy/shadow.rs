@@ -1,7 +1,9 @@
 //! Shadow scope records and the approved commitment disclosure.
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use wallet_core::dapp::request::is_shadow_dapp_name;
 use wallet_core::privacy::discovery::Walked;
 use wallet_core::privacy::incoming::INCOMING_PATH;
 use wallet_core::privacy::shadow_reads::{scope_commitment, ShadowCommitmentRead};
@@ -13,11 +15,17 @@ use super::config;
 use super::proof_host::{public_rpc, RPC_TIMEOUT_MS};
 use super::proof_open::account_scope;
 use super::proof_steps::{Strk20ProofPurpose, Strk20ProofStep};
-use super::types::PrivacyReply;
+use super::shadow_balances::{
+    shadow_target, ShadowBalanceRead, Strk20ShadowBalanceStep, BALANCES_UNAVAILABLE,
+    INVALID_REQUEST,
+};
+use super::types::{PrivacyError, PrivacyReply};
 use crate::dapp_multisig::still_granted;
+use crate::portfolio::tokens::TokenPreferences;
+use crate::rpc_request::RpcResponse;
 use crate::send::wallet_ext::PlanAccount;
 use crate::strk20::{shadow_dapp_name, MAINNET_ANONYMIZER};
-use crate::vault_rules::{MAX_SHADOW_NONCES, MAX_SHADOW_SCOPES};
+use crate::vault_rules::{is_wallet_origin, MAX_SHADOW_NONCES, MAX_SHADOW_SCOPES};
 use crate::vault_wire::ShadowScope;
 use crate::{felt, CoreError, NetworkId, WalletCore};
 
@@ -51,25 +59,136 @@ impl WalletCore {
             let chain = felt::canonical(&network.chain_id());
             let pool = felt::canonical(&route.pool);
             let anonymizer = active_anonymizer(network).map(|value| felt::canonical(&value));
-            Ok(session
-                .payload
-                .kept
-                .shadow_account_scopes
-                .iter()
-                .filter(|scope| {
-                    scope.account_id == account_id
-                        && scope.chain_id == chain
-                        && scope.pool_address == pool
-                })
-                .map(|scope| Strk20ShadowScope {
-                    origin: scope.origin.clone(),
-                    label: scope.label.clone(),
-                    current: anonymizer.as_ref() == Some(&scope.anonymizer),
-                    anonymizer: scope.anonymizer.clone(),
-                    nonces: scope.nonces.clone(),
-                })
-                .collect())
+            Ok(scopes_of(
+                &session.payload.kept.shadow_account_scopes,
+                &account_id,
+                &chain,
+                &pool,
+            )
+            .map(|scope| Strk20ShadowScope {
+                origin: scope.origin.clone(),
+                label: scope.label.clone(),
+                current: anonymizer.as_ref() == Some(&scope.anonymizer),
+                anonymizer: scope.anonymizer.clone(),
+                nonces: scope.nonces.clone(),
+            })
+            .collect())
         })
+    }
+}
+
+/// The account's records on `chain` and `pool` (`listShadowAccountScopes`), in record order.
+fn scopes_of<'a>(
+    records: &'a [ShadowScope],
+    account_id: &'a str,
+    chain: &'a str,
+    pool: &'a str,
+) -> impl Iterator<Item = &'a ShadowScope> {
+    records.iter().filter(move |scope| {
+        scope.account_id == account_id && scope.chain_id == chain && scope.pool_address == pool
+    })
+}
+
+/// A shadow balance read in progress, bound to the session it was prepared in: a lock or a new
+/// session ends it (`Locked`). One per request; a new read means a new object.
+#[derive(uniffi::Object)]
+pub struct Strk20ShadowBalanceRead {
+    core: Weak<WalletCore>,
+    generation: u64,
+    read: Mutex<ShadowBalanceRead>,
+}
+
+impl Strk20ShadowBalanceRead {
+    fn step(
+        &self,
+        f: impl FnOnce(&mut ShadowBalanceRead) -> Strk20ShadowBalanceStep,
+    ) -> Result<Strk20ShadowBalanceStep, CoreError> {
+        let core = self.core.upgrade().ok_or(CoreError::Locked)?;
+        if core.lock_epoch.load(Ordering::SeqCst) != self.generation {
+            return Err(CoreError::Locked);
+        }
+        Ok(f(&mut self
+            .read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)))
+    }
+}
+
+#[uniffi::export]
+impl Strk20ShadowBalanceRead {
+    /// The first step: the first `get_shadow_accounts` read.
+    pub fn start(&self) -> Result<Strk20ShadowBalanceStep, CoreError> {
+        self.step(ShadowBalanceRead::start)
+    }
+
+    /// Every reply to the last `Read` (by request id); returns the next step. `Done` and
+    /// `Failed` end the read.
+    pub fn answer(
+        &self,
+        responses: Vec<RpcResponse>,
+    ) -> Result<Strk20ShadowBalanceStep, CoreError> {
+        self.step(|read| read.answer(&responses))
+    }
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// Opens the Shadow accounts view's balance read for one recorded scope of an unlocked
+    /// wallet account (`wallet.strk20ShadowAccountBalances`): the scope's shadow accounts at its
+    /// recorded nonces and the first 16, and each one's tracked-token balances on the network
+    /// (`preferences`). Read-only, run only when the person asks: the node learns the scope's
+    /// partial commitment and can link its shadow addresses. The viewing key stays in the core.
+    /// Refusals carry the extension's text in `InvalidInput`: "Invalid shadow account balance
+    /// request", "shadow account scope not recorded", "shadow account anonymizer changed",
+    /// "Shadow account balances unavailable".
+    pub fn prepare_strk20_shadow_balances(
+        self: Arc<Self>,
+        account_id: String,
+        origin: String,
+        label: String,
+        preferences: Arc<TokenPreferences>,
+    ) -> Result<Arc<Strk20ShadowBalanceRead>, CoreError> {
+        let refused = |reason: &str| CoreError::InvalidInput {
+            reason: reason.into(),
+        };
+        if !is_wallet_origin(&origin) || !is_shadow_dapp_name(&label) {
+            return Err(refused(INVALID_REQUEST));
+        }
+        let (acting, route, _) =
+            account_scope(&self, &account_id).map_err(|error| match error {
+                PrivacyError::Locked => CoreError::Locked,
+                _ => refused(BALANCES_UNAVAILABLE),
+            })?;
+        let chain = felt::canonical(&acting.network.chain_id());
+        let pool = felt::canonical(&route.pool);
+        let records: Vec<ShadowScope> = self.with_session(true, |session| {
+            let records = &session.payload.kept.shadow_account_scopes;
+            Ok(scopes_of(records, &account_id, &chain, &pool)
+                .cloned()
+                .collect())
+        })?;
+        let configured = active_anonymizer(acting.network);
+        let target =
+            shadow_target(&records, &origin, &label, configured.as_ref(), None).map_err(refused)?;
+        let (anonymizer, scope) = configured
+            .zip(shadow_dapp_name(&origin, &label))
+            .ok_or_else(|| refused(BALANCES_UNAVAILABLE))?;
+        let key = self
+            .plan_viewing_key_bound(acting.generation, &account_id, &chain, &pool, None)
+            .map_err(|error| match error {
+                CoreError::Locked => CoreError::Locked,
+                _ => refused(BALANCES_UNAVAILABLE),
+            })?;
+        let partial = scope_commitment(&acting.account.address, &key, &anonymizer, &scope, None);
+        drop(key);
+        let tokens = preferences.tracked(acting.network);
+        let tokens = tokens.into_iter().map(|tracked| tracked.token).collect();
+        let read = ShadowBalanceRead::new(anonymizer, partial, target, tokens).map_err(refused)?;
+        Ok(Arc::new(Strk20ShadowBalanceRead {
+            core: Arc::downgrade(&self),
+            generation: acting.generation,
+            read: Mutex::new(read),
+        }))
     }
 }
 
