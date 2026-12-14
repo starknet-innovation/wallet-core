@@ -100,6 +100,33 @@ fn each_single_signer_write_follows_its_own_capability() {
     assert!(spend_refused(send(&core, true)));
 }
 
+/// The Shadow accounts sweep is a private send: refused before any read while sending privately
+/// is off, and past the gate (to the vault's own refusal, as no scope is recorded) with only
+/// another write off.
+#[test]
+fn a_shadow_sweep_follows_sending_privately() {
+    let (_dir, core) = wallet();
+    let sweep = |core: &Arc<WalletCore>| {
+        core.clone()
+            .prepare_strk20_shadow_sweep(
+                account_id(core, NetworkId::Mainnet),
+                SITE.into(),
+                "Market".into(),
+                "0x1".into(),
+                bramble_core::TokenPreferences::new(None),
+            )
+            .map(drop)
+    };
+    let reason = |result: Result<(), bramble_core::CoreError>| match result {
+        Err(bramble_core::CoreError::InvalidInput { reason }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    set_capabilities(&core, without(|c| c.can_send_privately = false));
+    assert_eq!(reason(sweep(&core)), "unsupported STRK20 action");
+    set_capabilities(&core, without(|c| c.can_unshield = false));
+    assert_eq!(reason(sweep(&core)), "shadow account scope not recorded");
+}
+
 /// Approves a site's request: `Some(true)` when the write started (then cancelled, so its
 /// maturity claim is released), `Some(false)` when the approval was refused.
 fn approve(dapp: &DappSession, method: &str, params: Option<String>) -> Option<bool> {

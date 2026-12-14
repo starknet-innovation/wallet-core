@@ -14,6 +14,10 @@ use crate::{felt, NetworkId};
 /// `STRK20_REGISTRATION_SUMMARY`: a registration's row, dapp-initiated ones included.
 pub(super) const REGISTRATION: &str = "Activate private balances";
 
+/// `shadowSweepSummaryText`'s row (`strk20-wallet-execution.ts`): no site, label, nonce, amount
+/// or token.
+pub(super) const SHADOW_SWEEP: &str = "Sweep shadow account";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Operation {
     /// A deposit; `activates` when it registers in the same transaction (a first shield).
@@ -244,8 +248,8 @@ mod tests {
                 continue;
             }
             if kind == "shadow-sweep" {
-                // Mobile has no shadow sweep yet; this is its text when it gets one.
-                assert_eq!(case["rows"][0]["summary"], "Sweep shadow account");
+                // `shadow_sweep`'s row; `extension-strk20-shadow-ops.jsonl` replays it whole.
+                assert_eq!(case["rows"][0]["summary"], SHADOW_SWEEP);
                 continue;
             }
             let [expected_json] = case["rows"].as_array().expect("rows").as_slice() else {

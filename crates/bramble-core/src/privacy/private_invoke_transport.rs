@@ -77,7 +77,7 @@ pub(super) fn read_felt(reply: &PrivacyReply, request: &Request, now: u64) -> Op
     }
 }
 
-pub(super) fn set_time(reply: &mut PrivacyReply, time: u64) {
+pub(crate) fn set_time(reply: &mut PrivacyReply, time: u64) {
     match reply {
         PrivacyReply::Start { now_ms }
         | PrivacyReply::Http { now_ms, .. }

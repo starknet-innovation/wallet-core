@@ -144,9 +144,12 @@ fn positions(actions: &[Shape], keep: impl Fn(&Shape) -> bool) -> Vec<usize> {
     (0..actions.len()).filter(|&i| keep(&actions[i])).collect()
 }
 
-/// `isStrk20Felt`: `0x` and 1 to 64 hex digits in either case, within the field.
 fn felt_of(value: Option<&JsValue>) -> Option<Felt> {
-    let text = value?.as_str()?;
+    strk20_felt(value?.as_str()?)
+}
+
+/// `isStrk20Felt`: `0x` and 1 to 64 hex digits in either case, within the field.
+pub(crate) fn strk20_felt(text: &str) -> Option<Felt> {
     let digits = text.strip_prefix("0x")?;
     (text.len() <= 66)
         .then(|| felt::parse(&format!("0x{}", digits.to_ascii_lowercase())))

@@ -726,8 +726,16 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
 - *Shadow accounts view.* The balance read (`readShadowAccounts`) is a sans-IO machine in
   `privacy/shadow_balances.rs`: the viewing key is used once, in Rust, for the partial
   commitment; the host posts each step's requests together (the extension's batches of four
-  `balanceOf`) and returns every reply. Refusals keep the extension's text. A sweep (C2) reuses
-  it through `shadow_target`'s exact-nonce form.
+  `balanceOf`) and returns every reply. Refusals keep the extension's text. The sweep (C2,
+  `privacy/shadow_sweep.rs`) reads at exactly the swept nonce through `shadow_target`, builds the
+  extension's batch (an `OPEN` transfer to the account per held tracked token, then a call-less
+  `shadow_account_invoke` collecting `all`), and runs it as a `PrivateInvoke` marked the
+  wallet's own (no site grant rechecked; the origin only binds `dapp_name`). Before the review
+  it checks the quoted relay fee against the private balance and records a scan-window nonce,
+  fail closed. *Departures*: the registration check follows the shadow read instead of
+  preceding it, so a refusal that needs no private read (no tracked token, a batch rule) never
+  sends a discovery body; the private balance is read before the quote, since the core quotes
+  without the privacy service.
 - *Following upstream.* The port moves only when the extension's SDK pin does; every bump diffs
   the ported files in `sdk/src`, regenerates the fixtures and ports the diff, and an unchanged
   fixture over a changed SDK is still a review item. A known trap: the SDK's randomness depends on
