@@ -72,11 +72,10 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - **Vault v15 reader** (P18's first step): the extension writes `schemaVersion` 15
     (`pqSigners`, `pqPending`); `READABLE_SCHEMAS` is `[13, 14]`, so the regenerated fixtures
     below cannot be copied until it reads 15.
-  - **Fixtures to recopy** (each with its sha256 row and Bramble commit line):
-    `extension-address-import.jsonl` (`87697b118`, now v15 with empty `pqSigners`),
-    `extension-own-accounts.jsonl` (`0116ea3ac`, the same), `extension-flags.jsonl`
-    (`d98a0175a`, adds `pq.accounts` `{ enabled: false, remote: "toggle" }`; `BUNDLED_FLAGS`
-    follows, or records why mobile leaves it out).
+  - **Fixtures recopied**: `extension-address-import.jsonl` (`87697b118`) and
+    `extension-own-accounts.jsonl` (`0116ea3ac`), now v15 with empty `pqSigners` (#354);
+    `extension-flags.jsonl` (`d98a0175a`), which adds `pq.accounts`
+    `{ enabled: false, remote: "toggle" }`, mirrored in `BUNDLED_FLAGS` (PLAN Decisions).
   - **A21 Gasless charged fee** (Bramble #1143 `7bae61cde`, every gasless send, not only PQ): on
     acceptance the activity row's fee becomes (account → forwarder) − (forwarder → account) in
     the gas token's Transfer events against the pinned forwarder, only when the account sent
