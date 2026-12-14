@@ -105,8 +105,9 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
   address anywhere else.
 - **Vault crypto.** `envelope.rs` and `container.rs`; host I/O goes through `host.rs`.
 - **Vault records.** `bramble-core`'s `vault_wire.rs` (as written), `vault_rules.rs` (the
-  extension's validator), `vault_budget.rs`, `vault_provenance.rs` (v14 `accountProvenance`); a
-  new vault's schema is `vault_v13::NEW_VAULT_SCHEMA`. What mobile does not operate is
+  extension's validator), `vault_budget.rs`, `vault_provenance.rs` (v14 `accountProvenance`),
+  `vault_pq.rs` (v15 `pqSigners`, `pqPending`); a new vault's schema is
+  `vault_v13::NEW_VAULT_SCHEMA`. What mobile does not operate is
   `VaultPayload::kept`, never `accounts`. Every account mobile adds goes through
   `account_store::push_active`, which records its origin. A vault's phrase is read only through
   `VaultPayload::phrase`, which refuses a wallet without one.

@@ -32,9 +32,9 @@ Decisions (2026-11-09 unless dated):
 - `starknet-types-core` stays at `=0.2.4`, the version Krusty builds on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It
   moves only in the same change as a deliberate Krusty bump, never on its own.
-- The vault format is the extension's current schema (v13, and v14 since v0.10.11). Mobile
-  switched to it rather than migrating, since no mobile vault held funds (2026-11-13; the first
-  draft migrated mobile's payload into v12). See [Vault switch](#vault-switch).
+- The vault format is the extension's current schema (v13, and v14 since v0.10.11; v15 is read
+  and kept at 15, never written new, #353). Mobile switched to it rather than migrating, since no
+  mobile vault held funds (2026-11-13; the first draft migrated mobile's payload into v12). See [Vault switch](#vault-switch).
 - The extension consumes a published npm package at an exact pin with a digest check, the way it
   pins Krusty today. Mobile pins this repo by git tag.
 - Host I/O is one key/value storage trait plus a clock, both host-provided (files on mobile,
@@ -43,7 +43,7 @@ Decisions (2026-11-09 unless dated):
 - The core is the source of truth for the network, account-class, token-registry and privacy
   catalogs. Design tokens stay in the extension's `ui-kit`.
 - Everything the extension ships is in scope (Ledger, dapp provider and permissions, STRK20
-  submission, swap, gasless, NFTs, allowances), as parity steps P1–P17.
+  submission, swap, gasless, NFTs, allowances), as parity steps P1–P18.
 
 ## Generic and Bramble
 
@@ -262,7 +262,8 @@ Phases 0–2 are done; [STATUS.md](STATUS.md) has their PRs.
    gains it.
 3. **Extension adoption** (Bramble PRs to `main`), after [Parity](#parity), against a
    `bramble-core` that by then covers everything the extension does. Before it starts, the
-   extension must be on Krusty 3 with its key migration (STATUS.md, "Extension Krusty 3").
+   extension must be on Krusty 3 or later with its key migration (it is: Krusty 4.1.0, with the
+   ready-key drift check, checked 2026-12-14).
    1. **KMS swap**: pin the npm package; a thin `packages/platform/kms-bramble-core/` adapter maps
       the generated API onto `KmsPort` (snake to camel case is already done by the bindings;
       `CoreError` becomes `WalletError`); delete `packages/platform/kms-krusty` and the Krusty npm
@@ -622,15 +623,15 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   animation shows "art unavailable"; an IDNA-only host is dropped; a metadata URI normalising to an
   image `data:` URI is no metadata. Not yet ported: discovery for a watched multisig.
 - **P18 Post-quantum accounts** ("Quantum protection", Bramble #1140; found by the 2026-12-11
-  sweep, not started). The extension ships it behind `pq.accounts`, bundled off with a remote
-  `toggle` (#1200); the flag gates only the Settings screen and the create switch, never signing
+  sweep; the v15 reader is in, #353). The extension ships it behind `pq.accounts`, bundled off
+  with a remote `toggle` (#1200); the flag gates only the Settings screen and the create switch, never signing
   or restore. The contract (#1142, audit #1141 not finished) is one class
   (`0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754` on Mainnet and Sepolia; `LEGACY_SEPOLIA_PQ_CLASS` still discovered and signed
   for), schemes 1 SLH-DSA-BLAKE2s-128s and 2 Falcon-512, modes hybrid and PQ-only; a signature is
   `[1, scheme, (r, s if hybrid), ...pq]` at fixed per-scheme lengths. Krusty already has the
   signers (`pq_account`, `krusty-kms =4.2.0`; Falcon needs its `pq-falcon` feature, whose `fn-dsa`
   crates are new dependencies to justify). Proposed split, in landing order:
-  - *Vault v15, first and on its own.* The extension now writes `schemaVersion` 15 (optional
+  - *Vault v15, first and on its own (done, #353).* The extension now writes `schemaVersion` 15 (optional
     `pqSigners` and `pqPending` maps keyed by account id, public data only, accepted only on the
     vault's own `starknet-bip44` OpenZeppelin accounts). P7's rule says mobile opens what the
     extension opens, and every regenerated vault fixture is now v15 (#1174), so the reader takes
