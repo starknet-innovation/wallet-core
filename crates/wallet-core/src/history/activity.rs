@@ -14,12 +14,10 @@ use super::activity_rules::{
 };
 pub use super::activity_rules::{FeePayer, RelayExecution, UserFee};
 use super::explorer::is_account_id_for_network;
-use crate::js::felt::{
-    address_label, canonical_felt, is_stark_field_element, same_felt, same_felt_value,
-    uint256_felts,
-};
+pub use super::transfer_event::{decode_transfer_event, TRANSFER_EVENT_KEY};
+use crate::js::felt::{address_label, canonical_felt, is_stark_field_element};
 use crate::js::json::JsValue;
-use crate::js::num::{is_safe_integer, utf16_len, utf16_slice};
+use crate::js::num::{utf16_len, utf16_slice};
 use crate::portfolio::model::{network_code, network_from_code, DisplayCurrency, TokenConfig};
 pub use crate::send::fees::{FeeUnit, TransactionFee};
 pub use crate::send::judge::TxStatus;
@@ -428,71 +426,4 @@ pub fn merge_activity(local: &[ActivityEntry], on_chain: &[ActivityEntry]) -> Ve
     }
     merged.sort_by_key(|e| std::cmp::Reverse(e.submitted_at));
     merged
-}
-
-/// `TRANSFER_EVENT_KEY = hash.getSelectorFromName("Transfer")`; checked by `kms::selector`
-/// in the tests.
-pub const TRANSFER_EVENT_KEY: &str =
-    "0x99cd8bde557814842a3121e8ddfd433a539b8c9f14bf31ebf108d12e6196e9";
-
-/// `decodeTransferEvent(event, account)`.
-pub fn decode_transfer_event(event: &JsValue, account: &str) -> Option<DecodedTransfer> {
-    let keys = event.get("keys")?.as_array()?;
-    let data = event.get("data")?.as_array()?;
-    if !same_felt_value(keys.first(), TRANSFER_EVENT_KEY) {
-        return None;
-    }
-    let indexed = keys.len() >= 3;
-    let (raw_from, raw_to) = if indexed {
-        (keys.get(1), keys.get(2))
-    } else {
-        (data.first(), data.get(1))
-    };
-    let (low, high) = if indexed {
-        (data.first(), data.get(1))
-    } else {
-        (data.get(2), data.get(3))
-    };
-    let (amount_low, amount_high) = uint256_felts(low, high)?;
-    // Audit #163: zero in either direction is planted (`transfer_from` of 0 needs no allowance).
-    if amount_low == 0 && amount_high == 0 {
-        return None;
-    }
-    let from = canonical_felt(raw_from?.as_str()?)?;
-    let to = canonical_felt(raw_to?.as_str()?)?;
-    if !is_stark_field_element(&from) || !is_stark_field_element(&to) {
-        return None;
-    }
-    let hash = canonical_felt(event.get("transaction_hash")?.as_str()?)?;
-    let block = event
-        .get("block_number")?
-        .as_f64()
-        .filter(|n| is_safe_integer(*n) && *n >= 0.0)?;
-    let incoming = if same_felt(&from, account) {
-        false
-    } else if same_felt(&to, account) {
-        true
-    } else {
-        return None;
-    };
-    Some(DecodedTransfer {
-        amount_raw: crate::rpc::u256_to_decimal(amount_low, amount_high),
-        block_number: block as u64,
-        counterparty: if incoming { from } else { to },
-        incoming,
-        hash,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn transfer_key_is_starknet_keccak() {
-        assert_eq!(
-            crate::felt::canonical(&crate::selector("Transfer")),
-            TRANSFER_EVENT_KEY
-        );
-    }
 }
