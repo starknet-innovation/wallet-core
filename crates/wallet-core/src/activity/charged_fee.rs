@@ -18,6 +18,7 @@ use super::detail::gasless_fee_summary;
 use super::store::{parse_status, valid, ActivityLog, Entry};
 use crate::felt;
 use crate::history::activity_rules::{user_fee, user_fee_json};
+use crate::history::explorer::account_id_address;
 use crate::history::transfer_event::{transfer_parties, TRANSFER_EVENT_KEY};
 use crate::js::felt::{canonical_felt, same_felt};
 use crate::js::json::JsValue;
@@ -128,8 +129,7 @@ pub fn charged_fee_for(
 ) -> Option<ChargedFee> {
     let fee = user_fee(entry.user_fee.as_ref()?)?;
     let forwarder = forwarder?;
-    // An account id is `<networkId>:<address>`; `store::valid` holds that shape.
-    let account = canonical_felt(entry.account_id.get(entry.network_id.len() + 1..)?)?;
+    let account = canonical_felt(account_id_address(&entry.account_id))?;
     let decimals = decimals_of(&fee.token_address)?;
     let charged =
         charged_gasless_fee(&account, &fee.amount, events, forwarder, &fee.token_address)?;
