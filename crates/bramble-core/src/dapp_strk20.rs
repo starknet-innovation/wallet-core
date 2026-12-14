@@ -260,7 +260,10 @@ impl DappSession {
                     .advance(&self.wallet, &flight.origin, reply)
                     .ok_or_else(refused)?
                 {
-                    CommitmentStep::Request(step) => Ok(DappStrk20Step::Prepare { network, step }),
+                    CommitmentStep::Request(step) => Ok(DappStrk20Step::Prepare {
+                        network,
+                        step: *step,
+                    }),
                     CommitmentStep::Shared(commitment) => {
                         Err(result(&JsValue::String(felt::canonical(&commitment))))
                     }

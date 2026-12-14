@@ -337,7 +337,7 @@ enum Phase {
 }
 
 pub(crate) enum CommitmentStep {
-    Request(Strk20ProofStep),
+    Request(Box<Strk20ProofStep>),
     Shared(Felt),
 }
 
@@ -475,7 +475,7 @@ impl CommitmentRead {
             }
             _ => return None,
         };
-        Some(CommitmentStep::Request(step))
+        Some(CommitmentStep::Request(Box::new(step)))
     }
 
     fn incoming(&mut self, walk: ShadowCommitmentRead, key: &SecretFelt) -> Strk20ProofStep {
