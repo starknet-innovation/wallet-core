@@ -162,6 +162,10 @@ impl Strk20ProofSession {
         let next = if let Some(preparation) = &mut state.preparation {
             preparation.gate_passed(&host)
         } else {
+            // A first shield registers too, so it needs `can_register` as well as `can_shield`.
+            if checked.activate && !core.strk20_allows(crate::privacy::Strk20Write::Register) {
+                return Err(Strk20ProofError::Refused);
+            }
             let mut actions = Vec::with_capacity(2);
             if checked.activate {
                 actions.push(ReviewedAction::Register);

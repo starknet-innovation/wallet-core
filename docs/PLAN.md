@@ -724,7 +724,7 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   bramble-core enforces it at every write entry, not only through the apps (`privacy::Strk20Write`):
   register, its proof session and the dapp's register, and the multisig's key creation and share
   need `can_register`; a shield and a multisig relay invite (the pool's deposit approval) need
-  `can_shield`; a CallSet (prepare, resume, sign, share, propose, submit) and a spend review need
+  `can_shield` (a first shield, which registers too, `can_register` as well); a CallSet (prepare, resume, sign, share, propose, submit) and a spend review need
   their kind's field; a dapp private invoke needs every carried action's (a withdrawal
   `can_unshield`, notes and invokes `can_send_privately`). Reads, the dapp's balance disclosure
   and shadow commitment (no write; the invoke that uses a commitment is gated), refresh, forget

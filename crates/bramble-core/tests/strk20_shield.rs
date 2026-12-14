@@ -491,4 +491,5 @@ fn shield_refuses_an_unregistered_recipient_a_discovery_key_mismatch_and_insuffi
     ));
 }
 
+mod capability;
 mod sponsored;
