@@ -225,6 +225,12 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   never quotes one, so the multisig originating side is not built); the app journeys, including a 2-of-2 between the extension and
   each app and reopening while waiting; then a maintainer-authorized smoke (a 2-of-2 the
   maintainer deploys, explicit caps, each transaction confirmed).
+  CallSet lifecycle (C4): a proof is proposed as one intent (`proposed_intent_id` on the card;
+  a repeat propose is refused while that intent is collecting, ready or submitted);
+  `refresh_multisig_strk20` also takes an account action's CallSet or intent id and, once the
+  pool's proof window closed, marks the intent stale (`StaleReason::Proof`) and drops the proof,
+  so the action is prepared afresh; `discard_multisig_strk20_callset` (mobile-only) forgets an
+  abandoned CallSet and its proof unless its intent is live or its relay was accepted.
 - Follow-ups: site-prepared proofs (`wallet_strk20PrepareInvoke` and a proof-bearing
   `wallet_addInvokeTransaction` answer 163 until then), deposit-bearing invoke batches, and the
   mobile dapp journeys. The Shadow accounts view's balance read is ported (C1,

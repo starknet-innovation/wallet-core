@@ -225,7 +225,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
     account_approval(&pair, &next_boot, id);
 }
 
-fn hold(session: &crate::Strk20CallSetPreparation) -> crate::Strk20CallSetReview {
+pub(super) fn hold(session: &crate::Strk20CallSetPreparation) -> crate::Strk20CallSetReview {
     use crate::{PrivacyReply, Strk20ProofPurpose, Strk20ProofStep};
     let mut step = session.advance(PrivacyReply::Start { now_ms: 0 }).unwrap();
     loop {
@@ -352,6 +352,7 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
         };
         step = proposal.advance(tx_reply(id, result)).unwrap();
     };
+    super::callsets_lifecycle_tests::one_intent_per_proof_until_it_expires(pair, callset, &id);
     let first = sender.multisig_intent_read(id.clone(), NOW).unwrap();
     finish_state(&first, &pair.guids, "0x0");
     let signer = sender
@@ -456,7 +457,9 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
         unreachable!()
     };
     read.accept_response(status.id, body).unwrap();
-    assert!(restarted.clone().submit_multisig_intent(id, read).is_err());
+    let sent = restarted.clone().submit_multisig_intent(id.clone(), read);
+    assert!(sent.is_err());
+    super::callsets_lifecycle_tests::a_sent_intent_keeps_its_callset(pair, callset, &id);
     let journal = restarted
         .data_dir()
         .join(wallet_core::send::maturity_store::MATURITY_FILE);

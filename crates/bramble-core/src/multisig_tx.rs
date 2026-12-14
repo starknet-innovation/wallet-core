@@ -61,8 +61,8 @@ pub enum IntentState {
 
 /// Why an intent went stale (`ArgentMultisigStaleReason`): the signer set changed (`Config`),
 /// the chain nonce moved past it (`Nonce`: a co-signer may have sent it), or the node refused its
-/// fee while the nonce held (`Fee`). `Proof` is the extension's privacy pool, which mobile never
-/// writes.
+/// fee while the nonce held (`Fee`), or its STRK20 proof's pool window closed (`Proof`, set by
+/// `refresh_multisig_strk20`: prepare the action again, since proposing it again cannot help).
 #[uniffi::remote(Enum)]
 pub enum StaleReason {
     Config,

@@ -1,11 +1,15 @@
-//! `refreshMultisigStrk20` for a relay: a proof still in its window is kept; an expired one that
-//! can never have gone out is forgotten, and the app reviews the same action again through
-//! `prepare_multisig_strk20_private_send` or `_unshield`, which quotes afresh as `proveRelay`.
+//! `refreshMultisigStrk20`: a proof still in its window is kept; an expired one that can never
+//! have gone out is forgotten, and the app prepares the same action again (`prepare_multisig_
+//! strk20_private_send`, `_unshield`, `_registration` or `_shield`), which proves afresh. An
+//! account action's frozen intent is first marked stale for the proof (`retireIntent`), so the
+//! signatures collected on its hash no longer apply.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use wallet_core::send::maturity::MaturityScope;
+use wallet_core::send::multisig_intent::{IntentState, StaleReason};
+use wallet_core::send::multisig_stale::ALREADY_SENT;
 use wallet_core::Felt;
 
 use super::super::proof_steps::{Strk20ProofError, Strk20ProofStep};
@@ -15,11 +19,20 @@ use super::{live_authority, maturity, refused, route_for, CoreError, Store};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::{felt, WalletCore};
 
+/// The extension's `REFRESHABLE`: states in which the transaction cannot have been broadcast.
+fn refreshable(intent: &wallet_core::send::multisig_intent::SigningIntent) -> bool {
+    matches!(
+        intent.state,
+        IntentState::Collecting | IntentState::Ready | IntentState::Stale
+    )
+}
+
 #[derive(uniffi::Object)]
 pub struct Strk20ProofRefresh {
     core: Weak<WalletCore>,
     generation: u64,
     id: String,
+    intent: Option<String>,
     scope: MaturityScope,
     proving_block: u64,
     state: Mutex<Option<(Window, Ids)>>,
@@ -27,8 +40,9 @@ pub struct Strk20ProofRefresh {
 
 #[uniffi::export]
 impl WalletCore {
-    /// Checks this wallet's relay proof (a card with `refresh`). Refused once the relay
-    /// accepted it: expiry alone never repeats a private action.
+    /// Checks this wallet's proof (a card with `refresh`), named by its CallSet id or by the id of
+    /// the account intent it was proposed as. Refused once the relay accepted it or the intent was
+    /// sent: expiry alone never repeats a private action.
     pub fn refresh_multisig_strk20(
         self: Arc<Self>,
         id: String,
@@ -39,15 +53,25 @@ impl WalletCore {
         let generation = self.lock_epoch.load(Ordering::SeqCst);
         self.with_session(false, |session| {
             let store = Store::load(self.data_dir())?;
-            let row = store.get(&id)?;
+            let row = match store.rows.iter().find(|row| {
+                row.held
+                    .as_ref()
+                    .is_some_and(|held| held.intent.as_deref() == Some(id.as_str()))
+            }) {
+                Some(row) => row,
+                None => store.get(&id)?,
+            };
             let auth = &row.authorization;
             let held = row
                 .held
                 .as_ref()
-                .filter(|held| held.proved && auth.request.is_relayed())
-                .ok_or_else(|| refused("STRK20 CallSet has no relay proof"))?;
+                .filter(|held| held.proved)
+                .ok_or_else(|| refused("STRK20 CallSet has no proof"))?;
             if held.submitted {
                 return Err(refused("The relay already accepted this proof"));
+            }
+            if super::proposed_intent(self.data_dir(), row)?.is_some_and(|i| !refreshable(&i)) {
+                return Err(refused(ALREADY_SENT));
             }
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
@@ -61,7 +85,8 @@ impl WalletCore {
             Ok(Arc::new(Strk20ProofRefresh {
                 core: Arc::downgrade(&self),
                 generation,
-                id: id.clone(),
+                id: auth.id.clone(),
+                intent: held.intent.clone(),
                 scope,
                 proving_block: held.proving_block,
                 state: Mutex::new(Some((Window::Start, Ids(1 << 40)))),
@@ -103,6 +128,21 @@ impl Strk20ProofRefresh {
                 let access = maturity::MaturityAccess::new(&core);
                 if access.host().live.is_live(&self.scope) {
                     return Err(Strk20ProofError::Refused);
+                }
+                // `retireIntent`: marked stale before its proof is dropped; a refused mark stops.
+                if let Some(id) = &self.intent {
+                    let dir = core.data_dir();
+                    match crate::multisig_intents::get(dir, id) {
+                        Ok(Some(intent)) if refreshable(&intent) => {
+                            crate::multisig_intents::upsert(
+                                dir,
+                                &intent.marked_stale(StaleReason::Proof),
+                            )
+                            .map_err(|_| Strk20ProofError::Refused)?;
+                        }
+                        Ok(None) => {}
+                        _ => return Err(Strk20ProofError::Refused),
+                    }
                 }
                 Store::load(core.data_dir())
                     .and_then(|mut store| store.forget_proved(core.data_dir(), &self.id))

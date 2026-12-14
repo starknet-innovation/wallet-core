@@ -64,9 +64,12 @@ pub struct Strk20CallSetReview {
     pub submitted: bool,
     /// What the panel offers next (the extension's card `offer`).
     pub offer: Strk20CallSetOffer,
-    /// A relay proof whose window can be checked and, once expired, prepared again
-    /// (`refresh_multisig_strk20`).
+    /// A proof (a relay's, or an account action's) whose window can be checked and, once
+    /// expired, prepared again (`refresh_multisig_strk20`).
     pub refresh: bool,
+    /// The account intent this wallet's proof was proposed as. Open it rather than propose
+    /// again: `propose_multisig_strk20_account` refuses while it is collecting, ready or submitted.
+    pub proposed_intent_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -121,6 +124,27 @@ pub(super) fn require_shared_key(
         return Err(refused(MULTISIG_STRK20_SHARE_FIRST));
     }
     Ok(())
+}
+
+/// The intent `row`'s proof was proposed as, while it is stored.
+fn proposed_intent(
+    dir: &std::path::Path,
+    row: &Row,
+) -> Result<Option<wallet_core::send::multisig_intent::SigningIntent>, CoreError> {
+    match row.held.as_ref().and_then(|held| held.intent.as_deref()) {
+        Some(id) => crate::multisig_intents::get(dir, id),
+        None => Ok(None),
+    }
+}
+
+/// The extension's `putProof` live set: an intent still collecting, ready or submitted keeps
+/// its proof.
+fn is_live(intent: &wallet_core::send::multisig_intent::SigningIntent) -> bool {
+    use wallet_core::send::multisig_intent::IntentState;
+    matches!(
+        intent.state,
+        IntentState::Collecting | IntentState::Ready | IntentState::Submitted
+    )
 }
 
 fn refused(reason: &str) -> CoreError {
@@ -236,7 +260,8 @@ fn card(
         } else {
             Strk20CallSetOffer::Share
         },
-        refresh: relay,
+        refresh: row.held.as_ref().is_some_and(|held| held.proved),
+        proposed_intent_id: row.held.as_ref().and_then(|held| held.intent.clone()),
     })
 }
 
@@ -304,6 +329,34 @@ impl WalletCore {
                     card(&session.payload, row, &record, &route, &authority, &key).ok()
                 })
                 .collect())
+        })
+    }
+
+    /// Forgets the CallSet `callset_id` of `multisig_id` on this device: its authorization, held
+    /// request and proof. A mobile addition (the extension only evicts its oldest ready round when
+    /// full). Refused while an intent proposed from it is collecting, ready or submitted, or once
+    /// the relay accepted its proof. No maturity claim outlives a preparation, so none is held
+    /// here; the maturity journal is never touched. A co-owner's copy is unaffected.
+    pub fn discard_multisig_strk20_callset(
+        &self,
+        multisig_id: String,
+        callset_id: String,
+    ) -> Result<(), CoreError> {
+        let _file = maturity::lock_file();
+        self.with_session(false, |_| {
+            let mut store = Store::load(self.data_dir())?;
+            let row = store.get(&callset_id)?;
+            if row.authorization.account_id != multisig_id {
+                return Err(refused("STRK20 CallSet authorization not found"));
+            }
+            self.require_strk20(row.authorization.request.kind.into())?;
+            if row.held.as_ref().is_some_and(|held| held.submitted) {
+                return Err(refused("The relay already accepted this proof"));
+            }
+            if proposed_intent(self.data_dir(), row)?.is_some_and(|intent| is_live(&intent)) {
+                return Err(refused("This request is already proposed"));
+            }
+            store.discard(self.data_dir(), &callset_id)
         })
     }
 
