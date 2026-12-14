@@ -84,6 +84,8 @@ pub enum Strk20SponsoredShieldReply {
     TransportFailure { id: u64 },
 }
 
+// A uniffi::Enum: uniffi 0.31 has no Box<T> converter, and `Check` carries a `Strk20ProofStep`, whose card holds the change line, a signing fact.
+#[allow(clippy::large_enum_variant)]
 #[derive(uniffi::Enum)]
 pub enum Strk20SponsoredShieldStep {
     Check {

@@ -73,7 +73,7 @@ pub(super) fn one_intent_per_proof_until_it_expires(pair: &Pair, callset: &str, 
     let account = &pair.record.id;
     let proved = card(pair, &core, callset).unwrap();
     assert_eq!(proved.proposed_intent_id.as_deref(), Some(intent));
-    assert!(proved.proof_ready && proved.refresh);
+    assert!(proved.proof_ready && proved.refresh && proved.change.is_empty());
 
     // A repeat propose, after a restart too, opens nothing and stores no second intent.
     let stored = crate::multisig_intents::load(core.data_dir())

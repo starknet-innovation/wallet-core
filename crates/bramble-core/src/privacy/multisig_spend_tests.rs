@@ -248,6 +248,13 @@ fn a_multisig_spend_holds_its_callset_with_the_frozen_fee() {
         assert_eq!((held.signed, held.threshold), (0, 2));
         assert_eq!(held.fee_token_address.as_deref(), Some(STRK));
         assert_eq!(held.fee_amount.as_deref(), Some("42"));
+        // The 100 STRK note less 5 sent and the 42 fee comes back to the multisig: the card's
+        // "Keep 53 STRK in this multisig" line, which a co-owner reads too.
+        let kept = crate::Strk20CallSetChange {
+            token_address: STRK.into(),
+            amount: "53".into(),
+        };
+        assert_eq!(held.change, [kept]);
         assert_eq!(
             held.fee_recipient,
             Some(felt::canonical(&felt::parse(FEE_RECIPIENT).unwrap()))
@@ -269,6 +276,7 @@ fn co_owner_reviews_the_fee_and_resume_keeps_the_plan(
 ) {
     let card = sign_both(pair, held);
     assert!(!card.prepared_here);
+    assert_eq!(card.change, held.change);
     assert_eq!(
         (
             card.fee_token_address.as_ref(),

@@ -75,6 +75,7 @@ fn the_callset_card_names_only_reviewed_fields() {
             "offer",
             "refresh",
             "proposed_intent_id",
+            "change",
         ]
     );
 }

@@ -235,6 +235,35 @@ impl Authorization {
         Ok((action, None))
     }
 
+    /// The notes back to the multisig (`(token, amount)`), for a CallSet [`review`] accepted.
+    ///
+    /// [`review`]: Self::review
+    pub(super) fn change(
+        &self,
+        record: &Record,
+        route: &Route,
+        key: &SecretFelt,
+    ) -> Result<Vec<(Felt, Felt)>, CoreError> {
+        let invalid = || refused("invalid STRK20 CallSet authorization");
+        let [call] = self.calls.as_slice() else {
+            return Err(invalid());
+        };
+        let calldata = call
+            .calldata
+            .iter()
+            .map(|item| felt::parse_canonical(item))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(invalid)?;
+        let scope = held::CallSetScope {
+            account: felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?,
+            pool: route.pool,
+            chain: route.network.chain_id(),
+        };
+        let hash = felt::parse_canonical_non_zero(&self.hash).ok_or_else(invalid)?;
+        wallet_core::privacy::call_set::call_set_change(&scope, &calldata, key, &MARKER, &hash)
+            .ok_or_else(invalid)
+    }
+
     /// The extension's `isMultisigStrk20Authorization`: sound under its own signer set, whatever
     /// the chain holds now.
     pub(super) fn is_sound(&self, record: &Record, route: &Route, key: &SecretFelt) -> bool {

@@ -70,6 +70,16 @@ pub struct Strk20CallSetReview {
     /// The account intent this wallet's proof was proposed as. Open it rather than propose
     /// again: `propose_multisig_strk20_account` refuses while it is collecting, ready or submitted.
     pub proposed_intent_id: Option<String>,
+    /// What the CallSet returns to the multisig as a private note, decoded from what the digest
+    /// covers (the extension's "Keep {amount} in this multisig" lines), in order.
+    pub change: Vec<Strk20CallSetChange>,
+}
+
+/// A note the CallSet keeps in the multisig: a canonical token address and a decimal amount.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Strk20CallSetChange {
+    pub token_address: String,
+    pub amount: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -190,6 +200,7 @@ fn card(
     use wallet_core::privacy::proof::ReviewedAction;
     let auth = &row.authorization;
     let (action, fee) = auth.review(record, route, authority, key)?;
+    let change = auth.change(record, route, key)?;
     // The extension's relay row: this wallet's proof of a send or unshield.
     let relay = auth.request.is_relayed() && row.held.as_ref().is_some_and(|held| held.proved);
     // A Ledger account signs a CallSet only on its device, which this wallet has no path for yet
@@ -262,6 +273,13 @@ fn card(
         },
         refresh: row.held.as_ref().is_some_and(|held| held.proved),
         proposed_intent_id: row.held.as_ref().and_then(|held| held.intent.clone()),
+        change: change
+            .iter()
+            .map(|(token, amount)| Strk20CallSetChange {
+                token_address: felt::canonical(token),
+                amount: amount.to_biguint().to_string(),
+            })
+            .collect(),
     })
 }
 

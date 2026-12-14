@@ -169,7 +169,7 @@ pub struct CallSetScope {
 }
 
 /// The decoded actions of a co-signer's CallSet, when its restored calldata hashes to `digest`.
-fn decoded_call_set(
+pub(super) fn decoded_call_set(
     scope: &CallSetScope,
     redacted: &[Felt],
     key: &SecretFelt,

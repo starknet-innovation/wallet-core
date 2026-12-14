@@ -80,6 +80,8 @@ impl From<ProofPurpose> for Strk20ProofPurpose {
 }
 
 /// The next step. Request deadlines are absolute on the wallet host's monotonic clock.
+// A uniffi::Enum: uniffi 0.31 has no Box<T> converter, and `Held` must carry the whole card since its change line is a signing fact.
+#[allow(clippy::large_enum_variant)]
 #[derive(uniffi::Enum)]
 pub enum Strk20ProofStep {
     /// Relay the opaque body as JSON to this URL only, with redirects and caching disabled.
