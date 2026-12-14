@@ -39,8 +39,7 @@ fn a_gateway_error_keeps_the_attempt_until_finalized_pool_state_resolves_it() {
     drop(session);
     drop(core);
 
-    let reopened =
-        WalletCore::new(dir.path().to_string_lossy().into(), Arc::new(StillClock)).unwrap();
+    let reopened = crate::wallet_privacy_support::open(dir.path(), Arc::new(StillClock));
     reopened.unlock(PASSWORD.into()).unwrap();
     let session = script.open(&reopened);
     assert!(matches!(
@@ -150,7 +149,7 @@ fn a_late_success_still_records_the_hash_of_the_handed_off_write() {
     let (dir, core) = wallet();
     drop(core);
     let clock = Arc::new(TestClock(AtomicU64::new(1_000_000)));
-    let core = WalletCore::new(dir.path().to_string_lossy().into(), clock.clone()).unwrap();
+    let core = crate::wallet_privacy_support::open(dir.path(), clock.clone());
     core.unlock(PASSWORD.into()).unwrap();
     let script = Script::new(&core, Strk20SpendKind::Unshield);
     let session = script.open(&core);

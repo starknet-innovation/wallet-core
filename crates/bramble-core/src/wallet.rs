@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zeroize::Zeroizing;
 
@@ -55,12 +55,11 @@ pub struct WalletCore {
     attempts: Mutex<()>,
     file: Mutex<()>,
     pub(crate) lock_epoch: AtomicU64,
+    pub(crate) privacy_capabilities: Mutex<wallet_core::privacy::types::PrivacyCapabilities>,
 }
 
 pub(crate) fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Drops the session when it has been idle for `IDLE_LOCK_MS`, when the boot changed, or when the
@@ -312,6 +311,7 @@ impl WalletCore {
             attempts: Mutex::new(()),
             file: Mutex::new(()),
             lock_epoch: AtomicU64::new(0),
+            privacy_capabilities: Mutex::new(wallet_core::privacy::CAPABILITIES),
         }))
     }
 

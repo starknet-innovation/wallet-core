@@ -309,6 +309,9 @@ impl Strk20SpendSession {
         scope: MaturityScope,
         (token_address, amount, recipient, kind): (&str, &str, &str, Strk20SpendKind),
     ) -> Result<Arc<Self>, Error> {
+        if !core.strk20_allows(kind.into()) {
+            return Err(Strk20ProofError::Refused.into());
+        }
         let network = spender.network();
         if network != NetworkId::Mainnet {
             return Err(PrivacyError::NotConfigured.into());

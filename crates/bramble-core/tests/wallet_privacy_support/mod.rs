@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use bramble_core::testing::privacy;
 use bramble_core::{
     AccountFamily, HostClock, NetworkId, PrivacyFailure, PrivacyPurpose, PrivacyReadPlan,
     PrivacyReply, PrivacyState, PrivacyStep, RecoverySelection, WalletCore,
@@ -54,10 +55,18 @@ impl HostClock for StillClock {
     }
 }
 
+/// A core over `dir` whose STRK20 writes are on, as the flows under test need (production takes
+/// them from `CAPABILITIES`, all off).
+pub fn open(dir: &std::path::Path, clock: Arc<dyn HostClock>) -> Arc<WalletCore> {
+    let core = WalletCore::new(dir.to_string_lossy().into(), clock).unwrap();
+    privacy::set_capabilities(&core, privacy::ALL);
+    core
+}
+
 /// An unlocked core over a fresh directory.
 pub fn core() -> (tempfile::TempDir, Arc<WalletCore>) {
     let dir = tempfile::tempdir().unwrap();
-    let core = WalletCore::new(dir.path().to_string_lossy().into(), Arc::new(StillClock)).unwrap();
+    let core = open(dir.path(), Arc::new(StillClock));
     (dir, core)
 }
 
@@ -69,7 +78,7 @@ pub fn wallet() -> (tempfile::TempDir, Arc<WalletCore>) {
 
 pub fn wallet_with_clock(clock: Arc<dyn HostClock>) -> (tempfile::TempDir, Arc<WalletCore>) {
     let dir = tempfile::tempdir().unwrap();
-    let core = WalletCore::new(dir.path().to_string_lossy().into(), clock).unwrap();
+    let core = open(dir.path(), clock);
     core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
     core.restore_recovered_accounts(
         NetworkId::Mainnet,

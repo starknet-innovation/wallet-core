@@ -233,6 +233,82 @@ pub fn unified_home_balances(
     )
 }
 
+/// The STRK20 write a core entry point leads to. Every write entry checks it against the core's
+/// capabilities before it prepares, signs, shares or submits anything, so a mis-gated screen
+/// cannot reach a write while `privacy_capabilities()` says no. Reads stay ungated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Strk20Write {
+    Register,
+    Shield,
+    SendPrivately,
+    Unshield,
+}
+
+impl Strk20Write {
+    fn allowed(self, capabilities: PrivacyCapabilities) -> bool {
+        match self {
+            Self::Register => capabilities.can_register,
+            Self::Shield => capabilities.can_shield,
+            Self::SendPrivately => capabilities.can_send_privately,
+            Self::Unshield => capabilities.can_unshield,
+        }
+    }
+
+    /// A reviewed pool action's write: a deposit shields, a withdrawal unshields, and every
+    /// other spend from the private balance (notes, invokes, shadow invokes) sends privately.
+    pub(crate) fn of_action(action: &wallet_core::privacy::proof::ReviewedAction) -> Self {
+        use wallet_core::privacy::proof::ReviewedAction as Action;
+        match action {
+            Action::Register => Self::Register,
+            Action::Deposit { .. } => Self::Shield,
+            Action::Withdraw { .. } => Self::Unshield,
+            Action::Transfer { .. }
+            | Action::OpenTransfer { .. }
+            | Action::Invoke { .. }
+            | Action::ShadowInvoke { .. } => Self::SendPrivately,
+        }
+    }
+}
+
+impl From<callsets::Strk20CallSetKind> for Strk20Write {
+    fn from(kind: callsets::Strk20CallSetKind) -> Self {
+        use callsets::Strk20CallSetKind as Kind;
+        match kind {
+            Kind::Register => Self::Register,
+            Kind::Deposit => Self::Shield,
+            Kind::Transfer => Self::SendPrivately,
+            Kind::Withdraw => Self::Unshield,
+        }
+    }
+}
+
+impl From<spend_types::Strk20SpendKind> for Strk20Write {
+    fn from(kind: spend_types::Strk20SpendKind) -> Self {
+        match kind {
+            spend_types::Strk20SpendKind::PrivateSend => Self::SendPrivately,
+            spend_types::Strk20SpendKind::Unshield => Self::Unshield,
+        }
+    }
+}
+
+impl crate::WalletCore {
+    /// Whether this core accepts `write`: its `privacy_capabilities`, the shared core's
+    /// `CAPABILITIES` unless a test hook (`testing::set_capabilities`) replaced them.
+    pub(crate) fn strk20_allows(&self, write: Strk20Write) -> bool {
+        write.allowed(*crate::wallet::guard(&self.privacy_capabilities))
+    }
+
+    /// `strk20_allows` as the CallSet and key exports' refusal.
+    pub(crate) fn require_strk20(&self, write: Strk20Write) -> Result<(), crate::CoreError> {
+        if self.strk20_allows(write) {
+            return Ok(());
+        }
+        Err(crate::CoreError::InvalidInput {
+            reason: "unsupported STRK20 action".into(),
+        })
+    }
+}
+
 /// Test-only hooks; not part of the FFI surface, and compiled only for tests.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
@@ -241,6 +317,20 @@ pub mod testing {
     pub fn routed_networks(text: &str) -> Option<Vec<crate::networks::NetworkId>> {
         super::config::parse(text).map(|r| r.routes.iter().map(|route| route.network).collect())
     }
+
+    /// Replaces the STRK20 writes `core` accepts, which production takes from the shared core's
+    /// `CAPABILITIES` (all off until a mainnet smoke passes), so tests can drive the writes.
+    pub fn set_capabilities(core: &crate::WalletCore, capabilities: super::PrivacyCapabilities) {
+        *crate::wallet::guard(&core.privacy_capabilities) = capabilities;
+    }
+
+    /// Every STRK20 write on.
+    pub const ALL: super::PrivacyCapabilities = super::PrivacyCapabilities {
+        can_register: true,
+        can_shield: true,
+        can_send_privately: true,
+        can_unshield: true,
+    };
 }
 
 pub use sponsored_shield::{
