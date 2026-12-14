@@ -448,10 +448,7 @@ pub(crate) fn derive_selections(
             record.address = felt::canonical(&address);
             record.id = format!("{}:{}", network.catalog_id(), record.address);
         }
-        if protected
-            .iter()
-            .any(|address| felt::canonical(address) == record.address)
-        {
+        if protected.contains(&record.address) {
             return Err(invalid(QUANTUM_PROTECTED_REFUSAL));
         }
         records.push(record);

@@ -10,7 +10,6 @@
 //! for, the network's tokens and privacy pool), the UniFFI step record, and the status lines.
 
 use wallet_core::accounts::scan::{Scan, ScanConfig, ScanLimits, ScanStep};
-use wallet_core::Felt;
 
 use crate::account_catalog::{catalog, send_authorization, AccountFamily};
 use crate::account_store::VaultPayload;
@@ -47,9 +46,9 @@ pub(crate) fn proofs(state: &Option<ScanState>) -> &[AddressProof] {
     state.as_ref().map_or(&[], |state| &state.proofs)
 }
 
-/// The addresses the session's scan on `network` found quantum-protected, which a restore
-/// refuses.
-pub(crate) fn protected(state: &Option<ScanState>, network: NetworkId) -> Vec<Felt> {
+/// The canonical addresses the session's scan on `network` found quantum-protected, which a
+/// restore refuses.
+pub(crate) fn protected(state: &Option<ScanState>, network: NetworkId) -> Vec<String> {
     state
         .as_ref()
         .filter(|state| state.network == network)
@@ -57,7 +56,7 @@ pub(crate) fn protected(state: &Option<ScanState>, network: NetworkId) -> Vec<Fe
             let found = state.scan.candidates().iter();
             found
                 .filter(|found| is_quantum_protected(found))
-                .map(|found| found.address)
+                .map(|found| felt::canonical(&found.address))
                 .collect()
         })
 }
