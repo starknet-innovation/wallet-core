@@ -274,6 +274,7 @@ impl AddressLookup {
             funded: false,
             restriction: None,
             privacy_elsewhere: false,
+            pq: None,
         };
         let config = config(self.network)?;
         let reads = advisory::reads(

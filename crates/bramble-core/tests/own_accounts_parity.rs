@@ -228,6 +228,7 @@ fn an_already_added_row_reads_as_the_extensions() {
             funded: row["funded"] == true,
             restriction: None,
             privacy_elsewhere: row["name"] == "deployed, privacy elsewhere",
+            pq: None,
         };
         let candidate = found_recovery_candidate(&found, row["duplicate"] == true);
         let name = format!("{} {}", row["name"], row["duplicate"]);

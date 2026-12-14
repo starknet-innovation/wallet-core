@@ -21,6 +21,7 @@ pub mod owner_read;
 pub mod pq;
 pub mod pq_read;
 pub mod scan;
+mod scan_pq;
 mod scan_rules;
 pub mod signability;
 pub mod signer_account;

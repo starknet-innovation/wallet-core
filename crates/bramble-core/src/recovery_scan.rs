@@ -88,6 +88,9 @@ pub(crate) fn config(network: NetworkId) -> Result<ScanConfig, CoreError> {
             .into_iter()
             .map(send_authorization)
             .collect(),
+        // ponytail: no protected addresses until restore can write a post-quantum pick (P18
+        // part C) and Krusty derives Falcon keys; then Bramble's classes for the network.
+        pq_classes: Vec::new(),
     })
 }
 

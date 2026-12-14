@@ -176,3 +176,29 @@ fn every_other_answer_fails_the_read() {
     read.transport_failed(request.id);
     failed(&read);
 }
+
+#[test]
+fn the_longest_read_stays_inside_its_ids() {
+    let missing = json!({ "error": { "code": 24, "message": "Block not found" } });
+    let classes = vec![Felt::from_hex(PQ_CLASS).unwrap()];
+    let mut read = PqObservationRead::starting_at(NetworkId::Sepolia, Felt::ONE, classes, 100);
+    assert_eq!(read.next_request().unwrap().id, 100);
+    ok(&mut read, json!(SEPOLIA));
+    for attempt in 0..PINNED_READ_ATTEMPTS {
+        ok(
+            &mut read,
+            json!({ "block_hash": "0xabc", "block_number": 7 }),
+        );
+        ok(&mut read, json!(PQ_CLASS));
+        ok(&mut read, json!(["0x1"]));
+        ok(&mut read, json!(["0x1"]));
+        if attempt + 1 < PINNED_READ_ATTEMPTS {
+            answer(&mut read, missing.clone());
+        } else {
+            ok(&mut read, json!(["0x2", "0x11", "0x22"]));
+        }
+    }
+    assert!(matches!(observed(&read), PqObservation::Protected { .. }));
+    // Sixteen requests, the last taking the range's last id.
+    assert_eq!(read.next_id, 100 + MAX_REQUESTS);
+}

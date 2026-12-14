@@ -149,6 +149,7 @@ pub fn recovery_candidate(
             funded,
             restriction: None,
             privacy_elsewhere: false,
+            pq: None,
         },
         false,
     )
@@ -176,6 +177,7 @@ pub fn deployed_recovery_candidate(
         funded: false,
         restriction: None,
         privacy_elsewhere,
+        pq: None,
     };
     found.restriction = restriction.map(|wire| match wire {
         "guardian" => Restriction::Guardian,

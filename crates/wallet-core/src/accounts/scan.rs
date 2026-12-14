@@ -8,7 +8,8 @@
 //! missing, duplicate or foreign id, pauses the scan with the batch left to be retried.
 //!
 //! The second round reads balances for undeployed candidates and, for deployed ones, the
-//! advisory signer and privacy-pool reads (`advisory`), whose failures never pause.
+//! advisory signer and privacy-pool reads (`advisory`), whose failures never pause. Then, when
+//! the wallet names post-quantum classes, the batch's created protected addresses (`scan_pq`).
 //!
 //! What to scan is the wallet's choice and comes in as `ScanConfig`: the shapes in order (with
 //! class, layout, salt rule and whether an unused one is listed), the limits, the unusable
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 use starknet_types_core::felt::Felt;
 
 use super::advisory::{self, Gathered, Read};
+use super::scan_pq::{self, PqProgress, PqStage};
 use super::{family_address, Ladder};
 use crate::kms::{account_public_key, NetworkId};
 use crate::rpc::{self, Request, Response};
@@ -34,7 +36,7 @@ pub use super::scan_rules::{
 /// Candidates one scan may accumulate, and probes one batch may issue (an input bound).
 pub const MAX_CANDIDATES: usize = 512;
 
-fn paused() -> Error {
+pub(super) fn paused() -> Error {
     Error::rpc("account search paused")
 }
 
@@ -42,7 +44,7 @@ fn no_scan() -> Error {
     Error::invalid("no account search in progress")
 }
 
-fn class_hash_request(id: u64, address: &Felt) -> String {
+pub(super) fn class_hash_request(id: u64, address: &Felt) -> String {
     rpc::envelope(
         id,
         "starknet_getClassHashAt",
@@ -77,6 +79,8 @@ enum Round {
     ClassHashes(HashMap<u64, usize>),
     Details(HashMap<u64, Detail>),
     BlockTimestamp(u64),
+    /// The protected addresses, once the plain shapes are judged.
+    Pq(PqStage),
 }
 
 struct Probe {
@@ -92,6 +96,8 @@ struct Batch {
     manual: bool,
     probes: Vec<Probe>,
     round: Round,
+    /// The plain candidates to list, held while the protected addresses are read.
+    kept: Vec<Found>,
 }
 
 /// One scan's in-memory state, for one (fingerprint, network).
@@ -231,6 +237,7 @@ impl Scan {
                         funded: false,
                         restriction: None,
                         privacy_elsewhere: false,
+                        pq: None,
                     },
                     creatable: shape.creatable,
                     public_key,
@@ -253,6 +260,7 @@ impl Scan {
             manual: manual_index.is_some(),
             probes,
             round: Round::ClassHashes(outstanding),
+            kept: Vec::new(),
         });
         Ok(self.step(requests, &limits))
     }
@@ -359,6 +367,19 @@ impl Scan {
                 [response] if response.id == id => advisory::judge_block(&response.body, id),
                 _ => return Err(paused()),
             },
+            Round::Pq(stage) => {
+                return match stage.submit(config, responses, &mut self.next_id)? {
+                    PqProgress::More(stage, requests) => {
+                        batch.round = Round::Pq(stage);
+                        self.batch = Some(batch);
+                        Ok(self.step(requests, &config.limits))
+                    }
+                    PqProgress::Done(found) => {
+                        batch.kept.extend(found);
+                        Ok(self.finish(batch.end, batch.manual, batch.kept, config))
+                    }
+                };
+            }
         };
         for probe in batch.probes.iter_mut().filter(|probe| probe.found.deployed) {
             let (found, gathered) = (&mut probe.found, &probe.gathered);
@@ -372,29 +393,52 @@ impl Scan {
                 config,
             );
         }
-        for probe in batch
-            .probes
+        let mut indexes: Vec<u32> = batch.probes.iter().map(|p| p.found.account_index).collect();
+        indexes.dedup();
+        let probes = std::mem::take(&mut batch.probes);
+        batch.kept = probes
             .into_iter()
             .filter(|probe| keep(&probe.found, probe.creatable, batch.manual))
-        {
+            .map(|probe| probe.found)
+            .collect();
+        // The phrase's protected keys are derived only now, after the plain reads.
+        match scan_pq::start(phrase, passphrase, config, &indexes, &mut self.next_id)? {
+            Some((stage, requests)) => {
+                batch.round = Round::Pq(stage);
+                self.batch = Some(batch);
+                Ok(self.step(requests, &config.limits))
+            }
+            None => Ok(self.finish(batch.end, batch.manual, batch.kept, config)),
+        }
+    }
+
+    /// Lists a judged batch's candidates and moves the walk past it.
+    fn finish(
+        &mut self,
+        end: u32,
+        manual: bool,
+        kept: Vec<Found>,
+        config: &ScanConfig,
+    ) -> ScanStep {
+        for found in kept {
             match self
                 .candidates
                 .iter_mut()
-                .find(|known| known.address == probe.found.address)
+                .find(|known| known.address == found.address)
             {
-                Some(known) => *known = probe.found,
-                None => self.candidates.push(probe.found),
+                Some(known) => *known = found,
+                None => self.candidates.push(found),
             }
         }
-        if !batch.manual {
-            self.next_index = batch.end + 1;
+        if !manual {
+            self.next_index = end + 1;
         }
-        Ok(self.step(Vec::new(), &config.limits))
+        self.step(Vec::new(), &config.limits)
     }
 }
 
 // Checks that `responses` answer exactly the outstanding ids, each once.
-fn matched<'a, T: Copy>(
+pub(super) fn matched<'a, T: Copy>(
     outstanding: &HashMap<u64, T>,
     responses: &'a [Response],
 ) -> Result<Vec<(T, &'a Response)>, Error> {

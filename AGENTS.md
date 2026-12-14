@@ -138,7 +138,7 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
 - **Starknet ID names.** `stark_name`; Bramble's contracts and exports are `stark_name.rs`.
 - **Accounts.** Ladders, families, addresses and constructor calldata: `accounts/`; an account's
   key is `kms::account_key(.., ladder, index)`. The recovery scan is `accounts::scan::Scan` (its
-  reads `accounts::advisory`); Bramble's rows and session scan are `recovery.rs`,
+  reads `accounts::advisory`, its post-quantum addresses `accounts::scan_pq`); Bramble's rows and session scan are `recovery.rs`,
   `recovery_scan.rs` and `own_accounts.rs`. Who controls a pasted address is
   `accounts::owner_read`; the two-source proof is `bramble-core`'s `address_import.rs`, driven by
   `address_lookup::AddressLookup`, whose finished proofs are the only way a pick by address is
