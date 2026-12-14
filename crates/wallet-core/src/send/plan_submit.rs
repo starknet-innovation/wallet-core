@@ -17,6 +17,7 @@ use super::plan_device::{InvokeWrite, SignFor};
 use super::plan_probe::{Outcome, Probe};
 use super::plan_review::with_reason;
 use super::plan_review::DEPLOY_SUMMARY;
+use super::receipt_events::receipt_events;
 use super::rpc_bodies::{self, InvokeTx};
 use super::sign;
 use super::types::{RpcPurpose, SendError, SendFailureCode as Code, SendStep};
@@ -198,6 +199,9 @@ impl Plan {
                 };
                 if let Some(fee) = judge::receipt_fee(answer.as_ref()) {
                     host.record_fee(&hash, &fee);
+                }
+                if let Some(events) = receipt_events(answer.as_ref(), &hash) {
+                    host.record_charged_fee(&hash, &events);
                 }
                 self.finish(host, status, hash)
             }

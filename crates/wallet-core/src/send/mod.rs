@@ -50,6 +50,7 @@ mod plan_work;
 pub mod proof_invoke;
 pub mod proof_relay;
 pub(crate) mod proof_relay_slots;
+pub mod receipt_events;
 pub mod recovery;
 pub use proof_relay_slots::{account_proof_effects, AccountProofEffects};
 pub mod review_flags;

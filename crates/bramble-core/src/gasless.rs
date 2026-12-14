@@ -1,10 +1,13 @@
-//! Bramble's gasless-fee choices, for `starknet_wallet_core::gasless`. Plain Rust until the swap:
-//! no UniFFI export reads them yet.
+//! Bramble's gasless-fee choices, for `starknet_wallet_core::gasless`, and what a confirmed
+//! gasless row's charge is read against (`activity::charged_fee`). Plain Rust: no UniFFI export
+//! reads them.
 
 use crate::catalogs::accounts::catalog;
+use crate::catalogs::networks;
 use starknet_wallet_core::accounts::AccountFamily;
 use starknet_wallet_core::gasless::{GaslessPolicy, GaslessRoute};
 use starknet_wallet_core::portfolio::model::DisplayCurrency;
+use starknet_wallet_core::portfolio::registry::known_tokens;
 use starknet_wallet_core::{Felt, NetworkId};
 
 /// `GASLESS_PAYMASTER_URLS`, `GASLESS_FEES_ENABLED` and `GASLESS_FORWARDER_ADDRESS`
@@ -49,6 +52,39 @@ pub const GASLESS_POLICY: GaslessPolicy = GaslessPolicy {
     reference_currency: DisplayCurrency::Usd,
     price_scale: 1_000_000,
 };
+
+/// `gaslessRoute(network)?.forwarder`, canonical: the forwarder a confirmed gasless row's charge
+/// is read against (`chargedGaslessFees`, audit A21), whether or not the route is on today, so a
+/// row sent before a switch-off still has its charge read. `None` where the network has none.
+pub fn route_forwarder(network: NetworkId) -> Option<String> {
+    let route = GASLESS_POLICY
+        .routes
+        .iter()
+        .find(|r| r.network == network)?;
+    route
+        .forwarder
+        .as_ref()
+        .map(starknet_wallet_core::felt::canonical)
+}
+
+/// The decimals of the token at `address` on `network` from the wallet's own tokens
+/// (`knownTokensForNetwork`): its bundled tokens, then the curated registry the gasless offers
+/// are drawn from. `None` for a token the wallet does not know.
+pub fn known_token_decimals(network: NetworkId, address: &str) -> Option<u8> {
+    let wanted = starknet_wallet_core::felt::parse(address)?;
+    let same = |candidate: &str| starknet_wallet_core::felt::parse(candidate) == Some(wanted);
+    let bundled = networks::info(network)
+        .tokens
+        .iter()
+        .find(|token| same(&token.address))
+        .map(|token| token.decimals);
+    bundled.or_else(|| {
+        known_tokens(networks::registry(), network)
+            .into_iter()
+            .find(|token| same(&token.address))
+            .map(|token| token.decimals)
+    })
+}
 
 /// `accountSignsGaslessV2`'s classes: Argent 0.4 (Bramble's and Xverse's builds) and Bramble's
 /// OpenZeppelin class. Argent 0.3.x is not verified for v2, and Braavos and multisig never are.

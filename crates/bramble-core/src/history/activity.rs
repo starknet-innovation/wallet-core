@@ -131,19 +131,7 @@ pub struct UserFee {
 pub fn activity_fee_text(entry: ActivityEntry) -> Option<String> {
     let network = entry.network;
     wallet_core::activity::detail::fee_text(&entry, |address| {
-        let wanted = wallet_core::felt::parse(address)?;
-        let same = |candidate: &str| wallet_core::felt::parse(candidate) == Some(wanted);
-        let bundled = crate::networks::info(network)
-            .tokens
-            .iter()
-            .find(|token| same(&token.address))
-            .map(|token| token.decimals);
-        bundled.or_else(|| {
-            crate::portfolio::registry::known_tokens(network)
-                .into_iter()
-                .find(|token| same(&token.address))
-                .map(|token| token.decimals)
-        })
+        crate::gasless::known_token_decimals(network, address)
     })
 }
 

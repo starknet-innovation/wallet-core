@@ -5,6 +5,7 @@ use wallet_core::gasless::sponsored_pending::PendingAccount;
 use wallet_core::send::fees::TransactionFee;
 use wallet_core::send::judge::{Observation, TxStatus};
 use wallet_core::send::plan::{PendingRecord, PlanHost, SignRefusal};
+use wallet_core::send::receipt_events::ReceiptEvent;
 use wallet_core::{Felt, StarkSignature};
 
 use super::TransferPlan;
@@ -115,6 +116,31 @@ impl PlanHost for TransferPlan {
         if let Some(core) = self.core.upgrade() {
             with_log(&core.data_dir, |log| {
                 log.record_fee(&self.account_id, hash, fee)
+            });
+        }
+    }
+
+    fn wants_charged_fee(&self, hash: &Felt) -> bool {
+        self.core.upgrade().is_some_and(|core| {
+            with_log(&core.data_dir, |log| {
+                log.wants_charged_fee(&self.account_id, hash)
+            })
+        })
+    }
+
+    /// `chargedGaslessFees` for one row, against the network's pinned forwarder and the wallet's
+    /// own tokens' decimals.
+    fn record_charged_fee(&self, hash: &Felt, events: &[ReceiptEvent]) {
+        if let Some(core) = self.core.upgrade() {
+            let forwarder = crate::gasless::route_forwarder(self.network);
+            with_log(&core.data_dir, |log| {
+                log.record_charged_fee(
+                    &self.account_id,
+                    hash,
+                    events,
+                    forwarder.as_deref(),
+                    |address| crate::gasless::known_token_decimals(self.network, address),
+                )
             });
         }
     }

@@ -78,6 +78,7 @@ mod ffi_surface_strk20;
 mod fixtures;
 mod flags_parity;
 mod gasless;
+mod gasless_charged_parity;
 mod gasless_journal;
 mod gasless_ledger;
 mod gasless_parity;

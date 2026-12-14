@@ -2,6 +2,7 @@
 
 use super::fees::TransactionFee;
 use super::judge::{Observation, TxStatus};
+use super::receipt_events::ReceiptEvent;
 use super::types::{PendingRecord, SignRefusal};
 use crate::allowances::calls::AllowanceChange;
 use crate::kms::StarkSignature;
@@ -35,6 +36,14 @@ pub trait PlanHost {
     }
     /// Records the receipt's fee on the record for `hash`. Best effort, like `record_pending`.
     fn record_fee(&self, _hash: &Felt, _fee: &TransactionFee) {}
+    /// Whether the record for `hash` still wants its gasless charge read (`wantsChargedFee`: this
+    /// wallet's gasless row, accepted, its receipt not read yet). A host that keeps none says no.
+    fn wants_charged_fee(&self, _hash: &Felt) -> bool {
+        false
+    }
+    /// Hands the record for `hash` its receipt's events (`receipt_events`, the receipt found and
+    /// its own), to record what they prove it was charged and mark it read. Best effort.
+    fn record_charged_fee(&self, _hash: &Felt, _events: &[ReceiptEvent]) {}
     /// The explorer page for a transaction hash, if the wallet has one for the plan's network.
     fn explorer_url(&self, hash: &str) -> Option<String>;
     /// What a proof plan's maturity store needs (`plan_proof`); `None` refuses such a plan.

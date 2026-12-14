@@ -215,9 +215,11 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
 - **Activity and history.** `history/` (Starkscan lane, RPC scan, cadence, presentation, filter)
   and `activity/`: the one log is `activity::ActivityLog` over `host::Storage`, its keep rules
   `activity::retention`; a Starkscan row dated past `history::starkscan::MAX_FUTURE_SKEW_MS` is
-  never kept; a receipt's fee is `send::judge::receipt_fee`. Outside executions signed for relay
-  are `activity::relay_signatures` (its own file, never the activity log): a site's is recorded
-  best effort, a gasless send's is required before its execute (`send::gasless_sign`).
+  never kept; a receipt's fee is `send::judge::receipt_fee`, and from the same receipt a gasless
+  row's charged fee is `activity::charged_fee` over `send::receipt_events`. Outside executions
+  signed for relay are `activity::relay_signatures` (its own file, never the activity log): a
+  site's is recorded best effort, a gasless send's is required before its execute
+  (`send::gasless_sign`).
 - **Feature flags.** `flags/`; `flags::verify` is the only use of `ed25519-dalek`, public keys
   only. A flag never gates signing, keys, endpoints, addresses, fees or permissions.
 - **Nostr.** `nostr/` (the relay-URL grammar, which a custom RPC URL shares as
