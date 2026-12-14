@@ -214,7 +214,11 @@ pub use privacy::proof_steps::{
     Strk20MaturityError, Strk20Phase, Strk20Progress, Strk20ProofError, Strk20ProofPurpose,
     Strk20ProofStep,
 };
-pub use privacy::shadow::Strk20ShadowScope;
+pub use privacy::shadow::{Strk20ShadowBalanceRead, Strk20ShadowScope};
+pub use privacy::shadow_balances::{
+    Strk20ShadowAccountBalance, Strk20ShadowAccountEntry, Strk20ShadowBalanceStep,
+    Strk20ShadowBalances,
+};
 pub use privacy::shield_plan::{Strk20ShieldPlan, Strk20ShieldReview, Strk20ShieldStep};
 pub use privacy::spend::Strk20SpendSession;
 pub use privacy::spend_types::{

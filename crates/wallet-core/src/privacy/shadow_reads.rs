@@ -84,9 +84,13 @@ pub struct ShadowScanLimits {
 pub enum ShadowReadRefusal {
     /// A nonce at or past the limit ("a nonce is outside the anonymizer's range").
     NonceOutOfRange,
-    /// The node answered with an error, or not to this request.
+    /// The node answered with an error, or not to this request ("the node did not answer
+    /// get_shadow_accounts").
     Unavailable,
-    /// The reply is not the window's `Span<ShadowAccountInfo>`.
+    /// The reply is not a span of felts as long as the window ("the anonymizer returned an
+    /// unexpected result shape").
+    Shape,
+    /// An entry's nonce, address or flag is wrong ("the anonymizer returned a malformed entry").
     Malformed,
 }
 
@@ -152,24 +156,26 @@ pub fn get_shadow_accounts_body(
 
 /// `decodeInfos`: the reply to `get_shadow_accounts_body` under `id` must be one
 /// `(nonce, address, is_deployed)` per nonce of `window`, in order, each address a nonzero felt
-/// (`isNonZeroStarkFieldElement`; every entry must parse as a felt) and each flag 0 or 1.
+/// (`isNonZeroStarkFieldElement`; every entry must parse as a felt) and each flag 0 or 1. No
+/// answer to `id` (an empty body for a failed POST) is `Unavailable`, as a node error is.
 pub fn judge_shadow_accounts(
     body: &str,
     id: u64,
     window: (u64, u64),
 ) -> Result<Vec<ShadowAccountInfo>, ShadowReadRefusal> {
-    let felts = call_felts(answer(body, id)).map_err(|node_error| {
+    let answer = answer(body, id).ok_or(ShadowReadRefusal::Unavailable)?;
+    let felts = call_felts(Some(answer)).map_err(|node_error| {
         if node_error {
             ShadowReadRefusal::Unavailable
         } else {
-            ShadowReadRefusal::Malformed
+            ShadowReadRefusal::Shape
         }
     })?;
-    let malformed = ShadowReadRefusal::Malformed;
-    let (length, entries) = felts.split_first().ok_or(malformed)?;
-    let expected = window.1.checked_sub(window.0).ok_or(malformed)?;
+    let (shape, malformed) = (ShadowReadRefusal::Shape, ShadowReadRefusal::Malformed);
+    let (length, entries) = felts.split_first().ok_or(shape)?;
+    let expected = window.1.checked_sub(window.0).ok_or(shape)?;
     if *length != Felt::from(expected) || entries.len() as u64 != expected.saturating_mul(3) {
-        return Err(malformed);
+        return Err(shape);
     }
     entries
         .chunks_exact(3)
