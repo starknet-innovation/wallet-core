@@ -12,12 +12,12 @@ use wallet_core::privacy::types::{DisclosedBalance, PrivacyStep as CorePrivacySt
 use zeroize::Zeroize;
 
 use crate::allowances::{token_infos, trusted_tokens};
-use crate::dapp::strk20_invoke_request::InvokeRequest;
-use crate::dapp_cards::DappCard;
 use crate::dapp_chain::refused;
 use crate::dapp_session::{
     error, result, settled, Card, DappReply, DappSession, DappSettled, Shape, Waiter,
 };
+use crate::dapp_strk20_card::shadow_review;
+pub(crate) use crate::dapp_strk20_card::{Strk20Card, Strk20Request};
 use crate::privacy::private_invoke::{
     self, InvokeStep, PrivateInvoke, Strk20InvokeFee, Strk20RelayRequest,
 };
@@ -28,65 +28,6 @@ use crate::{
     Strk20ProofError, Strk20ProofSession, Strk20ProofStep, TransferPlan, TransferReview,
 };
 use wallet_core::catalog::TokenInfo;
-use wallet_core::Felt;
-
-pub(crate) enum Strk20Request {
-    /// `spec`: asked as `wallet_strk20InvokeTransaction`'s `register` action.
-    Register {
-        spec: bool,
-    },
-    Invoke(InvokeRequest),
-    Balances(Vec<String>),
-    ShadowCommitment {
-        label: String,
-        nonce: Option<Felt>,
-    },
-}
-
-pub(crate) struct Strk20Card {
-    request: Strk20Request,
-    account_id: String,
-    address: String,
-    network: NetworkId,
-    generation: u64,
-    address_poisoning: bool,
-}
-
-impl Strk20Card {
-    pub(crate) fn card(&self) -> DappCard {
-        let account_id = self.account_id.clone();
-        let address = self.address.clone();
-        let network = self.network;
-        match &self.request {
-            Strk20Request::Invoke(request) => DappCard::Strk20Invoke {
-                account_id,
-                address,
-                network,
-                actions: private_invoke::summaries(request),
-                address_poisoning: self.address_poisoning,
-            },
-            Strk20Request::Register { .. } => DappCard::Strk20Register {
-                account_id,
-                address,
-                network,
-            },
-            Strk20Request::ShadowCommitment { label, nonce } => DappCard::Strk20ShadowCommitment {
-                account_id,
-                address,
-                network,
-                label: label.clone(),
-                nonce: nonce.as_ref().map(felt::canonical),
-                anonymizer: felt::canonical(&crate::strk20::MAINNET_ANONYMIZER),
-            },
-            Strk20Request::Balances(tokens) => DappCard::Strk20Balances {
-                account_id,
-                address,
-                network,
-                tokens: tokens.clone(),
-            },
-        }
-    }
-}
 
 /// Check under the wallet session lock before lending a key or making a signature.
 pub(crate) fn origin_still_granted(
@@ -204,6 +145,7 @@ impl DappSession {
                     network,
                     generation: self.wallet.lock_epoch.load(Ordering::SeqCst),
                     address_poisoning: false,
+                    shadow: None,
                 }))
         });
         let Ok(Some(mut card)) = card else {
@@ -219,6 +161,10 @@ impl DappSession {
             let tokens = self.strk20_tokens(card.network);
             card.address_poisoning =
                 private_invoke::poisoned(&request.actions, &address, &trusted, &tokens);
+            card.shadow = shadow_review(origin, request, &address, &tokens);
+        }
+        if let Some(kind) = self.strk20_notice(origin, &card) {
+            return self.queue(origin, Card::Strk20Notice(kind), request_id, Shape::Strk20);
         }
         self.queue(origin, Card::Strk20(card), request_id, Shape::Strk20)
     }

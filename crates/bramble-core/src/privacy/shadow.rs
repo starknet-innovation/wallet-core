@@ -24,6 +24,7 @@ use crate::dapp_multisig::still_granted;
 use crate::portfolio::model::TokenConfig;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::rpc_request::RpcResponse;
+use crate::dapp_strk20_card::Strk20NoticeKind;
 use crate::send::wallet_ext::PlanAccount;
 use crate::strk20::{shadow_dapp_name, MAINNET_ANONYMIZER};
 use crate::vault_rules::{is_wallet_origin, MAX_SHADOW_NONCES, MAX_SHADOW_SCOPES};
@@ -257,18 +258,14 @@ pub(super) fn record_scope(
     label: &str,
     nonce: Option<Felt>,
 ) -> Result<(), CoreError> {
-    let new_scope = ShadowScope {
-        account_id: acting.account_id.clone(),
-        chain_id: felt::canonical(&acting.network.chain_id()),
-        pool_address: felt::canonical(&pool),
-        anonymizer: felt::canonical(&MAINNET_ANONYMIZER),
-        origin: origin.into(),
-        label: label.into(),
-        nonces: nonce
-            .map(|value| felt::canonical(&value))
-            .into_iter()
-            .collect(),
-    };
+    let new_scope = scope_for(
+        &acting.account_id,
+        acting.network,
+        pool,
+        origin,
+        label,
+        nonce,
+    );
     core.with_session(false, |session| {
         if core.lock_epoch.load(Ordering::SeqCst) != acting.generation
             || !still_granted(core.data_dir(), session, &acting.account_id, grant)
@@ -280,6 +277,51 @@ pub(super) fn record_scope(
             upsert_scope(&mut payload.kept.shadow_account_scopes, new_scope, nonce)
         })
     })
+}
+
+fn scope_for(
+    account_id: &str,
+    network: NetworkId,
+    pool: Felt,
+    origin: &str,
+    label: &str,
+    nonce: Option<Felt>,
+) -> ShadowScope {
+    ShadowScope {
+        account_id: account_id.into(),
+        chain_id: felt::canonical(&network.chain_id()),
+        pool_address: felt::canonical(&pool),
+        anonymizer: felt::canonical(&MAINNET_ANONYMIZER),
+        origin: origin.into(),
+        label: label.into(),
+        nonces: nonce
+            .map(|value| felt::canonical(&value))
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// The close-only notice a shadow request is held on before its card (`batchPrecheck`,
+/// `shadowRecordRefusal`): no anonymizer on `network`, or a scope record `upsert_scope` would
+/// refuse, so the person is never asked to approve what can only fail. The record still
+/// re-checks after approval. None when the vault cannot be read: the approval refuses then.
+pub(crate) fn notice(
+    core: &WalletCore,
+    account_id: &str,
+    network: NetworkId,
+    origin: &str,
+    label: &str,
+    nonce: Option<Felt>,
+) -> Option<Strk20NoticeKind> {
+    let Some(route) = active_anonymizer(network).and_then(|_| config::route_for(network)) else {
+        return Some(Strk20NoticeKind::NoAnonymizer);
+    };
+    let scope = scope_for(account_id, network, route.pool, origin, label, nonce);
+    let fits = core.with_session(false, |session| {
+        let mut records = session.payload.kept.shadow_account_scopes.clone();
+        Ok(upsert_scope(&mut records, scope, nonce).is_ok())
+    });
+    matches!(fits, Ok(false)).then_some(Strk20NoticeKind::RecordLimit)
 }
 
 fn upsert_scope(

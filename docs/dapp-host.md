@@ -168,7 +168,19 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   nonzero private balances. Call `approve_strk20(approval_id, now_ms)` after consent, then
   keep driving the same approval id through `advance_strk20`. A shadow commitment card
   shows the label, optional nonce and anonymizer. A private invoke card shows the exact actions.
-  If `address_poisoning` is set, offer Deny only.
+  If `address_poisoning` is set, offer Deny only. A batch with a `shadow_account_invoke` also
+  carries `shadow` (`Strk20ShadowInvokeReview`), derived from the validated request: state it as
+  the extension's `strk20Review.shadow.*` lines (runs `calls.len()` calls through shadow account
+  `#nonce` for `origin`; the anonymizer; per settlement "back into private notes" when `own`,
+  else naming the recipient, plus the whole-balance line under `collect: All`, or "Nothing
+  settles" when empty; the control line), with the calls' targets, entry points and calldata
+  expandable.
+- **STRK20 notices.** A `Strk20Notice { kind }` card is close-only (the extension's
+  `strk20-unavailable`): a shadow commitment or shadow invoke on a network with no anonymizer
+  (`NoAnonymizer`), or whose scope record would pass its bounds (`RecordLimit`). Show the
+  extension's line for the kind and only a Close control, which calls `deny`: the site then gets
+  163 with the reason as `data` (`NoAnonymizer`) or plain 163 (`RecordLimit`). Expiry answers 113
+  through `settle_expired`. Never call `approve_strk20` on one (it answers nothing).
 
   | Step | Host does |
   | --- | --- |
@@ -234,13 +246,10 @@ until it expires.
 
 - `wallet_addDeclareTransaction` is refused (163) on mobile, by decision (`docs/PLAN.md`, P16).
 - STRK20 proof preparation for site submission and wallet-owned shadow balance scans and sweeps remain P15 follow-ups.
-- The extension's STRK20 notice (`strk20-notice.ts`). The extension holds a STRK20 request it
-  cannot serve on a card that can only be closed, with the reason: private services not set up,
-  another wallet's registration, a full shadow record table, or a request that failed (a Ledger
-  account, an account already registered, a failed check). It answers the site only when the
-  card is closed, with the refusal (114 or 163), or expires (113). The core has no such card: the
-  ordinary STRK20 card is shown, and the refusal's code is answered after approval (113 on denial
-  or expiry). The extension's 163 for services that are not set up carries the reason as `data`;
-  the core's does not. Either way the site learns nothing about the person's setup before they
-  act.
+- The rest of the extension's STRK20 notice (`strk20-notice.ts`). The core holds the
+  no-anonymizer and record-limit cases on `Strk20Notice` (above). The extension also holds
+  another wallet's registration, an account already registered, a Ledger account and a failed
+  check or quote on a notice; the core shows the ordinary card for those and answers the refusal
+  after approval (113 on denial or expiry). Its record precheck also counts the scope table's
+  half-vault byte budget (`SHADOW_ACCOUNT_SCOPES_BUDGET`); the core checks the count bounds only.
 - The inpage provider script, the WebView bridge and the approval screens are Bramble's.

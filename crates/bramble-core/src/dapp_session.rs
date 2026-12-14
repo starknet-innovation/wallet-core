@@ -46,6 +46,7 @@ use crate::dapp_multisig::presented;
 use crate::dapp_sign::SignCard;
 use crate::dapp_sign_read::PendingSign;
 use crate::dapp_strk20::{PendingStrk20, Strk20Card, Strk20Request};
+use crate::dapp_strk20_card::Strk20NoticeKind;
 use crate::dapp_watch::{watch_dedupe, WatchCard};
 use crate::dapp_watch_nft::WatchNftCard;
 use crate::networks::NetworkId;
@@ -99,6 +100,7 @@ pub(crate) enum Card {
     Invoke(InvokeCard),
     WatchNft(WatchNftCard),
     Strk20(Strk20Card),
+    Strk20Notice(Strk20NoticeKind),
 }
 
 /// Which result a held request wants.
@@ -283,7 +285,7 @@ impl DappSession {
             Card::SwitchChain(network) => Some(switch_dedupe(*network)),
             Card::WatchAsset(card) => Some(watch_dedupe(card.token.network, &card.token.address)),
             Card::WatchNft(card) => Some(card.dedupe()),
-            Card::Sign(_) | Card::Invoke(_) | Card::Strk20(_) => None,
+            _ => None,
         };
         let queued = match state.queue.enqueue(origin, dedupe, card, now, None) {
             Ok(Ok(queued)) => queued,

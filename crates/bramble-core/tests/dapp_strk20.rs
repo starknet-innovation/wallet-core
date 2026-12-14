@@ -342,6 +342,9 @@ fn expiry_and_account_changes_stop_strk20_work() {
 #[path = "dapp_strk20/shadow.rs"]
 mod shadow;
 
+#[path = "dapp_strk20/notice.rs"]
+mod notice;
+
 /// Drives an approved registration card to its registry read and answers it with `key`.
 fn registered_answer(dapp: &DappSession, card: &str, key: &str) -> DappReply {
     let mut step = dapp.approve_strk20(card.into(), NOW);
