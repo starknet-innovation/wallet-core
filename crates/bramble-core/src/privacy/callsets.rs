@@ -320,6 +320,7 @@ impl WalletCore {
             let mut store = Store::load(self.data_dir())?;
             let row = store.get(&id)?;
             let auth = &row.authorization;
+            self.require_strk20(auth.request.kind.into())?;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
             let authority = live_authority(self, &read, &record, &now_reading)?;
@@ -379,6 +380,7 @@ impl WalletCore {
         self.with_session(true, |session| {
             let store = Store::load(self.data_dir())?;
             let auth = &store.get(&id)?.authorization;
+            self.require_strk20(auth.request.kind.into())?;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
             let authority = live_authority(self, &read, &record, &now_reading)?;

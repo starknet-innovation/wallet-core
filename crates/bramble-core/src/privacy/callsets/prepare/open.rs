@@ -176,6 +176,7 @@ impl WalletCore {
             let mut store = Store::load(self.data_dir())?;
             let row = store.get(&id)?;
             let auth = &row.authorization;
+            self.require_strk20(auth.request.kind.into())?;
             let continuation = row.held.as_ref().ok_or_else(|| {
                 refused("STRK20 CallSet is not held on this device; prepare it again")
             })?;
@@ -301,6 +302,7 @@ impl WalletCore {
         request: Request,
         relay: Option<RelayTerms>,
     ) -> Result<Arc<Strk20CallSetPreparation>, CoreError> {
+        self.require_strk20(request.kind.into())?;
         let now_reading = self.now();
         let _file = maturity::lock_file();
         self.with_session(false, |session| {

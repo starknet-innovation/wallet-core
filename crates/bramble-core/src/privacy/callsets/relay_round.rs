@@ -194,6 +194,8 @@ impl WalletCore {
     ) -> Result<Strk20RelayInviteReview, CoreError> {
         let now_reading = self.now();
         let _file = maturity::lock_file();
+        // A relay invite only approves the pool's deposit for a sponsored shield.
+        self.require_strk20(crate::privacy::Strk20Write::Shield)?;
         self.with_session(true, |session| {
             let record = self.multisig_record(account_of(&id)?)?;
             let route = route_for(&record)?;
@@ -261,6 +263,8 @@ impl WalletCore {
         let _file = maturity::lock_file();
         let saved = contacts::load(self.data_dir())?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);
+        // A relay invite only approves the pool's deposit for a sponsored shield.
+        self.require_strk20(crate::privacy::Strk20Write::Shield)?;
         self.with_session(true, |session| {
             let record = self.multisig_record(account_of(&id)?)?;
             let route = route_for(&record)?;

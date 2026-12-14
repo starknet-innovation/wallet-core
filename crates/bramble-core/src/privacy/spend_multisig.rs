@@ -105,6 +105,10 @@ impl Strk20SpendSession {
         read: Arc<MultisigAuthorityRead>,
         terms: (&str, &str, &str, Strk20SpendKind),
     ) -> Result<Arc<Self>, Error> {
+        // Before `multisig_key_binding`, which reads the shared viewing key.
+        if !core.strk20_allows(terms.3.into()) {
+            return Err(Strk20ProofError::Refused.into());
+        }
         let (record, binding, route, generation) = core.multisig_key_binding(multisig_id, &read)?;
         let address =
             felt::parse_canonical_non_zero(&record.address).ok_or(PrivacyError::UnknownAccount)?;

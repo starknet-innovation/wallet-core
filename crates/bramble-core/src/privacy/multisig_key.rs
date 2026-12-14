@@ -239,6 +239,8 @@ impl WalletCore {
         multisig_id: String,
         read: Arc<MultisigAuthorityRead>,
     ) -> Result<MultisigStrk20KeyStatus, CoreError> {
+        // The shared key exists to register the multisig's private balance.
+        self.require_strk20(super::Strk20Write::Register)?;
         let now = self.now();
         let _file = super::maturity::lock_file();
         self.with_session(true, |session| {
@@ -267,6 +269,7 @@ impl WalletCore {
         read: Arc<MultisigAuthorityRead>,
         now: u64,
     ) -> Result<Arc<NostrPublishPlan>, CoreError> {
+        self.require_strk20(super::Strk20Write::Register)?;
         let now_reading = self.now();
         let saved = contacts::load(self.data_dir())?;
         let relay_urls = coordination::relay_urls(&coordination::load(self.data_dir())?);

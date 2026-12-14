@@ -25,8 +25,11 @@ impl crate::HostClock for StillClock {
     }
 }
 
+/// A core whose STRK20 writes are on, as the flows under test need.
 fn new_core(dir: &tempfile::TempDir) -> Arc<WalletCore> {
-    WalletCore::new(dir.path().to_string_lossy().into(), Arc::new(StillClock)).unwrap()
+    let core = WalletCore::new(dir.path().to_string_lossy().into(), Arc::new(StillClock)).unwrap();
+    crate::privacy::testing::set_capabilities(&core, crate::privacy::testing::ALL);
+    core
 }
 
 /// An imported wallet with OpenZeppelin account 0 restored on Sepolia.
@@ -393,6 +396,9 @@ mod multisig_hold_parity_tests;
 
 #[path = "privacy/multisig_relay_parity_tests.rs"]
 mod multisig_relay_parity_tests;
+
+#[path = "privacy/capability_gate_tests.rs"]
+mod capability_gate_tests;
 
 /// Drives a `SignerLinked` read of `authority` against a node whose one page of events is
 /// `events`, the multisig deployed at the pinned block (no bisection step).

@@ -111,13 +111,20 @@ impl PrivateInvoke {
         request: InvokeRequest,
         tokens: Vec<TokenInfo>,
     ) -> Option<Self> {
+        let actions = request.bound_actions(origin)?;
+        // Every action the proof carries must be a write this core accepts.
+        if !actions
+            .iter()
+            .all(|action| core.strk20_allows(super::Strk20Write::of_action(action)))
+        {
+            return None;
+        }
         let (acting, route, scope) = account_scope(core, account).ok()?;
         if acting.network != NetworkId::Mainnet {
             return None;
         }
         let paymaster = config::paymaster_for(acting.network)?;
         let fee_token = felt::parse_non_zero(&paymaster.fee_asset)?;
-        let actions = request.bound_actions(origin)?;
         let withdrawals = actions
             .iter()
             .filter_map(|action| match *action {

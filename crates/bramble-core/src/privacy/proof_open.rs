@@ -12,6 +12,7 @@ use super::proof_session::Strk20ProofSession;
 use super::proof_steps::Strk20ProofError;
 use super::shield::Shield;
 use super::types::PrivacyError;
+use super::Strk20Write;
 use crate::send::types::SendError;
 use crate::send::wallet_ext::{PlanAccount, Use};
 use crate::{CoreError, WalletCore};
@@ -46,6 +47,9 @@ impl WalletCore {
         self: Arc<Self>,
         account_id: String,
     ) -> Result<Arc<Strk20ProofSession>, Strk20ProofError> {
+        if !self.strk20_allows(Strk20Write::Register) {
+            return Err(Strk20ProofError::Refused);
+        }
         let (acting, route, scope) = account_scope(&self, &account_id)?;
         Strk20ProofSession::open(&self, acting, route, &scope, None)
     }
@@ -59,6 +63,10 @@ impl WalletCore {
         amount: String,
         recipient: Option<String>,
     ) -> Result<Arc<Strk20ProofSession>, Strk20ProofError> {
+        // Before `Shield::new`, which derives the viewing key.
+        if !self.strk20_allows(Strk20Write::Shield) {
+            return Err(Strk20ProofError::Refused);
+        }
         let (acting, route, scope) = account_scope(&self, &account_id)?;
         let shield = Shield::new(
             &self,

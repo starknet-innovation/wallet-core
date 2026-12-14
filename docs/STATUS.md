@@ -102,6 +102,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   mainnet smoke of each submitted action, sponsored route included, with explicit amount and fee
   caps); a flow that requests the typed-data relay (4c's mechanism is in, below); the authorized
   live relay smoke.
+  - Done: bramble-core enforces `CAPABILITIES` itself (2026-12-14). Every STRK20 write entry,
+    single-signer, multisig and dapp, refuses while its capability is off, behind the apps' gating
+    (PLAN.md, P15 port, *Capabilities*).
 - **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
   `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
   from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,

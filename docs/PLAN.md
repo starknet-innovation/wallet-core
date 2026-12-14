@@ -721,6 +721,17 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   with `STRK20_SMOKE_SUBMIT` and a fee cap, from a dev wallet whose owner confirms each transaction.
 - *Capabilities.* `privacy::CAPABILITIES` stays false until the app journeys and a
   maintainer-authorized mainnet smoke of each submitted action (explicit amount and fee caps) pass.
+  bramble-core enforces it at every write entry, not only through the apps (`privacy::Strk20Write`):
+  register, its proof session and the dapp's register, and the multisig's key creation and share
+  need `can_register`; a shield and a multisig relay invite (the pool's deposit approval) need
+  `can_shield` (a first shield, which registers too, `can_register` as well); a CallSet (prepare, resume, sign, share, propose, submit) and a spend review need
+  their kind's field; a dapp private invoke needs every carried action's (a withdrawal
+  `can_unshield`, notes and invokes `can_send_privately`). Reads, the dapp's balance disclosure
+  and shadow commitment (no write; the invoke that uses a commitment is gated), refresh, forget
+  and "Unlock anyway" stay ungated. Tests switch them per core (`testing::privacy::set_capabilities`).
+  The apps' DEBUG capability switch calls `WalletCore::debug_set_privacy_capabilities`, which a
+  core built without `debug_assertions` (mobile's `--release`) refuses, so a release build cannot
+  enable a write; screens gate on the per-core `WalletCore::strk20_capabilities`.
 
 **P16 spike findings** (2026-11-25, D2's basis).
 - *What the extension injects.* One MV3 content script at `document_start`, top frame only,

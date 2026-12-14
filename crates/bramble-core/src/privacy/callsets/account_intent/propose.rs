@@ -55,6 +55,7 @@ impl WalletCore {
             let store = Store::load(self.data_dir())?;
             let row = store.get(&callset_id)?;
             let auth = &row.authorization;
+            self.require_strk20(auth.request.kind.into())?;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
             let authority =
