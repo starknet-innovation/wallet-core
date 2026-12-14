@@ -14,8 +14,9 @@
 //! *Mobile divergence (P18, decided 2026-12-14):* mobile does not sign for a post-quantum
 //! protected account yet, so where the extension restores one with its signer
 //! (`resolvePqSelections`), mobile lists it as not selectable and refuses it at restore, and the
-//! vault never takes a signer. The check is the scan's own read of the live class; an account
-//! protected after the scan read it is not caught here.
+//! vault never takes a signer. The check is scan-only: only an address the session's live scan
+//! on that network read as protected is refused; a pick it never read, or an account protected
+//! after it, is the signing chokepoint's to refuse (PLAN.md, P18).
 
 use std::collections::{HashMap, HashSet};
 

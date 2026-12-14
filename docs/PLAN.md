@@ -646,9 +646,12 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
     it signs for a protected account (decided 2026-12-14):* no signer is ever written. A
     candidate the scan finds protected (a created protected address, or an own account whose
     live class is a post-quantum one) is listed, not selectable, and refused at restore
-    (`recovery::is_quantum_protected`), so the vault stays below 15. The check is the scan's
-    read; an account protected between the scan and the restore is not caught there, and is the
-    signing chokepoint's to refuse.
+    (`recovery::is_quantum_protected`), so the vault stays below 15. The check is scan-only: a
+    restore refuses only addresses the session's live scan on that network read as protected.
+    A pick the scan never read (no scan, another network, a second `import_own_accounts` after
+    the first cleared the scan, "Regular account" landing on an upgraded own account) and an
+    account protected after the scan are not caught there; they are the signing chokepoint's to
+    refuse.
   - *Signing chokepoint.* One Stark signer in the core refuses any account with a recorded
     signer or a pending turn-on; a protected account signs the composite on the lanes that carry
     it (invoke, transfer, SNIP-12, SNIP-9, gasless with the raised cap) and is refused on the
