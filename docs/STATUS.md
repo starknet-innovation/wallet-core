@@ -36,11 +36,11 @@ M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carri
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
 change when they bump to it. Mobile pins `v0.19.0` (Bramble #1199).
 
-crates.io holds only `0.2.2` of both crates: the `publish-crates.yml` runs for `v0.4.0` through
-`v0.19.0` are waiting for the `crates-io` environment's reviewer (checked 2026-12-14), and the
-runs for `v0.3.0` and `v0.9.0` were cancelled. **GitHub drops a waiting run after 30 days, so
-`v0.4.0`'s (2026-11-19) lapses about 2026-12-19.** Mobile pins a git tag, so it does not depend on
-crates.io.
+crates.io holds only `0.2.2` of both crates. `v0.19.0`'s `publish-crates.yml` run waits for the
+`crates-io` environment's reviewer, who must not be the tag's pusher (self-review is prevented);
+the runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on 2026-12-14), since
+crates.io needs no intermediate version. GitHub drops a waiting run after 30 days. Mobile pins a
+git tag, so it does not depend on crates.io.
 
 Breaking changes mobile took without a migration, because it had no users yet: `v0.4.0`'s v13
 vault (older vaults are refused), no BIP-39 passphrase, and Ready (Argent X) legacy keys changing
@@ -100,8 +100,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   wallet is locked or unavailable. Unlock it and try again."
 - **M-QR**: scanning a QR code to fill the recipient, on both apps ([PLAN.md](PLAN.md), "QR scan
   for recipients"). Nothing needed here; unblocked.
-- **crates.io publish runs** await the `crates-io` reviewer (see Releases); `v0.4.0`'s lapses about
-  2026-12-19.
+- **crates.io publish**: `v0.19.0`'s run awaits the `crates-io` reviewer (see Releases); check
+  each crate's trusted publisher on crates.io first.
 
 ### Owed generators and smaller follow-ups
 
