@@ -252,7 +252,9 @@ code. Its blocks run the build's catalog constants, `canonicalBytes`, `decodeBas
 `crypto.getRandomValues`), `evaluateFlags` and `createFeatureFlagClient` over a scripted store,
 clock and fetch. Every document is signed by one of two fixture-only Ed25519 keys whose seeds the
 script derives from the parity phrase and never writes out; the fixture holds only their public
-keys, and no bundled key signs anything.
+keys, and no bundled key signs anything. Recopied from Bramble `main` at `c388382bab`, byte-identical
+to `d98a0175a` (#1140), which adds `pq.accounts` (`{ enabled: false, remote: "toggle" }`) to the
+bundled catalog and to the two `client` cases that run it; nothing else changed.
 A twentieth exception: `extension-account-recovery.jsonl` (audit A14, removing a guardian or
 Braavos 2FA, and Home's signability read) comes from Bramble
 `8a355ca047ef7f2bea829dfb7da4be4dca5d2c8a` (`fixtures/a14-account-recovery`, cut from `main` at
@@ -374,7 +376,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-tokens-upkeep.jsonl` | `mobile-parity-tokens-upkeep.ts` | `61048acae02c9123713f3aa309fc33a703e0d7744fa107a0ad746334a1a9290e` |
 | `extension-relay-signatures.jsonl` | `mobile-parity-relay-signatures.ts` | `ceb23a7cef5d0a49ba08f3f6c46c3090823fe3a35a213039cb53cbe7b374fce7` |
 | `extension-sponsored-deploy.jsonl` | `mobile-parity-sponsored-deploy/` | `0df25447d9871cf1b323d5a3b764d2dbd82a83da563d9b2814ee1473c98372bd` |
-| `extension-flags.jsonl` | `mobile-parity-flags/` | `e197021e015d36d757f78a69fcb9db7a858d39908f2ca801528fcaedb9d87c15` |
+| `extension-flags.jsonl` | `mobile-parity-flags/` | `3e79cff2732750a19f4b8bb16513680deb6f832f8755679a0f9915297bb4fb34` |
 | `extension-account-recovery.jsonl` | `mobile-parity-account-recovery/` | `ce72c30ba1333e7d3ae38be83bcf6e77ff11e72cbfc4c703b34dadf22d5248d9` |
 | `extension-own-accounts.jsonl` | `mobile-parity-own-accounts.ts` | `8c71144a4df56477b036ed988bcd486fde9f2b65dbd961ea47689cf3d981bd5a` |
 | `extension-address-import.jsonl` | `mobile-parity-address-import/` | `072244839e15dea14e0cdf6f87388fd0d1165fd33e68a6c35eda56d74dda9d3a` |

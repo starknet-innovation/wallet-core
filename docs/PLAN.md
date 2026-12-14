@@ -972,9 +972,8 @@ Items marked *proposed* are not agreed.
     only a co-owner's stale version found by recovery rather than import; confirm.
   - **Post-quantum accounts on mobile (P18).** Whether mobile ships Quantum protection at all
     before the contract audit (#1141) and the legal wording (#1178) clear, or only the v15
-    reader and the recovery and signing refusals that keep a protected account safe; and
-    whether mobile mirrors `pq.accounts` in `BUNDLED_FLAGS` (today an unknown flag, so the
-    publisher's toggle cannot reach mobile).
+    reader and the recovery and signing refusals that keep a protected account safe.
+    `pq.accounts` is mirrored (see Decisions).
   - **Ledger's own stale handle (P8).** Since #994 the extension maps its stale handle errors to
     `replug`; the core's `TransportFailure` has no kind that maps to `RejectionCode::Replug`, and
     its doc cites `THROWN_SIGNATURES`, which the extension no longer has.
@@ -1039,3 +1038,8 @@ Questions this plan once held open, now settled.
   Confirm is the acknowledgement of the reviewed escape; an undeployed account has nothing to
   remove; a 12-hour-limit revert ends as the node's error; the backup guardian is read once; the
   plan neither waits for the transaction nor re-reads the escape after it.
+- **`pq.accounts` on mobile** (P18, 2026-12-14). Mirrored in `BUNDLED_FLAGS` as the extension
+  bundles it, off with a remote `toggle`, so one publisher document drives both. A flag gates no
+  signing or restore, so the core refuses nothing by it; mobile has no create or signing path
+  for a protected account yet (recovery refuses one), and an app reads the flag as "on" only once
+  it ships one.
