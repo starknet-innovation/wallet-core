@@ -81,9 +81,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     exactly the signed cap and 0 < charged ≤ cap, from a receipt whose hash is the requested
     one; otherwise the cap stays. Generator owed (`gasless-charged-activity.ts`,
     `tx-reconcile.ts`).
-  - **A22 Activity row shape**: entries gain `chargedFeeRead: true` (and an outcome's
-    `chargedFee`); `ActivityLog`'s validator must accept the field before Phase 3 reads an
-    extension log.
+  - Done: **A22 Activity row shape**. Both validators accept `chargedFeeRead: true` (and refuse
+    any other value) and the log keeps it on rewrite; the outcome's `chargedFee` is A21's.
   - **P18 Post-quantum accounts**: the rest, in PLAN.md's order, after the open question on
     whether mobile ships it.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other

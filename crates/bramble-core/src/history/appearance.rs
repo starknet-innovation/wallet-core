@@ -153,6 +153,7 @@ mod tests {
             network: NetworkId::Sepolia,
             not_found_count: None,
             seen_on_chain: None,
+            charged_fee_read: None,
             origin: None,
             status: TxStatus::Pending,
             submitted_at: 1_752_501_900_000,

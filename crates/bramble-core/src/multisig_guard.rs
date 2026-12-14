@@ -81,6 +81,7 @@ pub(crate) fn journal(
         network_id: record.network_id.clone(),
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         // The one writer of this marker (`recordSubmittedActivity`, audit #163).
         origin: Some("wallet".into()),
         status: "pending".into(),

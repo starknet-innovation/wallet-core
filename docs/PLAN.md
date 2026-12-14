@@ -318,9 +318,9 @@ in STATUS.md, and its departures are recorded under the P-step below that owns i
 A sweep (2026-12-11) read every extension change from `eb7c649db` to Bramble `main` at
 `074424ed6` (47 merges). Nearly all of it is post-quantum accounts (Bramble #1140: #1142, #1143,
 #1176, #1179, #1181, #1193, #1200, #1201), which becomes P18 below. Outside it: the gasless
-charged fee (A21) and the activity row's new field (A22) are owed here; #1176's deployment
-journal already matches (the core files its pending row before the broadcast and drops it on a
-refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and side-panel behaviour with
+charged fee (A21) is owed here (the activity row's new field, A22, is read and kept); #1176's
+deployment journal already matches (the core files its pending row before the broadcast and drops
+it on a refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and side-panel behaviour with
 nothing to port, though #1185's first-run batch is worth checking against mobile's Ledger
 picker. Open items are in STATUS.md.
 

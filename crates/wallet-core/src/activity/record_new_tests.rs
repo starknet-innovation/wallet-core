@@ -28,6 +28,7 @@ fn deploy(scope: &str, hash: &str) -> Entry {
         network_id: "SN_SEPOLIA".into(),
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: "pending".into(),
         submitted_at: 1,
         summary: "Deploy account contract".into(),

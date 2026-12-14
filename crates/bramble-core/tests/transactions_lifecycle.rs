@@ -396,6 +396,7 @@ fn submitted_and_on_chain_rows_share_one_log() {
         network: NetworkId::Sepolia,
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: TxStatus::Accepted,
         submitted_at: 1,
         summary: "Received 2 STRK from 0x123".into(),

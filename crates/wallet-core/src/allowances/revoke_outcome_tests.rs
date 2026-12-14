@@ -37,6 +37,7 @@ fn entry(account_id: &str, network: NetworkId, hash: &str, status: TxStatus) -> 
         network,
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         origin: Some(ActivityOrigin::Wallet),
         status,
         submitted_at: 1,

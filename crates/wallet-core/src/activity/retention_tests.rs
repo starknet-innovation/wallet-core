@@ -28,6 +28,7 @@ fn row(scope: &str, n: u64, status: &str, at: u64) -> Entry {
         network_id: "SN_SEPOLIA".into(),
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: status.into(),
         submitted_at: at,
         summary: "Send 1.5 STRK to 0x1".into(),

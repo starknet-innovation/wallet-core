@@ -335,6 +335,7 @@ fn deploy_row(context: &SubmitContext, hash: &str, now: u64) -> Entry {
         network_id: context.account.network.catalog_id().into(),
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: "pending".into(),
         submitted_at: now,
         summary: DEPLOY_SUMMARY.into(),
