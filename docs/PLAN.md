@@ -262,7 +262,8 @@ Phases 0–2 are done; [STATUS.md](STATUS.md) has their PRs.
    gains it.
 3. **Extension adoption** (Bramble PRs to `main`), after [Parity](#parity), against a
    `bramble-core` that by then covers everything the extension does. Before it starts, the
-   extension must be on Krusty 3 with its key migration (STATUS.md, "Extension Krusty 3").
+   extension must be on Krusty 3 or later with its key migration (it is: Krusty 4.1.0, with the
+   ready-key drift check, checked 2026-12-14).
    1. **KMS swap**: pin the npm package; a thin `packages/platform/kms-bramble-core/` adapter maps
       the generated API onto `KmsPort` (snake to camel case is already done by the bindings;
       `CoreError` becomes `WalletError`); delete `packages/platform/kms-krusty` and the Krusty npm

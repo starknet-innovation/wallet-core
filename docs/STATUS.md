@@ -18,12 +18,12 @@ Written 2026-12-08, last updated 2026-12-14 (last extension sweep: Bramble `0744
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| P18 Post-quantum accounts | vault v15 reader in (#353, #354); recovery's refusal in review (#355–#357) | not started |
+| P18 Post-quantum accounts | vault v15 reader (#353, #354) and recovery's refusal (#355–#357) in; signing a protected account waits on the open question | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
 Parity means every row of #990's table on both apps, each proved by its generator. Phase 3 starts
-after that, and needs Extension Krusty 3 first. As of 2026-12-08 the pace is set by P15's
+after that; the extension is already on Krusty 4.1.0 with its key migration. As of 2026-12-08 the pace is set by P15's
 `CAPABILITIES` and the NFT legal review (3.1.1).
 
 ## Releases
@@ -194,7 +194,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
   (3.1.1).** Not yet ported: discovery for a watched multisig.
 - P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
-  model, scan and restore refusal #355–#357 in review.
+  model, scan and restore refusal #355–#357.
 
 ### P15 STRK20
 
