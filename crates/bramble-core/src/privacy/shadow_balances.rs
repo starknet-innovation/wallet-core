@@ -16,8 +16,8 @@
 //! it.
 
 use serde_json::Value;
-use wallet_core::js::felt::{same_felt, uint256_felts};
-use wallet_core::js::json::JsValue;
+use wallet_core::js::felt::same_felt;
+use wallet_core::privacy::readiness::decode_uint256;
 use wallet_core::privacy::shadow_reads::{
     get_shadow_accounts_body, judge_shadow_accounts, nonce_windows, ShadowAccountInfo,
     ShadowReadRefusal,
@@ -389,15 +389,7 @@ fn throttled(body: &str) -> bool {
 /// limbs below 2^128 is `INVALID_BALANCE` (`decodeUint256Response`).
 fn balance(body: &str, id: u64) -> Result<U256, &'static str> {
     match answer(body, id) {
-        Some(Answer::Result(Value::Array(items))) => {
-            let limb = |v: &Value| v.as_str().map(|text| JsValue::String(text.to_owned()));
-            match items.as_slice() {
-                [low, high] => uint256_felts(limb(low).as_ref(), limb(high).as_ref())
-                    .map(|(low, high)| U256 { high, low })
-                    .ok_or(INVALID_BALANCE),
-                _ => Err(INVALID_BALANCE),
-            }
-        }
+        Some(Answer::Result(Value::Array(items))) => decode_uint256(&items).ok_or(INVALID_BALANCE),
         Some(Answer::Result(_)) => Err(INVALID_BALANCE),
         Some(Answer::Error { .. }) | None => Err(BALANCES_UNAVAILABLE),
     }

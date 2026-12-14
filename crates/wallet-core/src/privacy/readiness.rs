@@ -122,7 +122,7 @@ impl Readiness {
             // `getClassHashAt` resolved: whatever it answered, the class is visible.
             (Some(Read::ClassHash), Some(Answer::Result(_))) => true,
             (Some(Read::Balance { required, .. }), Some(Answer::Result(Value::Array(items)))) => {
-                balance(&items).is_some_and(|held| held >= *required)
+                decode_uint256(&items).is_some_and(|held| held >= *required)
             }
             _ => false,
         };
@@ -132,7 +132,7 @@ impl Readiness {
 }
 
 /// `decodeUint256Response`: exactly two limbs, each a felt below 2^128.
-fn balance(items: &[Value]) -> Option<U256> {
+pub fn decode_uint256(items: &[Value]) -> Option<U256> {
     let [low, high] = items else {
         return None;
     };
