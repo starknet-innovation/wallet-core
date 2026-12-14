@@ -51,6 +51,9 @@ pub enum TransferDirection {
 pub struct ActivityEntry {
     pub account_id: String,
     pub amount: Option<String>,
+    /// A gasless row's receipt was read for its charge; only ever `Some(true)`, kept as read.
+    #[uniffi(default = None)]
+    pub charged_fee_read: Option<bool>,
     pub counterparty: Option<String>,
     /// Recorded where known: from the decoded transfer on discovered rows, `Out` on a send this
     /// wallet made. The feed reads it before the summary, whose token symbol a third party
@@ -188,6 +191,7 @@ mod tests {
             network,
             not_found_count: None,
             seen_on_chain: None,
+            charged_fee_read: None,
             origin: None,
             status: TxStatus::Accepted,
             submitted_at: 1_700_000_000_000,

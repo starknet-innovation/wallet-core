@@ -27,8 +27,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::observation;
-use super::retention;
+use super::{observation, retention};
 use crate::felt;
 use crate::history::activity_rules::{
     is_recorded_token_address, parse_direction, relay_execution, submitted_price, transaction_fee,
@@ -56,6 +55,9 @@ pub struct Entry {
     pub account_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
+    /// `chargedFeeRead` (A21): `true` only, kept as read; the core never sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charged_fee_read: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterparty: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,6 +123,7 @@ pub struct SyncRecord {
 }
 
 /// The whole log as read: scopes and sync records, both validated.
+#[derive(Default)]
 pub(super) struct Log {
     pub scopes: BTreeMap<String, Vec<Entry>>,
     pub sync: Vec<SyncRecord>,
@@ -181,6 +184,7 @@ pub(super) fn valid(entry: &Entry, scope: &str) -> bool {
             .as_ref()
             .is_none_or(|p| submitted_price(p).is_some())
         && entry.submitted_at < (1u64 << 53)
+        && entry.charged_fee_read != Some(false)
 }
 
 // The first free `activity.v1.corrupt-<n>.json` takes the file. A slot whose read fails counts
@@ -214,14 +218,10 @@ impl<'a> ActivityLog<'a> {
     pub(super) fn load_log(&mut self) -> Log {
         self.stuck = false;
         let storage = self.storage;
-        let empty = || Log {
-            scopes: BTreeMap::new(),
-            sync: Vec::new(),
-        };
         // No file reads as empty; a file that cannot be read is set aside like an invalid one. The
         // size bound is checked on the bytes read, since `Storage` reports no size first.
         let bytes = match storage.read(ACTIVITY_FILE) {
-            Ok(None) => return empty(),
+            Ok(None) => return Log::default(),
             Ok(Some(bytes)) => Some(bytes),
             Err(_) => None,
         };
@@ -231,7 +231,7 @@ impl<'a> ActivityLog<'a> {
             .filter(|parsed| parsed.version == 1);
         let Some(parsed) = parsed else {
             self.stuck = !quarantine(storage);
-            return empty();
+            return Log::default();
         };
         let sync = parsed
             .sync

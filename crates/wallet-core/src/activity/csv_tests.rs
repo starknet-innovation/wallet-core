@@ -34,6 +34,7 @@ fn entry() -> ActivityEntry {
         network: NetworkId::Mainnet,
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         origin: None,
         status: TxStatus::Pending,
         submitted_at: 1_700_000_000_000,

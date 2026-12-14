@@ -126,6 +126,7 @@ fn hostile_pages_never_evict_the_wallets_own_rows() {
             origin: Some(ActivityOrigin::Wallet),
             relay: None,
             seen_on_chain: Some(true),
+            charged_fee_read: None,
             status: TxStatus::Accepted,
             submitted_at: 1_700_000_000_000 + i,
             submitted_price: None,

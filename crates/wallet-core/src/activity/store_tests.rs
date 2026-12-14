@@ -25,6 +25,7 @@ fn entry(hash: &str, at: u64) -> Entry {
         network_id: "SN_SEPOLIA".into(),
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: "pending".into(),
         submitted_at: at,
         summary: "Send 1.5 STRK to 0x1…0x1".into(),
@@ -411,6 +412,7 @@ fn an_observation_reaches_every_leg_of_a_transaction() {
         network: crate::NetworkId::Sepolia,
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         status: TxStatus::Accepted,
         submitted_at: 1,
         summary: format!("Received 1 {token} from 0x5"),
@@ -434,4 +436,50 @@ fn an_observation_reaches_every_leg_of_a_transaction() {
         .list(SCOPE)
         .iter()
         .all(|e| e.finalized_on_l1 == Some(true)));
+}
+
+// A22: the extension's `chargedFeeRead` is `true` or absent. Both validators take `true` and
+// refuse anything else, and an observation rewrites the row without losing it.
+#[test]
+fn charged_fee_read_is_true_or_absent_and_survives_a_rewrite() {
+    use crate::history::activity::entry_from_json;
+    let flagged = |value: serde_json::Value, hash: &str| {
+        let mut row = serde_json::to_value(entry(hash, 1)).unwrap();
+        row["chargedFeeRead"] = value;
+        row
+    };
+    let rows = [
+        flagged(true.into(), "0xa1"),
+        flagged(false.into(), "0xa2"),
+        flagged("true".into(), "0xa3"),
+    ];
+    for (row, ok) in rows.iter().zip([true, false, false]) {
+        let typed = crate::js::json::parse(&row.to_string()).unwrap();
+        assert_eq!(entry_from_json(&typed).is_some(), ok, "{row}");
+    }
+    let file = serde_json::json!({"version": 1, "scopes": {SCOPE: rows}});
+    let storage = Memory::default();
+    storage
+        .write(ACTIVITY_FILE, file.to_string().as_bytes())
+        .unwrap();
+    let mut log = ActivityLog::new(&storage);
+    let hashes = |log: &mut ActivityLog| {
+        log.list(SCOPE)
+            .into_iter()
+            .map(|e| e.hash)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hashes(&mut log), ["0xa1"]);
+    assert_eq!(
+        log.observe(SCOPE, &Felt::from(0xa1u8), found(TxStatus::Accepted)),
+        Some(TxStatus::Accepted)
+    );
+    let stored = String::from_utf8(storage.read(ACTIVITY_FILE).unwrap().unwrap()).unwrap();
+    assert!(stored.contains(r#""chargedFeeRead":true"#), "{stored}");
+    let row = log.list(SCOPE).remove(0);
+    assert_eq!(
+        (row.status.as_str(), row.charged_fee_read),
+        ("accepted", Some(true))
+    );
+    assert_eq!(log.scope(SCOPE)[0].charged_fee_read, Some(true));
 }

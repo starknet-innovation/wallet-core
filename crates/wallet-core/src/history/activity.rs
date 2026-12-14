@@ -75,6 +75,9 @@ pub struct SubmittedPrice {
 pub struct ActivityEntry {
     pub account_id: String,
     pub amount: Option<String>,
+    /// `chargedFeeRead`: a gasless row's receipt was read for its charge (A21). Only ever
+    /// `Some(true)`; the core keeps it and never sets it.
+    pub charged_fee_read: Option<bool>,
     pub counterparty: Option<String>,
     /// Recorded where known: from the decoded transfer on discovered rows, `Out` on a send this
     /// wallet made. The feed reads it before the summary, whose token symbol a third party
@@ -125,6 +128,7 @@ pub fn is_activity_entry(entry: &ActivityEntry) -> bool {
         && optional_detail(entry.token.as_ref())
         && is_recorded_token_address(entry.token_address.as_deref(), entry.token.as_deref())
         && entry.not_found_count.is_none_or(|n| n <= MAX_SAFE_INTEGER)
+        && entry.charged_fee_read != Some(false)
 }
 
 pub fn entry_to_json(entry: &ActivityEntry) -> Value {
@@ -132,6 +136,9 @@ pub fn entry_to_json(entry: &ActivityEntry) -> Value {
     map.insert("accountId".into(), json!(entry.account_id));
     if let Some(v) = &entry.amount {
         map.insert("amount".into(), json!(v));
+    }
+    if let Some(v) = entry.charged_fee_read {
+        map.insert("chargedFeeRead".into(), json!(v));
     }
     if let Some(v) = &entry.counterparty {
         map.insert("counterparty".into(), json!(v));
@@ -198,9 +205,10 @@ fn safe_count(value: &JsValue) -> Option<u64> {
 
 /// Reads a stored or fixture entry; `None` unless it passes `isActivityEntry`.
 pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
-    const KEYS: [&str; 22] = [
+    const KEYS: [&str; 23] = [
         "accountId",
         "amount",
+        "chargedFeeRead",
         "counterparty",
         "direction",
         "failureNotice",
@@ -256,6 +264,11 @@ pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
     let entry = ActivityEntry {
         account_id: text("accountId")?,
         amount: optional_text("amount")?,
+        charged_fee_read: match value.get("chargedFeeRead") {
+            None => None,
+            Some(JsValue::Bool(b)) => Some(*b),
+            Some(_) => return None,
+        },
         counterparty: optional_text("counterparty")?,
         direction: match optional_text("direction")? {
             None => None,
@@ -359,6 +372,7 @@ pub fn on_chain_activity_entry(
         network,
         not_found_count: None,
         seen_on_chain: None,
+        charged_fee_read: None,
         origin: None,
         status: TxStatus::Accepted,
         submitted_at: timestamp_ms,
