@@ -77,6 +77,7 @@ fn kind(card: &DappCard) -> &'static str {
         DappCard::Strk20Balances { .. } => "strk20-balances",
         DappCard::Strk20ShadowCommitment { .. } => "strk20-shadow-commitment",
         DappCard::Strk20Invoke { .. } => "strk20-invoke",
+        DappCard::Strk20Notice { .. } => "strk20-unavailable",
     }
 }
 

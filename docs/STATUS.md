@@ -204,7 +204,9 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   review and mutation testing #204; on `main` through #186. Fixtures #194 (Bramble #1075).
 - Submission: `send::proof_invoke` #223, Argent and Braavos #228 (Bramble #1084, #1088); the
   maturity store #229; preparation (`extension-strk20-prepare.jsonl`); spend progress #266; dapp
-  balances, shadow commitment, invoke and `register` #240–#242.
+  balances, shadow commitment, invoke and `register` #240–#242. A shadow invoke card's structured
+  facts (`Strk20ShadowInvokeReview`) and the no-anonymizer and record-limit close-only notice
+  (`DappCard::Strk20Notice`), for Bramble #1219 (C3).
 - Live smoke (#208, #226): Stage A passed on mainnet 2026-11-27 (`register`, `register-deposit`),
   Stage B 2026-11-30 (a 0.1 STRK `register-deposit`, block 18770633; network fee 2.67 STRK, pool
   fee 4.5 STRK flat). The relayed private send and unshield and the sponsored shield still need a

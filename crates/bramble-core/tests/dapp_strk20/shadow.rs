@@ -13,9 +13,10 @@ use starknet_wallet_core::{compute_channel_key, felt, Felt, SecretFelt};
 use crate::common::dapp::{code, connected, NOW, SITE};
 use crate::wallet_privacy_support::{account_id, wallet, MAINNET_CHAIN, PASSWORD, PHRASE};
 
-const ANONYMIZER: &str = "0x4f33230dc57855c6e7eabe66dfa0fde82c5458fd0e54827cdb7cb4c474888a7";
-const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
-const LABEL: &str = "checkout";
+pub(super) const ANONYMIZER: &str =
+    "0x4f33230dc57855c6e7eabe66dfa0fde82c5458fd0e54827cdb7cb4c474888a7";
+pub(super) const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
+pub(super) const LABEL: &str = "checkout";
 const NONCE: Felt = Felt::ONE;
 
 #[test]
@@ -314,7 +315,7 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
     }
 }
 
-fn expect_rpc(step: DappStrk20Step, wanted: Strk20ProofPurpose) -> u64 {
+pub(super) fn expect_rpc(step: DappStrk20Step, wanted: Strk20ProofPurpose) -> u64 {
     let DappStrk20Step::Prepare {
         step: Strk20ProofStep::Rpc { id, purpose, .. },
         ..
@@ -329,7 +330,7 @@ fn expect_rpc(step: DappStrk20Step, wanted: Strk20ProofPurpose) -> u64 {
     id
 }
 
-fn viewing_public() -> (String, String) {
+pub(super) fn viewing_public() -> (String, String) {
     bramble_core::testing::strk20_viewing_public_key(PHRASE, Ladder::Account, 0, NetworkId::Mainnet)
         .unwrap()
 }
@@ -348,7 +349,7 @@ fn commitment(account: &str, pool: &str, origin: &str) -> String {
     ))
 }
 
-fn empty_walk() -> Value {
+pub(super) fn empty_walk() -> Value {
     json!({
         "block_ref":7000, "channels":[], "notes":[], "subchannels":[],
         "cursor":{"channel_discovery_complete":true}

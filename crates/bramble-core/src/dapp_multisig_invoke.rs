@@ -114,7 +114,7 @@ fn multisig_account(
 }
 
 /// The frozen form of a reviewed call.
-fn frozen(call: &Call) -> MultisigCall {
+pub(crate) fn frozen(call: &Call) -> MultisigCall {
     MultisigCall {
         calldata: call.calldata.iter().map(felt::canonical).collect(),
         contract_address: felt::canonical(&call.contract_address),
