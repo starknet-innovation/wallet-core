@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-14 (last extension sweep: Bramble `074424ed6`).
+Written 2026-12-08, last updated 2026-12-15 (last extension sweep: Bramble `074424ed6`).
 
 ## Status
 
@@ -28,9 +28,12 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.19.0` (2026-12-11,
-#329, #335–#349: Krusty 4.2.0, wrap verification, 4c's typed-data relay, A3's multisig submit, A6's
-STRK20 shares and A12's estimate code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.20.0` (2026-12-15,
+#351–#368: the vault v15 reader, P18's recovery refusal, A21–A22's gasless charged fee, the STRK20
+capability gate, the Shadow accounts reads and sweep, shadow-invoke review facts and the multisig
+STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
+verification, 4c's typed-data relay, A3's multisig submit, A6's STRK20 shares and A12's estimate
+code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
@@ -58,6 +61,13 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   A15a–c, A16, A17, A18, A11, A6's Nostr share, A7's rename and A9's connected sites. Run sponsored
   deployment once on Sepolia before enabling it, as the extension asks. The multisig STRK20 share
   APIs and 4c's relay invites wait for mobile's multisig STRK20 screen.
+- **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
+  Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
+  account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
+  their `strk20Capabilities()` field is off: gate screens on it, and route the DEBUG writes switch
+  through `debugSetPrivacyCapabilities`. New: `prepareStrk20ShadowBalances`,
+  `prepareStrk20ShadowSweep`, `discardMultisigStrk20Callset`, and `Strk20CallSetReview`'s
+  `proposedIntentId` and `change`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
