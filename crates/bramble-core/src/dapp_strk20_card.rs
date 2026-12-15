@@ -10,6 +10,7 @@ use wallet_core::Felt;
 
 use crate::dapp::strk20_invoke_request::InvokeRequest;
 use crate::dapp_cards::DappCard;
+use crate::dapp_multisig_invoke::frozen;
 use crate::dapp_session::DappSession;
 use crate::privacy::private_invoke;
 use crate::{felt, MultisigCall, NetworkId};
@@ -151,12 +152,13 @@ pub(crate) fn shadow_review(
             .iter()
             .find(|info| felt::parse(&info.address).as_ref() == Some(token))
             .map(|info| info.symbol.clone());
-        let recipient = felt::canonical(recipient);
         let entry = Strk20SettledToken { address, symbol };
+        let mine = recipient == own;
+        let recipient = felt::canonical(recipient);
         match settlements.iter_mut().find(|s| s.recipient == recipient) {
             Some(group) => group.tokens.push(entry),
             None => settlements.push(Strk20ShadowSettlement {
-                own: felt::parse(&recipient).as_ref() == Some(own),
+                own: mine,
                 recipient,
                 tokens: vec![entry],
             }),
@@ -175,14 +177,7 @@ pub(crate) fn shadow_review(
                 amount: amount.to_string(),
             },
         },
-        calls: calls
-            .iter()
-            .map(|call| MultisigCall {
-                calldata: call.calldata.iter().map(felt::canonical).collect(),
-                contract_address: felt::canonical(&call.contract_address),
-                entrypoint: call.entrypoint.clone(),
-            })
-            .collect(),
+        calls: calls.iter().map(frozen).collect(),
     })
 }
 
