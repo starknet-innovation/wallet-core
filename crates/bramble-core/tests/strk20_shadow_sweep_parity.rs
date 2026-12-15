@@ -250,7 +250,8 @@ fn quote(id: u64) -> Value {
 }
 
 /// The answer the handler gives for a step, in the extension's shape where it has one.
-fn replay(header: &Value, case: &Value) -> usize {
+/// `stray`: confirm again once the relay write is out, which must leave its outcome unknown.
+fn replay(header: &Value, case: &Value, stray: bool) -> usize {
     let id = text(&case["id"]);
     let run = Run::new(case);
     let message = &case["message"];
@@ -426,6 +427,11 @@ fn replay(header: &Value, case: &Value) -> usize {
                 assert_eq!(ours, after, "{id}: scopes after review");
                 sweep.confirm(SUBMITTED_AT).unwrap()
             }
+            Step::RelayExecute { .. } if stray => {
+                let unknown = matches!(sweep.confirm(SUBMITTED_AT).unwrap(), Step::OutcomeUnknown);
+                assert!(unknown && !sweep.cancel(), "{id}");
+                return usize::MAX;
+            }
             Step::RelayExecute { request } => {
                 let reply = json!({"jsonrpc": "2.0", "id": request.id,
                     "result": {"transaction_hash": text(&case["executed"]["transactionHash"])}});
@@ -481,7 +487,14 @@ fn every_recorded_sweep_runs_through_the_wallet_as_the_extension() {
     let header = &lines[0];
     let sweeps: Vec<&Value> = lines.iter().filter(|l| l["kind"] == "sweep").collect();
     assert_eq!(sweeps.len(), 8);
-    let exchanged: usize = sweeps.iter().map(|case| replay(header, case)).sum();
+    let exchanged: usize = sweeps.iter().map(|case| replay(header, case, false)).sum();
     // The twin-token line's 4 exchanges are `shadow_sweep_tests`' alone.
     assert_eq!(exchanged, 12);
+}
+
+#[test]
+fn a_second_confirm_after_the_relay_write_leaves_its_outcome_unknown() {
+    let lines = lines();
+    let case = lines.iter().find(|l| !l["executed"].is_null()).unwrap();
+    assert_eq!(replay(&lines[0], case, true), usize::MAX);
 }

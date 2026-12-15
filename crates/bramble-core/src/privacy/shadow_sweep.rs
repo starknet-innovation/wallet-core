@@ -173,7 +173,7 @@ impl Strk20ShadowSweep {
         self.step(|sweep, core| match &mut sweep.phase {
             Phase::Invoke { invoke, .. } => {
                 let step = invoke.confirm(core, unix_ms);
-                sweep.on_invoke(core, step, false)
+                sweep.on_invoke(core, step)
             }
             _ => sweep.fail(PREPARATION_FAILED),
         })
@@ -198,21 +198,27 @@ impl Strk20ShadowSweep {
             sweep.phase = Phase::Closed;
             sweep
         });
+        // A relay write already handed off still settles as unknown, never as refused, whatever
+        // call ends the sweep.
+        let dispatched = sweep.dispatched();
         let core = self.core.upgrade();
         let current = core
             .as_ref()
             .filter(|core| core.session_generation() == Some(sweep.acting.generation));
         let Some(core) = current else {
-            let dispatched = sweep.dispatched();
             sweep.phase = Phase::Closed;
-            // A relay write already handed off still settles as unknown, never as refused.
             return if dispatched {
                 Ok(Strk20ShadowSweepStep::OutcomeUnknown)
             } else {
                 Err(CoreError::Locked)
             };
         };
-        Ok(f(&mut sweep, core))
+        Ok(match f(&mut sweep, core) {
+            Strk20ShadowSweepStep::Failed { .. } if dispatched => {
+                Strk20ShadowSweepStep::OutcomeUnknown
+            }
+            step => step,
+        })
     }
 }
 
@@ -318,14 +324,13 @@ impl Sweep {
                 held,
                 balances,
             } => {
-                let dispatched = invoke.dispatched();
                 let step = invoke.advance(core, &self.origin, reply);
                 self.phase = Phase::Invoke {
                     invoke,
                     held,
                     balances,
                 };
-                self.on_invoke(core, step, dispatched)
+                self.on_invoke(core, step)
             }
             _ => self.fail(PREPARATION_FAILED),
         }
@@ -355,15 +360,10 @@ impl Sweep {
             held,
             balances,
         };
-        self.on_invoke(core, step, false)
+        self.on_invoke(core, step)
     }
 
-    fn on_invoke(
-        &mut self,
-        core: &WalletCore,
-        step: Option<InvokeStep>,
-        dispatched: bool,
-    ) -> Strk20ShadowSweepStep {
+    fn on_invoke(&mut self, core: &WalletCore, step: Option<InvokeStep>) -> Strk20ShadowSweepStep {
         match step {
             Some(InvokeStep::Proof(step)) => Strk20ShadowSweepStep::Prepare { step },
             Some(InvokeStep::Quote(request)) => Strk20ShadowSweepStep::RelayQuote { request },
@@ -374,10 +374,6 @@ impl Sweep {
                 Strk20ShadowSweepStep::Submitted {
                     transaction_hash: felt::canonical(&hash),
                 }
-            }
-            None if dispatched => {
-                self.phase = Phase::Closed;
-                Strk20ShadowSweepStep::OutcomeUnknown
             }
             None => self.fail(PREPARATION_FAILED),
         }
