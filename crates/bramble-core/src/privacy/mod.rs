@@ -25,6 +25,7 @@ pub(crate) mod proof_steps;
 mod proof_submission;
 pub(crate) mod shadow;
 pub(crate) mod shadow_balances;
+pub(crate) mod shadow_commitment;
 pub(crate) mod shadow_sweep;
 mod shield;
 pub(crate) mod shield_plan;

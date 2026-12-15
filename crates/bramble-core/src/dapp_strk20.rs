@@ -21,7 +21,7 @@ pub(crate) use crate::dapp_strk20_card::{Strk20Card, Strk20Request};
 use crate::privacy::private_invoke::{
     self, InvokeStep, PrivateInvoke, Strk20InvokeFee, Strk20RelayRequest,
 };
-use crate::privacy::shadow::{CommitmentRead, CommitmentStep};
+use crate::privacy::shadow_commitment::{CommitmentRead, CommitmentStep};
 use crate::wallet::guard;
 use crate::{
     felt, NetworkId, PrivacyReadPlan, PrivacyReply, PrivacyStep, SendStep, StepReply,
