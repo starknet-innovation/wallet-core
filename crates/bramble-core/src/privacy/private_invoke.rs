@@ -34,9 +34,10 @@ pub(crate) use policy::poisoned;
 mod submission;
 #[path = "private_invoke_transport.rs"]
 mod transport;
+pub(crate) use transport::set_time;
 pub(crate) use transport::summaries;
 pub use transport::Strk20RelayRequest;
-use transport::{http_reply, pool_fee, read_felt, rpc_reply, rpc_step, set_time, Request};
+use transport::{http_reply, pool_fee, read_felt, rpc_reply, rpc_step, Request};
 
 #[derive(uniffi::Record)]
 pub struct Strk20InvokeFee {
@@ -101,6 +102,8 @@ pub(crate) struct PrivateInvoke {
     keys: BTreeMap<Felt, Felt>,
     /// The host's Unix time at confirmation: the activity row's submission time.
     confirmed_at: u64,
+    /// The wallet's own shadow sweep (`shadow_sweep`), not a site's request: no grant to hold.
+    sweep: bool,
 }
 
 impl PrivateInvoke {
@@ -157,7 +160,20 @@ impl PrivateInvoke {
             prep: None,
             keys: BTreeMap::new(),
             confirmed_at: 0,
+            sweep: false,
         })
+    }
+
+    /// This invoke as the wallet's own shadow sweep: its origin only binds the shadow account,
+    /// no site grant is rechecked, and its activity row is the sweep's.
+    pub(crate) fn wallet_sweep(mut self) -> Self {
+        self.sweep = true;
+        self
+    }
+
+    /// The site whose grant every key use and the relay handoff recheck; none for a sweep.
+    fn site<'a>(&self, origin: &'a str) -> Option<&'a str> {
+        (!self.sweep).then_some(origin)
     }
 
     pub(crate) fn dispatched(&self) -> bool {
@@ -316,7 +332,11 @@ impl PrivateInvoke {
                     let hash_text = felt::canonical(&hash);
                     let mut entry =
                         activity::relayed(account, network, &hash_text, self.confirmed_at);
-                    entry.summary = activity::private_invoke(origin, self.actions.len());
+                    entry.summary = if self.sweep {
+                        activity::SHADOW_SWEEP.into()
+                    } else {
+                        activity::private_invoke(origin, self.actions.len())
+                    };
                     with_log(&core.data_dir, |log| log.record(entry));
                 }
                 InvokeStep::Submitted(hash)
@@ -432,7 +452,7 @@ impl PrivateInvoke {
             core,
             acting: &self.acting,
             maturity: &self.maturity,
-            dapp_origin: Some(origin),
+            dapp_origin: self.site(origin),
             keys: self
                 .keys
                 .iter()

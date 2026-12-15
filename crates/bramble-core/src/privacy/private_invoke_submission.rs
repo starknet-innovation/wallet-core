@@ -30,7 +30,7 @@ impl PrivateInvoke {
                 &self.acting.account_id,
                 &felt::canonical(&self.acting.network.chain_id()),
                 &felt::canonical(&self.route.pool),
-                Some(origin),
+                self.site(origin),
             )
             .ok()?;
         let own = wallet_core::stark_public_key(&key)
@@ -78,6 +78,7 @@ impl PrivateInvoke {
                 core,
                 &self.acting,
                 self.scope.pool,
+                self.site(origin),
                 origin,
                 label,
                 Some(*nonce),
@@ -96,7 +97,7 @@ impl PrivateInvoke {
                         core.data_dir(),
                         session,
                         &self.acting.account_id,
-                        Some(origin),
+                        self.site(origin),
                     )
                 {
                     return Err(CoreError::Locked);

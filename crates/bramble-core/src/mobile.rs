@@ -219,6 +219,9 @@ pub use privacy::shadow_balances::{
     Strk20ShadowAccountBalance, Strk20ShadowAccountEntry, Strk20ShadowBalanceStep,
     Strk20ShadowBalances,
 };
+pub use privacy::shadow_sweep::{
+    Strk20ShadowSweep, Strk20ShadowSweepReview, Strk20ShadowSweepStep,
+};
 pub use privacy::shield_plan::{Strk20ShieldPlan, Strk20ShieldReview, Strk20ShieldStep};
 pub use privacy::spend::Strk20SpendSession;
 pub use privacy::spend_types::{

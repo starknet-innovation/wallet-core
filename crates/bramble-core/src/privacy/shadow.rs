@@ -21,6 +21,7 @@ use super::shadow_balances::{
 };
 use super::types::{PrivacyError, PrivacyReply};
 use crate::dapp_multisig::still_granted;
+use crate::portfolio::model::TokenConfig;
 use crate::portfolio::tokens::TokenPreferences;
 use crate::rpc_request::RpcResponse;
 use crate::send::wallet_ext::PlanAccount;
@@ -148,48 +149,95 @@ impl WalletCore {
         label: String,
         preferences: Arc<TokenPreferences>,
     ) -> Result<Arc<Strk20ShadowBalanceRead>, CoreError> {
-        let refused = |reason: &str| CoreError::InvalidInput {
-            reason: reason.into(),
-        };
         if !is_wallet_origin(&origin) || !is_shadow_dapp_name(&label) {
             return Err(refused(INVALID_REQUEST));
         }
-        let (acting, route, _) =
-            account_scope(&self, &account_id).map_err(|error| match error {
-                PrivacyError::Locked => CoreError::Locked,
-                _ => refused(BALANCES_UNAVAILABLE),
-            })?;
-        let chain = felt::canonical(&acting.network.chain_id());
-        let pool = felt::canonical(&route.pool);
-        let records: Vec<ShadowScope> = self.with_session(true, |session| {
-            let records = &session.payload.kept.shadow_account_scopes;
-            Ok(scopes_of(records, &account_id, &chain, &pool)
-                .cloned()
-                .collect())
-        })?;
-        let configured = active_anonymizer(acting.network);
-        let target =
-            shadow_target(&records, &origin, &label, configured.as_ref(), None).map_err(refused)?;
-        let (anonymizer, scope) = configured
-            .zip(shadow_dapp_name(&origin, &label))
-            .ok_or_else(|| refused(BALANCES_UNAVAILABLE))?;
-        let key = self
-            .plan_viewing_key_bound(acting.generation, &account_id, &chain, &pool, None)
-            .map_err(|error| match error {
-                CoreError::Locked => CoreError::Locked,
-                _ => refused(BALANCES_UNAVAILABLE),
-            })?;
-        let partial = scope_commitment(&acting.account.address, &key, &anonymizer, &scope, None);
-        drop(key);
-        let tokens = preferences.tracked(acting.network);
-        let tokens = tokens.into_iter().map(|tracked| tracked.token).collect();
-        let read = ShadowBalanceRead::new(anonymizer, partial, target, tokens).map_err(refused)?;
+        let opened = open_scope_read(
+            &self,
+            &account_id,
+            (&origin, &label),
+            None,
+            &preferences,
+            BALANCES_UNAVAILABLE,
+        )?;
         Ok(Arc::new(Strk20ShadowBalanceRead {
             core: Arc::downgrade(&self),
-            generation: acting.generation,
-            read: Mutex::new(read),
+            generation: opened.acting.generation,
+            read: Mutex::new(opened.read),
         }))
     }
+}
+
+pub(super) fn refused(reason: &str) -> CoreError {
+    CoreError::InvalidInput {
+        reason: reason.into(),
+    }
+}
+
+/// A scope read [`open_scope_read`] opened, with what a sweep acts on.
+pub(super) struct ScopeRead {
+    pub acting: PlanAccount,
+    pub route: config::Route,
+    /// The scope's recorded nonces.
+    pub recorded: Vec<Felt>,
+    /// The network's tracked tokens, in stored order.
+    pub tokens: Vec<TokenConfig>,
+    pub read: ShadowBalanceRead,
+}
+
+/// Opens the read of the recorded scope of `site` (origin, label) on an unlocked wallet
+/// account's chain and pool: at its recorded nonces and the scan window, or exactly `nonces` (a
+/// sweep's). The viewing key is used here once, for the partial commitment. Refusals carry the
+/// extension's text; anything without one is `fallback`.
+pub(super) fn open_scope_read(
+    core: &WalletCore,
+    account_id: &str,
+    (origin, label): (&str, &str),
+    nonces: Option<&[Felt]>,
+    preferences: &TokenPreferences,
+    fallback: &'static str,
+) -> Result<ScopeRead, CoreError> {
+    let (acting, route, _) = account_scope(core, account_id).map_err(|error| match error {
+        PrivacyError::Locked => CoreError::Locked,
+        _ => refused(fallback),
+    })?;
+    let chain = felt::canonical(&acting.network.chain_id());
+    let pool = felt::canonical(&route.pool);
+    let records: Vec<ShadowScope> = core.with_session(true, |session| {
+        let records = &session.payload.kept.shadow_account_scopes;
+        Ok(scopes_of(records, account_id, &chain, &pool)
+            .cloned()
+            .collect())
+    })?;
+    let configured = active_anonymizer(acting.network);
+    let target =
+        shadow_target(&records, origin, label, configured.as_ref(), nonces).map_err(refused)?;
+    let (anonymizer, scope) = configured
+        .zip(shadow_dapp_name(origin, label))
+        .ok_or_else(|| refused(fallback))?;
+    let key = core
+        .plan_viewing_key_bound(acting.generation, account_id, &chain, &pool, None)
+        .map_err(|error| match error {
+            CoreError::Locked => CoreError::Locked,
+            _ => refused(fallback),
+        })?;
+    let partial = scope_commitment(&acting.account.address, &key, &anonymizer, &scope, None);
+    drop(key);
+    let tokens: Vec<TokenConfig> = preferences
+        .tracked(acting.network)
+        .into_iter()
+        .map(|tracked| tracked.token)
+        .collect();
+    let recorded = target.recorded.clone();
+    let read =
+        ShadowBalanceRead::new(anonymizer, partial, target, tokens.clone()).map_err(refused)?;
+    Ok(ScopeRead {
+        acting,
+        route,
+        recorded,
+        tokens,
+        read,
+    })
 }
 
 fn unavailable() -> CoreError {
@@ -198,10 +246,13 @@ fn unavailable() -> CoreError {
     }
 }
 
+/// Records `nonce` (or only the scope) under `origin` and `label` in the vault. `grant`: the site
+/// whose grant must still hold, `None` for the wallet's own sweep.
 pub(super) fn record_scope(
     core: &WalletCore,
     acting: &PlanAccount,
     pool: Felt,
+    grant: Option<&str>,
     origin: &str,
     label: &str,
     nonce: Option<Felt>,
@@ -220,7 +271,7 @@ pub(super) fn record_scope(
     };
     core.with_session(false, |session| {
         if core.lock_epoch.load(Ordering::SeqCst) != acting.generation
-            || !still_granted(core.data_dir(), session, &acting.account_id, Some(origin))
+            || !still_granted(core.data_dir(), session, &acting.account_id, grant)
             || session.payload.record(&acting.account_id).is_none()
         {
             return Err(CoreError::Locked);
@@ -412,6 +463,7 @@ impl CommitmentRead {
                             core,
                             &self.acting,
                             self.route.pool,
+                            Some(origin),
                             origin,
                             &self.label,
                             self.nonce,
