@@ -26,6 +26,7 @@ use super::super::types::{PrivacyError, PrivacyReply};
 use super::store::{Continuation, HeldFee};
 use super::wire::{Call, Request, State, Strk20CallSetKind};
 use super::{card, maturity, refused, Authorization, CoreError, Record, Route, Store, WalletCore};
+use crate::privacy::private_invoke::set_time;
 use crate::strk20::MULTISIG_STRK20_REDACTED_FELT as MARKER;
 use crate::{felt, multisig_constants};
 
@@ -302,13 +303,7 @@ impl Strk20CallSetPreparation {
             }
             (Stage::Preparing, _) => {
                 let mut current = std::mem::replace(reply, PrivacyReply::Start { now_ms: now });
-                match &mut current {
-                    PrivacyReply::Start { now_ms }
-                    | PrivacyReply::WaitElapsed { now_ms }
-                    | PrivacyReply::Http { now_ms, .. }
-                    | PrivacyReply::Rpc { now_ms, .. }
-                    | PrivacyReply::TransportFailure { now_ms, .. } => *now_ms = now,
-                }
+                set_time(&mut current, now);
                 running.preparation.advance(host, current)
             }
             _ => return Err(PrivacyError::OutOfOrder.into()),
