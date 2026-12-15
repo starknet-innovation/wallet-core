@@ -85,7 +85,7 @@ pub struct Strk20ShadowInvokeReview {
     pub origin: String,
     /// The site's scope label (`dapp_name`), bound to the origin before proving.
     pub label: String,
-    /// The shadow account's nonce: the card's "#<nonce>" (always below 2^64 - 1).
+    /// The shadow account's nonce: the card's `#<nonce>` (always below 2^64 - 1).
     pub nonce: u64,
     /// The anonymizer the calls run through, canonical hex; bound into the approval.
     pub anonymizer: String,
