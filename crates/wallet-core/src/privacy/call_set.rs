@@ -154,6 +154,35 @@ pub fn authorized_aggregate(
     }
 }
 
+/// The notes a co-signer's CallSet returns to the account (the extension's "Keep {amount} in
+/// this multisig" lines, `reviewMultisigStrk20Calls`), as `(token, amount)` in decoded order.
+/// `None` unless the redacted calldata restores under `key` and hashes to `digest`. Display only:
+/// the caller still binds the CallSet to its review with `held::matches_call_set` or
+/// `held::relay_call_set_fee`.
+pub fn call_set_change(
+    scope: &super::held::CallSetScope,
+    redacted: &[Felt],
+    key: &SecretFelt,
+    marker: &Felt,
+    digest: &Felt,
+) -> Option<Vec<(Felt, Felt)>> {
+    use super::pool_actions::PoolAction;
+    let decoded = super::held::decoded_call_set(scope, redacted, key, marker, digest)?;
+    Some(
+        decoded
+            .into_iter()
+            .filter_map(|action| match action {
+                PoolAction::Note {
+                    recipient,
+                    token,
+                    amount,
+                } if recipient == scope.account => Some((token, amount)),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

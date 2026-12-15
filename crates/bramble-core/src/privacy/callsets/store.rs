@@ -27,6 +27,10 @@ pub(super) struct Continuation {
     /// journal, not this flag, is what stops a second write.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) submitted: bool,
+    /// The account intent this proof was frozen into (the extension's proof record `intentId`).
+    /// Kept with the proof, and forgotten with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) intent: Option<String>,
 }
 
 /// A frozen relay fee withdrawal: canonical felts and a decimal amount.
@@ -159,6 +163,42 @@ impl Store {
         if !held.submitted {
             held.submitted = true;
             public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// Links a proved account action to the intent it was proposed as.
+    pub(super) fn mark_proposed(
+        &mut self,
+        dir: &Path,
+        id: &str,
+        intent: &str,
+    ) -> Result<(), CoreError> {
+        let held = self
+            .rows
+            .iter_mut()
+            .find(|row| row.authorization.id == id)
+            .and_then(|row| row.held.as_mut())
+            .filter(|held| held.proved)
+            .ok_or_else(|| refused("STRK20 CallSet proof not found"))?;
+        if held.intent.as_deref() != Some(intent) {
+            held.intent = Some(intent.into());
+            public_store::write(dir, FILE, self)?;
+        }
+        Ok(())
+    }
+
+    /// Removes the row `id` and its proof file, if it has one.
+    pub(super) fn discard(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
+        let index = self
+            .rows
+            .iter()
+            .position(|row| row.authorization.id == id)
+            .ok_or_else(|| refused("STRK20 CallSet authorization not found"))?;
+        let row = self.rows.remove(index);
+        public_store::write(dir, FILE, self)?;
+        if row.held.is_some() {
+            public_store::remove(dir, &super::proof_record::proof_file(&row.authorization)?)?;
         }
         Ok(())
     }
@@ -318,6 +358,7 @@ mod tests {
             proved: false,
             plan: None,
             submitted: false,
+            intent: None,
         };
         assert!(store
             .upsert(dir.path(), auth("a", 1), Some(held.clone()), |_| true)

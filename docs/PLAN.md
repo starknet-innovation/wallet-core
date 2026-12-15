@@ -709,7 +709,9 @@ submitted through the send plan (`send::proof_invoke`), never a second path.
   existing key is kept on conflict); a job short of its threshold is held (`HeldProof`, redacted
   and restored only at the key slot) and resumed under a new scope claim, with a changed signer
   set or an expired proof window or quote requiring a fresh review; register and shield through a
-  proof-bearing multisig INVOKE; relayed spends freeze their fee before collection. Sharing with
+  proof-bearing multisig INVOKE, one intent per proof, an expired one marking that intent stale
+  for the proof (`retireIntent`); relayed spends freeze their fee before collection; a CallSet
+  can be discarded on this device (mobile-only) unless its intent is live. Sharing with
   at least one co-owner is required when co-owners exist, and the key, `CallSet` and relay shares
   publish through `NostrPublishPlan` as an intent share does (A6): the plan's outcome records the
   key shared once a relay accepted a wrap, as the extension's `markKeyShared` does, but only for

@@ -32,6 +32,7 @@ enum Stage {
 pub struct Strk20AccountProposal {
     wallet: Weak<WalletCore>,
     generation: u64,
+    callset_id: String,
     record: Record,
     route: Route,
     snapshot: ConfigSnapshot,
@@ -41,9 +42,30 @@ pub struct Strk20AccountProposal {
     stage: Mutex<Stage>,
 }
 
+/// One intent per proof, as the extension freezes one intent per proof and keys the proof by it:
+/// refused while the CallSet names a live intent other than `own`. The caller holds the maturity
+/// file lock.
+fn refuse_repeat(
+    wallet: &WalletCore,
+    callset_id: &str,
+    own: Option<&str>,
+) -> Result<(), CoreError> {
+    let store = Store::load(wallet.data_dir())?;
+    let row = store.get(callset_id)?;
+    if super::super::proposed_intent(wallet.data_dir(), row)?
+        .is_some_and(|intent| super::super::is_live(&intent) && Some(intent.id.as_str()) != own)
+    {
+        return Err(refused("This request is already proposed"));
+    }
+    Ok(())
+}
+
 #[uniffi::export]
 impl WalletCore {
     /// Opens the transaction approval for a locally judged multisig registration or shield.
+    /// Refused while the intent this proof was already proposed as (the card's
+    /// `proposed_intent_id`) is collecting, ready or submitted; a stale or rejected one may be
+    /// proposed again over the same proof, and the CallSet then names the new intent.
     pub fn propose_multisig_strk20_account(
         self: Arc<Self>,
         callset_id: String,
@@ -56,6 +78,7 @@ impl WalletCore {
             let row = store.get(&callset_id)?;
             let auth = &row.authorization;
             self.require_strk20(auth.request.kind.into())?;
+            refuse_repeat(&self, &callset_id, None)?;
             let record = self.multisig_record(&auth.account_id)?;
             let route = route_for(&record)?;
             let authority =
@@ -94,6 +117,7 @@ impl WalletCore {
             Ok(Arc::new(Strk20AccountProposal {
                 wallet: Arc::downgrade(&self),
                 generation: self.lock_epoch.load(Ordering::SeqCst),
+                callset_id: callset_id.clone(),
                 record,
                 route,
                 proved,
@@ -145,6 +169,16 @@ impl Strk20AccountProposal {
                         failure: crate::MultisigTxFailure::PreparationUnavailable,
                     });
                 };
+                // Again under the lock: another proposal of this proof may have finished since.
+                let repeat = {
+                    let _file = maturity::lock_file();
+                    refuse_repeat(&wallet, &self.callset_id, None).is_err()
+                };
+                if repeat {
+                    return Ok(MultisigTxStep::Failed {
+                        failure: crate::MultisigTxFailure::PreparationUnavailable,
+                    });
+                }
                 let plan = self.proposal(&wallet, amount)?;
                 let next = plan.advance(StepReply::Start)?;
                 *stage = Stage::Proposal { plan };
@@ -152,8 +186,27 @@ impl Strk20AccountProposal {
             }
             (Stage::Proposal { plan }, reply) => {
                 let next = plan.advance(reply)?;
-                if matches!(next, MultisigTxStep::Rpc { .. }) {
-                    *stage = Stage::Proposal { plan };
+                match &next {
+                    MultisigTxStep::Rpc { .. } => *stage = Stage::Proposal { plan },
+                    // Checked and linked under one lock, so of two proposals of this proof that
+                    // both passed the fee step, the later one (or one whose CallSet was discarded
+                    // meanwhile) takes back the intent it stored.
+                    MultisigTxStep::Proposed { intent_id } => {
+                        let _file = maturity::lock_file();
+                        let dir = wallet.data_dir();
+                        let linked = refuse_repeat(&wallet, &self.callset_id, Some(intent_id))
+                            .and_then(|()| Store::load(dir))
+                            .and_then(|mut store| {
+                                store.mark_proposed(dir, &self.callset_id, intent_id)
+                            });
+                        if linked.is_err() {
+                            let _ = crate::multisig_intents::remove(dir, intent_id);
+                            return Ok(MultisigTxStep::Failed {
+                                failure: crate::MultisigTxFailure::NotStored,
+                            });
+                        }
+                    }
+                    _ => {}
                 }
                 Ok(next)
             }

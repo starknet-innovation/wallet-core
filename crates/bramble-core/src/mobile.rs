@@ -203,8 +203,8 @@ pub use networks::{NetworkInfo, TokenInfo};
 pub use nostr_relay::RelayStep;
 pub use privacy::callsets::account_intent::{MultisigPrivateReview, Strk20AccountProposal};
 pub use privacy::callsets::{
-    Strk20CallSetKind, Strk20CallSetOffer, Strk20CallSetPreparation, Strk20CallSetReview,
-    Strk20ProofRefresh, Strk20RelayInviteReview, Strk20RelaySubmission,
+    Strk20CallSetChange, Strk20CallSetKind, Strk20CallSetOffer, Strk20CallSetPreparation,
+    Strk20CallSetReview, Strk20ProofRefresh, Strk20RelayInviteReview, Strk20RelaySubmission,
 };
 pub use privacy::multisig_key::MultisigStrk20KeyStatus;
 pub use privacy::plan::PrivacyReadPlan;

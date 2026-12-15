@@ -325,6 +325,9 @@ mod callsets_tests;
 #[path = "callsets_refresh_tests.rs"]
 mod callsets_refresh_tests;
 
+#[path = "callsets_lifecycle_tests.rs"]
+mod callsets_lifecycle_tests;
+
 #[test]
 fn an_unreadable_callset_wrap_is_final_and_a_relay_invite_waits() {
     let pair = Pair::new();

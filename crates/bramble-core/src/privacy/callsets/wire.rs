@@ -176,11 +176,9 @@ impl Authorization {
         key: &SecretFelt,
     ) -> Result<(ReviewedAction, Option<FeeWithdrawal>), CoreError> {
         let invalid = || refused("invalid STRK20 CallSet authorization");
-        let account = felt::parse_canonical_non_zero(&record.address).ok_or_else(invalid)?;
-        let chain = route.network.chain_id();
-        let hash = felt::parse_canonical_non_zero(&self.hash).ok_or_else(invalid)?;
         let (config, guids) =
             normalize(&self.config(), multisig_constants::argent_multisig_class())?;
+        let (scope, calldata, hash) = self.call_set(record, route).ok_or_else(invalid)?;
         let [call] = self.calls.as_slice() else {
             return Err(invalid());
         };
@@ -191,7 +189,7 @@ impl Authorization {
         };
         if self.account_address != record.address
             || self.account_id != record.id
-            || self.chain_id != felt::canonical(&chain)
+            || self.chain_id != felt::canonical(&scope.chain)
             || self.id != format!("{}:{}", record.id, self.hash)
             || *authority != (config.threshold, guids)
             || self.config() != config
@@ -206,17 +204,6 @@ impl Authorization {
         }
         self.verify_fragments(&hash).ok_or_else(invalid)?;
         let action = self.request.action().ok_or_else(invalid)?;
-        let calldata = call
-            .calldata
-            .iter()
-            .map(|item| felt::parse_canonical(item))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(invalid)?;
-        let scope = held::CallSetScope {
-            account,
-            pool: route.pool,
-            chain,
-        };
         if self.request.is_relayed() {
             let fee = held::relay_call_set_fee(&scope, &calldata, key, &MARKER, &hash, &action)
                 .ok_or_else(invalid)?;
@@ -233,6 +220,49 @@ impl Authorization {
             return Err(invalid());
         }
         Ok((action, None))
+    }
+
+    /// The notes back to the multisig (`(token, amount)`), for a CallSet [`review`] accepted.
+    ///
+    /// [`review`]: Self::review
+    pub(super) fn change(
+        &self,
+        record: &Record,
+        route: &Route,
+        key: &SecretFelt,
+    ) -> Result<Vec<(Felt, Felt)>, CoreError> {
+        self.call_set(record, route)
+            .and_then(|(scope, calldata, hash)| {
+                wallet_core::privacy::call_set::call_set_change(
+                    &scope, &calldata, key, &MARKER, &hash,
+                )
+            })
+            .ok_or_else(|| refused("invalid STRK20 CallSet authorization"))
+    }
+
+    /// The scope, single call's parsed calldata and digest that [`review`] and [`change`] decode.
+    ///
+    /// [`review`]: Self::review
+    /// [`change`]: Self::change
+    fn call_set(
+        &self,
+        record: &Record,
+        route: &Route,
+    ) -> Option<(held::CallSetScope, Vec<Felt>, Felt)> {
+        let [call] = self.calls.as_slice() else {
+            return None;
+        };
+        let calldata = call
+            .calldata
+            .iter()
+            .map(|item| felt::parse_canonical(item))
+            .collect::<Option<Vec<_>>>()?;
+        let scope = held::CallSetScope {
+            account: felt::parse_canonical_non_zero(&record.address)?,
+            pool: route.pool,
+            chain: route.network.chain_id(),
+        };
+        Some((scope, calldata, felt::parse_canonical_non_zero(&self.hash)?))
     }
 
     /// The extension's `isMultisigStrk20Authorization`: sound under its own signer set, whatever

@@ -447,6 +447,7 @@ impl Strk20CallSetPreparation {
                     proved: false,
                     plan: fee.as_ref().map(HeldFee::of),
                     submitted: false,
+                    intent: None,
                 };
                 if !store.upsert(wallet.data_dir(), auth, Some(continuation), |row| {
                     row.is_sound(&record, &self.route, &key)
