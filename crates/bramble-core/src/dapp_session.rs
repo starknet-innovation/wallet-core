@@ -285,7 +285,7 @@ impl DappSession {
             Card::SwitchChain(network) => Some(switch_dedupe(*network)),
             Card::WatchAsset(card) => Some(watch_dedupe(card.token.network, &card.token.address)),
             Card::WatchNft(card) => Some(card.dedupe()),
-            _ => None,
+            Card::Sign(_) | Card::Invoke(_) | Card::Strk20(_) | Card::Strk20Notice(_) => None,
         };
         let queued = match state.queue.enqueue(origin, dedupe, card, now, None) {
             Ok(Ok(queued)) => queued,
