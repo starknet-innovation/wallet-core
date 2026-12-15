@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-15 (last extension sweep: Bramble `074424ed6`).
+Written 2026-12-08, last updated 2026-12-15 (last extension sweep: Bramble `7113427e0`).
 
 ## Status
 
@@ -57,10 +57,16 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
 - **Mobile's screens for `v0.16.0` to `v0.19.0`** (Bramble): mobile pins `v0.19.0` and took every
-  shape change (Bramble #1172, #1199); the screens are owed for A14 (guardian and 2FA removal),
-  A15a–c, A16, A17, A18, A11, A6's Nostr share, A7's rename and A9's connected sites. Run sponsored
-  deployment once on Sepolia before enabling it, as the extension asks. The multisig STRK20 share
-  APIs and 4c's relay invites wait for mobile's multisig STRK20 screen.
+  shape change (Bramble #1172, #1199). Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9
+  (#1197), A11a (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17
+  with a live Sepolia run (#1205) and A18 (#1203). Left: A11c's private held tokens (no Bramble PR
+  found), and the multisig STRK20 share APIs and 4c's relay invites, which wait for mobile's
+  multisig STRK20 screen (#1220 open).
+- **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
+  refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
+  prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
+  stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
+  `extension-multisig-transactions-refusals.json`. Port into `refresh_multisig` once it merges.
 - **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
   Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
   account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
@@ -250,8 +256,8 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   its sweep (C2, `prepare_strk20_shadow_sweep` → `Strk20ShadowSweep`, `privacy/shadow_sweep.rs`),
   run through the dapp private invoke's relay path as the wallet's own invoke: every `sweep` line
   replays (read and batch exactly; review facts, scopes, bound batch, execute and activity row
-  end to end), gated as a private send (`Strk20Write::SendPrivately`). Neither has an app
-  screen yet.
+  end to end), gated as a private send (`Strk20Write::SendPrivately`). Mobile lists the
+  Shadow accounts (Bramble #1221); the balance and sweep screens are draft #1226.
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
   routing, and the extension ships none (`DEFAULT_STRK20_NETWORKS` is `SN_MAIN` only; #951 made
   Sepolia's no-pool state quiet on purpose). Never pin hand-written Sepolia values here.
