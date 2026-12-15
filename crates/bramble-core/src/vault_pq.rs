@@ -247,4 +247,34 @@ mod tests {
         let twice = format!(r#"{{"SN_MAIN:0x1":{signer},"SN_MAIN:0x1":{signer}}}"#);
         assert!(serde_json::from_str::<Signers>(&twice).is_err());
     }
+
+    // P18's chokepoint: once a signer or a pending turn-on names an operated record, the one
+    // Stark signer refuses it (today the vault keeps every such account, so only this reaches it).
+    #[test]
+    fn the_stark_signer_refuses_a_protected_or_turning_on_account() {
+        use crate::account_store::VaultPayload;
+        use crate::networks::NetworkId;
+        use crate::wallet_accounts::sign_for;
+
+        let phrase = "habit hope tip crystal because grunt nation idea electric witness alert like";
+        let mut payload = VaultPayload::new(phrase.into(), Some(NetworkId::Sepolia)).unwrap();
+        let record = payload.accounts[0].clone();
+        assert!(sign_for(&payload, &record, "0x1").is_ok());
+
+        let signer =
+            format!(r#"{{"mode":1,"origin":"upgraded","publicKey":{SLH_KEY},"scheme":1}}"#);
+        payload.kept.pq_signers =
+            Some(serde_json::from_str(&format!(r#"{{"{}":{signer}}}"#, record.id)).unwrap());
+        assert!(sign_for(&payload, &record, "0x1").is_err());
+
+        let key: Vec<String> = (1..=29).map(|n| format!(r#""0x{n:x}""#)).collect();
+        let pending = format!(
+            r#"{{"{}":{{"mode":2,"publicKey":[{}],"scheme":2,"since":1,"transactionHash":"0x1"}}}}"#,
+            record.id,
+            key.join(",")
+        );
+        payload.kept.pq_signers = None;
+        payload.kept.pq_pending = Some(serde_json::from_str(&pending).unwrap());
+        assert!(sign_for(&payload, &record, "0x1").is_err());
+    }
 }

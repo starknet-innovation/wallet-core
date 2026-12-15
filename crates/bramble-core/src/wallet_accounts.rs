@@ -138,12 +138,16 @@ pub(crate) fn signing_record<'a>(
 
 /// Signs `message_hash` with the record's key (at its index on its ladder, or the imported key
 /// its vault sealed) and checks the signer is the record's public key, so a record that no longer
-/// matches its key can never sign. The key is resolved, used, and wiped inside this call.
+/// matches its key can never sign. The key is resolved, used, and wiped inside this call. P18's
+/// chokepoint: a quantum-protected account (`Kept::quantum_protected`) signs nothing Stark-only.
 pub(crate) fn sign_for(
     payload: &VaultPayload,
     record: &StoredAccount,
     message_hash: &str,
 ) -> Result<kms::Signature, CoreError> {
+    if payload.kept.quantum_protected(&record.id) {
+        return Err(invalid("a quantum-protected account is refused"));
+    }
     let (pair, _) = payload.signing_key(record)?;
     let signature = kms::sign_hash(&pair.private_key, message_hash)?;
     if signature.public_key != record.public_key {
