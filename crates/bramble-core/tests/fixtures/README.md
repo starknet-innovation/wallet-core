@@ -298,7 +298,8 @@ the generator the own-accounts stub chain (`pqChain: unprotected`): the vaults i
 at schema 15 with an empty `pqSigners`, and nothing else changed.
 
 A twenty-third exception: `extension-strk20-shadow-ops.jsonl` (the Shadow accounts view's balance
-read and sweep, #443 PR 5) comes from Bramble `9e32eaf59` (#1218), which adds
+read and sweep, #443 PR 5) comes from Bramble `9e32eaf59` (#1218; merged as `1ab8cca36` with the fixture
+byte-identical), which adds
 `scripts/mobile-strk20-shadow-ops.ts`, wires it into `generate-mobile-privacy-vectors.ts`, adds a
 drift test (`mobile-generated.test.ts`) and changes no other code. Each line runs the background's message handler
 (`wallet.strk20ShadowAccountBalances`, `wallet.strk20PrepareShadowSweep`, `wallet.strk20Execute`)
