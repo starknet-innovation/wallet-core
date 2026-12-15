@@ -6,8 +6,12 @@ cd "$(git rev-parse --show-toplevel)"
 
 command -v cargo >/dev/null || { echo "pre-commit: cargo not found, skipping"; exit 0; }
 
-if ! cargo fmt --all --check >/dev/null 2>&1; then
+# cargo fmt does not follow `include!`, so mobile's modules are formatted through mobile.rs (as in
+# tools/check.sh).
+mobile=crates/bramble-core/src/mobile.rs
+if ! { cargo fmt --all --check && rustfmt --edition 2021 --check "$mobile"; } >/dev/null 2>&1; then
   cargo fmt --all
+  rustfmt --edition 2021 "$mobile"
   echo "pre-commit: ran cargo fmt; review and re-stage the changes." >&2
   exit 1
 fi
