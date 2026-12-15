@@ -65,14 +65,13 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     `extension-own-accounts.jsonl` (`0116ea3ac`), now v15 with empty `pqSigners` (#354);
     `extension-flags.jsonl` (`d98a0175a`), which adds `pq.accounts`
     `{ enabled: false, remote: "toggle" }`, mirrored in `BUNDLED_FLAGS` (PLAN Decisions).
-  - **A21 Gasless charged fee** (Bramble #1143 `7bae61cde`, every gasless send, not only PQ): on
-    acceptance the activity row's fee becomes (account → forwarder) − (forwarder → account) in
-    the gas token's Transfer events against the pinned forwarder, only when the account sent
-    exactly the signed cap and 0 < charged ≤ cap, from a receipt whose hash is the requested
-    one; otherwise the cap stays. Generator owed (`gasless-charged-activity.ts`,
-    `tx-reconcile.ts`).
   - Done: **A22 Activity row shape**. Both validators accept `chargedFeeRead: true` (and refuse
     any other value) and the log keeps it on rewrite; the outcome's `chargedFee` is A21's.
+  - Done: **A21 Gasless charged fee**. An accepted gasless row's receipt is read once (the same
+    read as the receipt fee) and a proven charge replaces its `userFee.amount` and summary
+    (`activity::charged_fee`, `send::receipt_events`), parity with `extension-gasless-charged.jsonl`
+    (Bramble #1217). Not copied: the extension's slow pass also stores the relayer's receipt fee
+    as `feePaid` on a row it backfills for its charge; the extension owes the fix.
   - **P18 Post-quantum accounts**: the rest, in PLAN.md's order, after the open question on
     whether mobile ships it.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other

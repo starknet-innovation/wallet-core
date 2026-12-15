@@ -307,6 +307,20 @@ a scripted JSON-RPC node, recording every request body in order with its reply a
 answer. Its `read` lines are replayed by `privacy/shadow_balances_tests.rs`; its `sweep` lines are
 C2's.
 
+A twenty-fourth exception: `extension-gasless-charged.jsonl` (audit A21, what a confirmed gasless
+transaction actually charged) comes from Bramble `a5fa70efc5aebf4cf66cc2292cb10d2c2a1d42b1`
+(`fixtures/a21-gasless-charged`, #1217, cut from `main` at `c388382ba`; merged as `513e260ce` with
+the fixture byte-identical), which adds
+`scripts/mobile-parity-gasless-charged/` and its drift test, exports two helpers from
+`scripts/mobile-parity-activity/fees.ts`, and changes no other code. Its `fee` block runs
+`chargedGaslessFee` over receipt events; `receiptEvents` what `getTransactionEvents` yields for one
+receipt reply through starknet.js; `wants`, `summary` and `read` the background's
+`wantsChargedFee`, `chargedGaslessSummary` and `chargedGaslessFees` (a stub events reader);
+`merge` the store's `updateStatuses` applying a charged-fee outcome; and `reconcile`
+`reconcileScope` over one or more passes against a stubbed node. Its one `knownExtensionBug` line
+(a backfilled gasless row also taking the relayer's receipt fee) is asserted as a departure. Every
+address, amount and hash is made up but the tracked tokens and the pinned mainnet forwarder.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -398,6 +412,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-dapp.jsonl` | `mobile-parity-dapp/` | `6dca21b487b810693936b581fd49fc869865f8d9daa1795e9e66f6c54411839d` |
 | `extension-nfts.jsonl` | `mobile-parity-nfts/` | `64d78a451ba193fbabd603e149fa6a89ad0009bb29ea2ab5fb047287d67c3591` |
 | `extension-ledger.jsonl` | `mobile-ledger-speculos.ts` (`bun run mobile:ledger`) | `cf6200ca373c4d476a1e02f205a6f265032baaffff8ca32d47b4138d4f5d6aa0` |
+| `extension-gasless-charged.jsonl` | `mobile-parity-gasless-charged/` | `6f39274991996485cda34fa4ca317c49aa7146ebe96f346ca870655ab9c53373` |
 
 Read today: `extension-parity.json` (`parity.rs`, `vault_parity.rs`),
 `accounts-parity-families-sepolia.json` and `nostr-multisig-parity.json` (`parity.rs`;
@@ -424,6 +439,8 @@ block's `throughProvider` records the extension's starknet.js path, which no tes
 (`settings_parity.rs`), `extension-stark-name.jsonl` (`stark_name_parity.rs`), `extension-gateway-refusal.jsonl`
 (`gateway_refusal_parity.rs`), `extension-node-rejection.jsonl` (`node_rejection_parity.rs`),
 `extension-activity-backfill.jsonl` (`activity_backfill_parity.rs`),
+`extension-gasless-charged.jsonl` (`gasless_charged_parity.rs`, every block; its
+`knownExtensionBug` line and the cases the core reads differently are asserted as departures),
 `extension-activity-upkeep.jsonl` (`activity_upkeep_parity.rs`),
 `extension-multisig-refresh.jsonl` (`multisig_refresh_parity.rs`, its `recover` block; the
 `signers` block is not read yet),

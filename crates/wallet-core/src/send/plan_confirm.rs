@@ -77,9 +77,12 @@ impl Plan {
             _ => TxStatus::Pending,
         });
         if expect == Expect::RefreshStatus || status != TxStatus::Pending {
-            // `tx-reconcile.ts`: a record that settled with a receipt reads its fee once, in the
-            // same pass as the status; a failed read records nothing and settles the same.
-            if matches!(status, TxStatus::Accepted | TxStatus::Reverted) && host.wants_fee(&hash) {
+            // `tx-reconcile.ts`: a record that settled with a receipt reads its fee once, and an
+            // accepted gasless one its charge (A21), in the same pass as the status, both from one
+            // receipt; a failed read records nothing and settles the same.
+            let fee =
+                matches!(status, TxStatus::Accepted | TxStatus::Reverted) && host.wants_fee(&hash);
+            if fee || (status == TxStatus::Accepted && host.wants_charged_fee(&hash)) {
                 return self.rpc(
                     Expect::FeeReceipt(status),
                     RpcPurpose::TransactionReceipt,

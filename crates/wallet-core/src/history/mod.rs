@@ -14,6 +14,7 @@ pub mod filter;
 pub mod party;
 pub mod starkscan;
 pub mod time;
+pub mod transfer_event;
 
 /// A wallet's history choices (Bramble's: `bramble-core`'s `HISTORY_POLICY`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

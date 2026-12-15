@@ -1,9 +1,11 @@
 //! The wallet's one activity log: transactions this wallet submitted and on-chain history rows,
 //! as the extension's `ActivityEntry`, in one file the core reads and writes through the host's
 //! `Storage`. Public on-chain data only; see `store` for the file format and its guarantees and
-//! `feed` for the history side, `retention` for which rows it keeps, `detail` for the fee and value an expanded row adds, `csv` for
-//! the export.
+//! `feed` for the history side, `retention` for which rows it keeps, `detail` for the fee and
+//! value an expanded row adds, `charged_fee` for what a gasless row was actually charged, `csv`
+//! for the export.
 
+pub mod charged_fee;
 pub mod csv;
 pub mod detail;
 pub mod feed;

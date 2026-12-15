@@ -5,6 +5,7 @@
 //! (`activity-valuation.ts`), never at a later price. Each fact comes from the stored row alone;
 //! one the row lacks is left out, never estimated.
 
+use super::charged_fee;
 use super::observation::{is_observed, L1_FINALITY_WINDOW_MS};
 use super::store::{parse_status, status_text, ActivityLog, Entry};
 use crate::felt;
@@ -36,13 +37,14 @@ fn wants_fee(entry: &Entry) -> bool {
             .any(|status| entry.status == status_text(*status))
 }
 
-/// `FEE_BACKFILL_LIMIT` (`TRANSACTION_STATUS_CONCURRENCY`): rows read for a missing fee per slow
-/// pass.
+/// `FEE_BACKFILL_LIMIT` (`TRANSACTION_STATUS_CONCURRENCY`): rows read for a missing fee or an
+/// unread gasless charge per slow pass.
 pub const FEE_BACKFILL_LIMIT: usize = 8;
 
 impl ActivityLog<'_> {
     /// `feeBackfill`: the hashes of the scope's rows, newest first and at most
-    /// [`FEE_BACKFILL_LIMIT`], that want their receipt fee, are younger than
+    /// [`FEE_BACKFILL_LIMIT`], that want their receipt fee or their gasless charge
+    /// (`charged_fee::wants_charged_fee`), are younger than
     /// `L1_FINALITY_WINDOW_MS`, and are not due a status read. Such a row (reverted, or final on
     /// L1) is never observed again, so one failed fee read would otherwise lose its fee. The host
     /// reads each on the slow pass (`refresh_activity`).
@@ -58,7 +60,7 @@ impl ActivityLog<'_> {
                         now_ms,
                     )
                 });
-                wants_fee(e)
+                (wants_fee(e) || charged_fee::wanted(e))
                     && !due
                     && now_ms.saturating_sub(e.submitted_at) < L1_FINALITY_WINDOW_MS
             })
