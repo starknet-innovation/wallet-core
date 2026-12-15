@@ -177,7 +177,8 @@ fn finish(proposal: &crate::Strk20AccountProposal, mut step: Step) -> Step {
 }
 
 /// A stale intent's proof is proposed again and the CallSet names the new intent. Of two
-/// proposals that both passed the fee step, the later takes its intent back.
+/// proposals that both passed the fee step, the later takes its intent back. A refresh opened
+/// before the new proposal retires the intent the proof names when its window closes.
 fn a_stale_intent_is_proposed_once_more(pair: &Pair, callset: &str, intent: &str) {
     let core = new_core(&pair.dirs[0]);
     core.unlock(PASSWORD.into()).unwrap();
@@ -185,6 +186,10 @@ fn a_stale_intent_is_proposed_once_more(pair: &Pair, callset: &str, intent: &str
     let files = snapshot(dir);
     let stale = crate::multisig_intents::get(dir, intent).unwrap().unwrap();
     crate::multisig_intents::upsert(dir, &stale.marked_stale(StaleReason::Fee)).unwrap();
+    let refresh = core
+        .clone()
+        .refresh_multisig_strk20(callset.into(), pair.read_for(&core))
+        .unwrap();
     let propose = || {
         core.clone()
             .propose_multisig_strk20_account(callset.into(), pair.read_for(&core))
@@ -210,6 +215,15 @@ fn a_stale_intent_is_proposed_once_more(pair: &Pair, callset: &str, intent: &str
     );
     let card = card(pair, &core, callset).unwrap();
     assert_eq!(card.proposed_intent_id.as_deref(), Some(moved.as_str()));
+
+    assert!(matches!(
+        window(&refresh, "0x1"),
+        Err(Strk20ProofError::HeldProofExpired)
+    ));
+    assert_eq!(
+        intent_state(&core, &moved),
+        (IntentState::Stale, Some(StaleReason::Proof))
+    );
     restore(dir, &files);
 }
 

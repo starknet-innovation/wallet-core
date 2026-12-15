@@ -32,7 +32,6 @@ pub struct Strk20ProofRefresh {
     core: Weak<WalletCore>,
     generation: u64,
     id: String,
-    intent: Option<String>,
     scope: MaturityScope,
     proving_block: u64,
     state: Mutex<Option<(Window, Ids)>>,
@@ -86,7 +85,6 @@ impl WalletCore {
                 core: Arc::downgrade(&self),
                 generation,
                 id: auth.id.clone(),
-                intent: held.intent.clone(),
                 scope,
                 proving_block: held.proving_block,
                 state: Mutex::new(Some((Window::Start, Ids(1 << 40)))),
@@ -129,24 +127,28 @@ impl Strk20ProofRefresh {
                 if access.host().live.is_live(&self.scope) {
                     return Err(Strk20ProofError::Refused);
                 }
-                // `retireIntent`: marked stale before its proof is dropped; a refused mark stops.
-                if let Some(id) = &self.intent {
-                    let dir = core.data_dir();
-                    match crate::multisig_intents::get(dir, id) {
-                        Ok(Some(intent)) if refreshable(&intent) => {
-                            crate::multisig_intents::upsert(
-                                dir,
-                                &intent.marked_stale(StaleReason::Proof),
-                            )
-                            .map_err(|_| Strk20ProofError::Refused)?;
-                        }
-                        Ok(None) => {}
-                        _ => return Err(Strk20ProofError::Refused),
+                // `retireIntent`: the intent the proof names now (a proposal since this check
+                // opened may have moved it) is marked stale before the proof is dropped; a
+                // refused mark stops.
+                let dir = core.data_dir();
+                let refused = |_| Strk20ProofError::Refused;
+                let mut store = Store::load(dir).map_err(refused)?;
+                let intent = match store.get(&self.id) {
+                    Ok(row) => super::proposed_intent(dir, row).map_err(refused)?,
+                    Err(_) => None,
+                };
+                match intent {
+                    Some(intent) if refreshable(&intent) => {
+                        crate::multisig_intents::upsert(
+                            dir,
+                            &intent.marked_stale(StaleReason::Proof),
+                        )
+                        .map_err(refused)?;
                     }
+                    Some(_) => return Err(Strk20ProofError::Refused),
+                    None => {}
                 }
-                Store::load(core.data_dir())
-                    .and_then(|mut store| store.forget_proved(core.data_dir(), &self.id))
-                    .map_err(|_| Strk20ProofError::Refused)?;
+                store.forget_proved(dir, &self.id).map_err(refused)?;
                 Err(Strk20ProofError::HeldProofExpired)
             }
         }
