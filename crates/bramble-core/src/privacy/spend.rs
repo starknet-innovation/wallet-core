@@ -26,6 +26,7 @@ use super::spend_spender::{ReadHost, Spender};
 use super::spend_types::{Strk20SpendError as Error, Strk20SpendKind, Strk20SpendStep as Step};
 use super::types::{PrivacyError, PrivacyReply};
 use crate::clock::ClockReading;
+use crate::privacy::private_invoke::set_time;
 use crate::{felt, CoreError, NetworkId, WalletCore};
 
 #[path = "spend_multisig.rs"]
@@ -438,13 +439,8 @@ struct TimedReply(Option<PrivacyReply>);
 
 impl TimedReply {
     fn set_time(&mut self, now: u64) {
-        let Some(reply) = self.0.as_mut() else { return };
-        match reply {
-            PrivacyReply::Start { now_ms }
-            | PrivacyReply::Http { now_ms, .. }
-            | PrivacyReply::Rpc { now_ms, .. }
-            | PrivacyReply::TransportFailure { now_ms, .. }
-            | PrivacyReply::WaitElapsed { now_ms } => *now_ms = now,
+        if let Some(reply) = self.0.as_mut() {
+            set_time(reply, now);
         }
     }
 

@@ -7,13 +7,13 @@ use std::sync::{Mutex, Weak};
 use wallet_core::accounts::multisig::ArgentMultisigConfig;
 use wallet_core::privacy::proof::ReviewedAction;
 use wallet_core::privacy::{judge_pool_fee, pool_fee_request, FeeAnswer};
-use wallet_core::send::calls::{erc20_approve, Call};
+use wallet_core::send::calls::erc20_approve;
 use wallet_core::send::multisig_intent::ConfigSnapshot;
-use wallet_core::send::multisig_invoke::MultisigCall;
 use wallet_core::send::multisig_invoke_plan::ProposePlan;
 use wallet_core::send::proof_relay::FeeWithdrawal;
 use wallet_core::send::u256::U256;
 
+use crate::dapp_multisig_invoke::frozen;
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::multisig_tx::{MultisigCallReview, MultisigProposal, MultisigTxStep};
 use crate::multisig_tx_ops::class;
@@ -252,14 +252,7 @@ impl Strk20AccountProposal {
             ));
         }
         calls.push(self.proved.call.clone());
-        let calls = calls
-            .into_iter()
-            .map(|call: Call| MultisigCall {
-                contract_address: felt::canonical(&call.contract_address),
-                entrypoint: call.entrypoint,
-                calldata: call.calldata.iter().map(felt::canonical).collect(),
-            })
-            .collect::<Vec<_>>();
+        let calls = calls.iter().map(frozen).collect::<Vec<_>>();
         let plan = ProposePlan::new(
             &self.record,
             &calls,

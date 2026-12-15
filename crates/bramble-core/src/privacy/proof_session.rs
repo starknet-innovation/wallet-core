@@ -26,6 +26,7 @@ use super::proof_host::{preparation, proof_request, public_rpc, WalletProofHost,
 use super::proof_steps::{Strk20Progress, Strk20ProofError, Strk20ProofPurpose, Strk20ProofStep};
 use super::shield::{CheckedShield, Shield, ShieldChecks};
 use super::types::{PrivacyError, PrivacyReply};
+use crate::privacy::private_invoke::set_time;
 use crate::send::wallet_ext::PlanAccount;
 use crate::wallet::WalletCore;
 use crate::{felt, networks, NetworkId};
@@ -373,13 +374,7 @@ impl Strk20ProofSession {
             }
             (Stage::Shield { .. }, _) => return self.shield_reply(state, core, reply, now),
             (Stage::Preparing, _) => {
-                match &mut reply {
-                    PrivacyReply::Start { now_ms }
-                    | PrivacyReply::WaitElapsed { now_ms }
-                    | PrivacyReply::Http { now_ms, .. }
-                    | PrivacyReply::Rpc { now_ms, .. }
-                    | PrivacyReply::TransportFailure { now_ms, .. } => *now_ms = now,
-                }
+                set_time(&mut reply, now);
                 state
                     .preparation
                     .as_mut()
