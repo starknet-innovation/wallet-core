@@ -39,25 +39,21 @@ pub struct ChargedFee {
 // What one event moves from `from` to `to` in `token`: zero unless it is that token's
 // well-formed `Transfer` between exactly those two parties.
 fn moved_between(event: &ReceiptEvent, token: &str, from: &str, to: &str) -> U256 {
-    let texts = |list: &[String]| -> Vec<JsValue> {
-        list.iter()
-            .map(|text| JsValue::String(text.clone()))
-            .collect()
-    };
     let transfer = same_felt(&event.from_address, token)
         && event
             .keys
             .first()
             .is_some_and(|key| same_felt(key, TRANSFER_EVENT_KEY));
+    if !transfer {
+        return U256::ZERO;
+    }
+    let texts =
+        |list: &[String]| -> Vec<JsValue> { list.iter().cloned().map(JsValue::String).collect() };
     match transfer_parties(&texts(&event.keys), &texts(&event.data)) {
-        Some(parties)
-            if transfer && same_felt(&parties.from, from) && same_felt(&parties.to, to) =>
-        {
-            U256 {
-                low: parties.amount.0,
-                high: parties.amount.1,
-            }
-        }
+        Some(parties) if same_felt(&parties.from, from) && same_felt(&parties.to, to) => U256 {
+            low: parties.amount.0,
+            high: parties.amount.1,
+        },
         _ => U256::ZERO,
     }
 }
