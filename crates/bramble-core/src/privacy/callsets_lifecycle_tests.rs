@@ -3,8 +3,9 @@
 //! `refreshMultisigStrk20` → `retireIntent`). Driven from `account_approval`, on the proposer's
 //! restarted core, right after the registration's intent `intent` was proposed from `callset`.
 
-use super::callsets_tests::hold;
+use super::callsets_tests::{estimates, hold, tx_reply};
 use super::*;
+use crate::{MultisigTxStep as Step, RpcPurpose, StepReply};
 use crate::{PrivacyReply, Strk20ProofError, Strk20ProofPurpose, Strk20ProofStep};
 use wallet_core::send::multisig_intent::{IntentState, StaleReason};
 
@@ -150,6 +151,66 @@ pub(super) fn one_intent_per_proof_until_it_expires(pair: &Pair, callset: &str, 
         .unwrap();
     assert!(card(pair, &core, &again.id).is_none());
     restore(core.data_dir(), &files);
+    a_stale_intent_is_proposed_once_more(pair, callset, intent);
+}
+
+/// Answers a proposal's pool fee read with `fee`; the plan's first read is next.
+fn past_fee(proposal: &crate::Strk20AccountProposal, fee: &str) -> Step {
+    let Step::Rpc { id, .. } = proposal.advance(StepReply::Start).unwrap() else {
+        panic!("expected the pool fee read")
+    };
+    proposal.advance(tx_reply(id, json!([fee]))).unwrap()
+}
+
+/// Answers the proposal plan's reads until it ends.
+fn finish(proposal: &crate::Strk20AccountProposal, mut step: Step) -> Step {
+    while let Step::Rpc { id, purpose, .. } = step {
+        let result = match purpose {
+            RpcPurpose::ChainId => json!(felt::canonical(&NetworkId::Mainnet.chain_id())),
+            RpcPurpose::Nonce => json!("0x0"),
+            RpcPurpose::EstimateFee => estimates(),
+            _ => panic!("unexpected proposal request {purpose:?}"),
+        };
+        step = proposal.advance(tx_reply(id, result)).unwrap();
+    }
+    step
+}
+
+/// A stale intent's proof is proposed again and the CallSet names the new intent. Of two
+/// proposals that both passed the fee step, the later takes its intent back.
+fn a_stale_intent_is_proposed_once_more(pair: &Pair, callset: &str, intent: &str) {
+    let core = new_core(&pair.dirs[0]);
+    core.unlock(PASSWORD.into()).unwrap();
+    let dir = core.data_dir();
+    let files = snapshot(dir);
+    let stale = crate::multisig_intents::get(dir, intent).unwrap().unwrap();
+    crate::multisig_intents::upsert(dir, &stale.marked_stale(StaleReason::Fee)).unwrap();
+    let propose = || {
+        core.clone()
+            .propose_multisig_strk20_account(callset.into(), pair.read_for(&core))
+            .unwrap()
+    };
+    let (first, second) = (propose(), propose());
+    let stored = crate::multisig_intents::load(dir).unwrap().len();
+    // Two pool fees, so two different intents.
+    let (first_step, second_step) = (past_fee(&first, "0x1"), past_fee(&second, "0x2"));
+    let Step::Proposed { intent_id: moved } = finish(&first, first_step) else {
+        panic!("expected the first proposal to store its intent")
+    };
+    assert!(matches!(
+        finish(&second, second_step),
+        Step::Failed {
+            failure: crate::MultisigTxFailure::NotStored
+        }
+    ));
+    assert_ne!(moved, intent);
+    assert_eq!(
+        crate::multisig_intents::load(dir).unwrap().len(),
+        stored + 1
+    );
+    let card = card(pair, &core, callset).unwrap();
+    assert_eq!(card.proposed_intent_id.as_deref(), Some(moved.as_str()));
+    restore(dir, &files);
 }
 
 /// After the intent was sent: refresh and discard are refused, and the card still names it.

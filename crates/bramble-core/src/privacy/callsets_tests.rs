@@ -467,12 +467,12 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
     assert_eq!(journal[0]["state"], "submitted");
 }
 
-fn estimates() -> Value {
+pub(super) fn estimates() -> Value {
     json!([{"l1_gas_consumed":"0x3","l1_gas_price":"0x1","l1_data_gas_consumed":"0x2",
         "l1_data_gas_price":"0x1","l2_gas_consumed":"0x4","l2_gas_price":"0x1","overall_fee":"0x9","unit":"FRI"}])
 }
 
-fn tx_reply(id: u64, value: Value) -> crate::StepReply {
+pub(super) fn tx_reply(id: u64, value: Value) -> crate::StepReply {
     crate::StepReply::rpc(
         id,
         json!({"jsonrpc":"2.0","id":id,"result":value}).to_string(),
