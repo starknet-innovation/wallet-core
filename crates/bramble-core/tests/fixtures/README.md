@@ -309,7 +309,8 @@ C2's.
 
 A twenty-fourth exception: `extension-gasless-charged.jsonl` (audit A21, what a confirmed gasless
 transaction actually charged) comes from Bramble `a5fa70efc5aebf4cf66cc2292cb10d2c2a1d42b1`
-(`fixtures/a21-gasless-charged`, #1217, cut from `main` at `c388382ba`, not yet merged), which adds
+(`fixtures/a21-gasless-charged`, #1217, cut from `main` at `c388382ba`; merged as `513e260ce` with
+the fixture byte-identical), which adds
 `scripts/mobile-parity-gasless-charged/` and its drift test, exports two helpers from
 `scripts/mobile-parity-activity/fees.ts`, and changes no other code. Its `fee` block runs
 `chargedGaslessFee` over receipt events; `receiptEvents` what `getTransactionEvents` yields for one
