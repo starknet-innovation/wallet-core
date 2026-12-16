@@ -334,6 +334,45 @@ pending-registration state (a second registration is refused by the maturity wai
 Generators are under `scripts/` in Bramble; each fixture's is reached from
 `generate-mobile-parity-vectors.ts`.
 
+## Where Bramble's copy has moved on
+
+Checked against Bramble `main` at `8abdf1517` (2026-12-15): every file here is byte-identical to
+Bramble's copy of the same name but six. `extension-strk20-sponsored-shield.jsonl` has no Bramble
+copy (its row names how it was recorded); Bramble keeps eight older mobile fixtures this table
+leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
+`migration-v1-to-v5.golden.json`, `argent-multisig-0.2.0.casm`, `ui-coordination.json`,
+`rust-gift-wrap.json`; see the end of this file).
+
+Five were regenerated in Bramble's `e51be92ee` (merging `main` into `feature/mobile-wallet`,
+2026-12-02, after #1117) for four extension fixes from v0.10.12. Ours record the extension before
+them; in each the core already behaves as the fixed extension:
+
+- `extension-transactions-verification.json` and `extension-nfts.jsonl`: #1037 (`371fb1c1c`,
+  `fix/review-decimal-recipient`) spells a send summary's recipient as a short hex label
+  (`0x03fa…41a3`) where ours have the decimal felt. `transactions_rules_parity.rs` excuses the
+  decimal (above); the NFT tests pass on either copy.
+- `extension-dapp.jsonl`: #1038 (`c5aef7424`) refuses an approval whose spender mimics a trusted
+  address, so "a spender mimicking a contact" (`outside`) now carries the `address-poisoning` flag
+  on the queue and refuses at signing. Ours (`47b5aaff2`) predates the merge, so
+  `dapp_typed_data_parity.rs` lists the case in `OUTSIDE_DEVIATIONS`; on Bramble's copy it agrees
+  and the listed deviation fails.
+- `extension-gasless.jsonl`: #1039 (`542870274`) takes a felt entrypoint as its selector, so the
+  honest selector-felt `review` case is now accepted, signed and submitted. `gasless_parity.rs`
+  asserts the old refusal, so it fails on Bramble's copy, whose line still carries its (now stale)
+  `knownExtensionBug` note.
+- `extension-settings-parity.jsonl`: #1036 (`2825b6e70`) refuses a bare `#` fragment, so "an
+  empty fragment" is now `Invalid RPC endpoint` with nothing stored. `settings_parity.rs` skips the
+  line and asserts the core's refusal, so it passes on either copy.
+
+The sixth, `extension-privacy-copy.json`, only gained keys: Bramble's P15 app work (latest
+`9b7a2bb66`, 2026-12-09) added 92 strings to `scripts/mobile-privacy-copy.ts` and
+`mobile-send-copy.ts` for its Swift and Kotlin copy, and changed or removed none. No test here
+reads it.
+
+None is deliberate. All six resolve by one recopy from Bramble `main` (at `8abdf1517` or later)
+with their sha256 rows, in the same change that drops the dapp deviation and the gasless refusal
+and turns the decimal-recipient excuse and the settings skip into ordinary assertions.
+
 | File | Generator | sha256 |
 | --- | --- | --- |
 | `extension-parity.json` | `generate-mobile-parity-vectors.ts` | `a897813e2d532d86ed483bb3e909870ec30013dfc95f9c131279a603dfb98ef1` |
