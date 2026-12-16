@@ -87,6 +87,15 @@ pub struct SigningIntent {
     pub broadcast_transaction_hash: Option<String>,
     pub config_snapshot: ConfigSnapshot,
     pub id: String,
+    /// The local tally of not-found reads of the prepared hash after the account's nonce moved
+    /// past it (`notFoundCount`): 1 or 2, only while `collecting` or `ready`; the shared package
+    /// omits it.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub not_found_count: Option<u32>,
     pub prepared: PreparedInvoke,
     pub signatures: Vec<MultisigSignature>,
     #[serde(
@@ -180,6 +189,7 @@ impl SigningIntent {
             broadcast_transaction_hash: None,
             config_snapshot,
             id: intent_id(account_id, &prepared.transaction_hash)?,
+            not_found_count: None,
             prepared,
             signatures: Vec::new(),
             stale_outcome: None,
@@ -189,11 +199,12 @@ impl SigningIntent {
         })
     }
 
-    /// `argentMultisigIntentPackage`: the stale reason and outcome are local and stay behind
-    /// (older co-signers refuse unknown keys).
+    /// `argentMultisigIntentPackage`: the miss tally, stale reason and outcome are local and stay
+    /// behind (older co-signers refuse unknown keys).
     pub fn package(&self) -> IntentPackage {
         IntentPackage {
             intent: Self {
+                not_found_count: None,
                 stale_outcome: None,
                 stale_reason: None,
                 ..self.clone()
@@ -204,12 +215,14 @@ impl SigningIntent {
     }
 
     /// `locallyDerivedImportedIntent`: an imported intent with the remote's lifecycle claims
-    /// discarded (its broadcast hash, stale outcome and stale reason) and the state derived only
-    /// from its already-validated signature count: ready at the threshold, else collecting.
+    /// discarded (its broadcast hash, miss tally, stale outcome and stale reason) and the state
+    /// derived only from its already-validated signature count: ready at the threshold, else
+    /// collecting.
     pub fn locally_derived_imported(&self) -> SigningIntent {
         let ready = self.signatures.len() == self.config_snapshot.threshold as usize;
         SigningIntent {
             broadcast_transaction_hash: None,
+            not_found_count: None,
             stale_outcome: None,
             stale_reason: None,
             state: if ready {
@@ -224,11 +237,16 @@ impl SigningIntent {
     /// `staleArgentMultisigIntent`: this intent marked stale for `reason`. A `Fee` reason never
     /// replaces a recorded `Nonce` or `Config` one: once a co-signer may have sent it, a later
     /// fee refusal cannot make that untrue.
+    ///
+    /// One departure: the miss tally is dropped, as a stale intent may not carry one. The
+    /// extension keeps it, so its write of a stale intent that had a miss is refused and the
+    /// intent stays open.
     pub fn marked_stale(&self, reason: StaleReason) -> SigningIntent {
         let kept = self
             .stale_reason
             .filter(|recorded| reason == StaleReason::Fee && *recorded != StaleReason::Fee);
         SigningIntent {
+            not_found_count: None,
             stale_reason: Some(kept.unwrap_or(reason)),
             state: IntentState::Stale,
             ..self.clone()
@@ -276,15 +294,17 @@ impl SigningIntent {
             }
         }
         signatures.sort_by_cached_key(|signature| guid_of(&signature.public_key));
-        let ready = signatures.len() == threshold;
+        let state = if signatures.len() == threshold {
+            IntentState::Ready
+        } else {
+            IntentState::Collecting
+        };
         Some(SigningIntent {
             config_snapshot: self.config_snapshot.clone(),
+            // The local tally survives a merge that keeps the state.
+            not_found_count: self.not_found_count.filter(|_| state == self.state),
             signatures,
-            state: if ready {
-                IntentState::Ready
-            } else {
-                IntentState::Collecting
-            },
+            state,
             summary: self.summary.clone(),
             ..incoming.clone()
         })
@@ -311,15 +331,22 @@ impl SigningIntent {
     }
 
     /// The parts of [`is_valid`](SigningIntent::is_valid) that are about state, not the hash:
-    /// a stale outcome only on a stale intent, and a count and broadcast hash that fit the state.
+    /// a stale outcome only on a stale intent, a miss tally of 1 or 2 only on an open one, and a
+    /// count and broadcast hash that fit the state.
     fn lifecycle_valid(&self) -> bool {
+        let open = matches!(self.state, IntentState::Collecting | IntentState::Ready);
         (self.stale_outcome.is_none() || self.state == IntentState::Stale)
+            && self
+                .not_found_count
+                .is_none_or(|misses| open && (1..=2).contains(&misses))
             && self.authority_fits_state()
     }
 
     /// `canReplaceArgentMultisigSigningIntent`: whether `next` may overwrite this stored intent.
     /// Both must be valid, every reviewed and hash-bound field unchanged, no signature dropped,
-    /// and the state move one the lifecycle allows (`validStateTransition`).
+    /// the state move one the lifecycle allows (`validStateTransition`), and, while the state
+    /// stays, no miss forgotten. `collecting` may become `submitted`, with its prepared hash, when
+    /// a co-signer finished and sent it.
     ///
     /// Only `next` is validated in full. With every bound field equal to a valid `next`'s and
     /// its signatures an ordered subsequence of `next`'s (already verified, in strict GUID
@@ -334,7 +361,7 @@ impl SigningIntent {
         use IntentState::{Accepted, Collecting, Ready, Rejected, Stale, Submitted};
         let allowed: &[IntentState] = match self.state {
             Accepted => &[Accepted],
-            Collecting => &[Collecting, Ready, Stale],
+            Collecting => &[Collecting, Ready, Stale, Submitted],
             Ready => &[Accepted, Ready, Rejected, Stale, Submitted],
             Rejected => &[Rejected],
             Stale => &[Stale, Submitted],
@@ -347,6 +374,8 @@ impl SigningIntent {
             && self.config_snapshot == next.config_snapshot
             && self.prepared == next.prepared
             && allowed.contains(&next.state)
+            && (next.state != self.state
+                || next.not_found_count.unwrap_or(0) >= self.not_found_count.unwrap_or(0))
             && self.lifecycle_valid()
             && self
                 .signatures
@@ -403,7 +432,8 @@ impl SigningIntent {
         true
     }
 
-    /// `hasStateConsistentAuthority`.
+    /// `hasStateConsistentAuthority`. A broadcast state may hold fewer signatures than the
+    /// threshold: a co-signer finished that hash elsewhere.
     fn authority_fits_state(&self) -> bool {
         let count = self.signatures.len();
         let threshold = self.config_snapshot.threshold as usize;
@@ -413,7 +443,7 @@ impl SigningIntent {
             IntentState::Ready => count == threshold && broadcast.is_none(),
             IntentState::Stale => count <= threshold && broadcast.is_none(),
             _ => {
-                count == threshold
+                count <= threshold
                     && broadcast.is_some_and(|hash| {
                         felt::parse_canonical_non_zero(hash).is_some()
                             && same_felt(hash, &self.prepared.transaction_hash)
@@ -424,49 +454,5 @@ impl SigningIntent {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_fee_reason_never_weakens_a_recorded_one() {
-        let intent: SigningIntent = SigningIntent {
-            account_id: String::new(),
-            broadcast_transaction_hash: None,
-            config_snapshot: ConfigSnapshot {
-                class_hash: String::new(),
-                signer_guids: Vec::new(),
-                threshold: 1,
-            },
-            id: String::new(),
-            prepared: serde_json::from_value(serde_json::json!({
-                "accountDeploymentData": [], "calldata": [], "calls": [], "chainId": "0x1",
-                "feeDataAvailabilityMode": "L1", "nonce": "0x0", "nonceDataAvailabilityMode": "L1",
-                "paymasterData": [], "resourceBounds": {
-                    "l1DataGas": {"maxAmount": "0x0", "maxPricePerUnit": "0x0"},
-                    "l1Gas": {"maxAmount": "0x0", "maxPricePerUnit": "0x0"},
-                    "l2Gas": {"maxAmount": "0x0", "maxPricePerUnit": "0x0"}},
-                "senderAddress": "0x1", "tip": "0x0", "version": "0x3", "transactionHash": "0x1"
-            }))
-            .unwrap(),
-            signatures: Vec::new(),
-            stale_outcome: None,
-            stale_reason: None,
-            state: IntentState::Collecting,
-            summary: String::new(),
-        };
-        let reason = |intent: &SigningIntent| (intent.state, intent.stale_reason);
-        let fee = intent.marked_stale(StaleReason::Fee);
-        assert_eq!(reason(&fee), (IntentState::Stale, Some(StaleReason::Fee)));
-        let nonce = fee.marked_stale(StaleReason::Nonce);
-        assert_eq!(
-            reason(&nonce),
-            (IntentState::Stale, Some(StaleReason::Nonce))
-        );
-        assert_eq!(
-            reason(&nonce.marked_stale(StaleReason::Fee)),
-            reason(&nonce)
-        );
-        let config = nonce.marked_stale(StaleReason::Config);
-        assert_eq!(config.stale_reason, Some(StaleReason::Config));
-    }
-}
+#[path = "multisig_intent_tests.rs"]
+mod tests;

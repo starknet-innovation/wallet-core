@@ -22,6 +22,7 @@ pub mod maturity;
 pub mod maturity_resolve;
 pub mod maturity_store;
 pub mod maturity_wait;
+pub mod multisig_consumed;
 pub mod multisig_deploy;
 pub mod multisig_import;
 pub mod multisig_intent;

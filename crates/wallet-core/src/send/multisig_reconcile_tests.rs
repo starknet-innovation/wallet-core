@@ -74,6 +74,7 @@ fn intent(calls: Vec<MultisigCall>, nonce: &str, hash: &str) -> SigningIntent {
             threshold: 2,
         },
         id: format!("{ACCOUNT}:{hash}"),
+        not_found_count: None,
         prepared: serde_json::from_value(json!({
             "accountDeploymentData": [], "calldata": [], "calls": calls,
             "chainId": "0x1", "feeDataAvailabilityMode": "L1", "nonce": nonce,
