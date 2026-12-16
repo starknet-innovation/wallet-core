@@ -70,7 +70,7 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   `send::multisig_consumed` and `refresh_multisig`, with both fixtures copied from its head
   `8b3d2dbe2`; held until it merges, then the fixtures README cites its merge commit. The
   extension's stale marks keep `notFoundCount` and are refused by its own validator;
-  to raise on #1227.
+  raised on #1227.
 - **Mobile adopts `v0.21.0`** (Bramble): `CoreError` gains `Strk20PriorWriteUnresolved` (offer
   "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
   the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
