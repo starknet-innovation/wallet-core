@@ -5,7 +5,7 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-15 (last extension sweep: Bramble `7113427e0`).
+Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113427e0`).
 
 ## Status
 
@@ -18,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-15 (last extension sweep: Bramble `7113
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| P18 Post-quantum accounts | vault v15 reader (#353, #354) and recovery's refusal (#355–#357) in; signing a protected account waits on the open question | not started |
+| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; composite signing waits on the open question | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -88,8 +88,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     (`activity::charged_fee`, `send::receipt_events`), parity with `extension-gasless-charged.jsonl`
     (Bramble #1217). Not copied: the extension's slow pass also stores the relayer's receipt fee
     as `feePaid` on a row it backfills for its charge; the extension owes the fix.
-  - **P18 Post-quantum accounts**: the rest, in PLAN.md's order, after the open question on
-    whether mobile ships it.
+  - Done: **P18 signing chokepoint, refusal half** (#371). `wallet_accounts::sign_for` refuses an
+    account v15's `pqSigners` or `pqPending` names. Not covered: an account protected on chain
+    after recovery's scan with no vault record; only the chain refuses it (a live class read at
+    signing time would catch it locally).
+  - **P18 Post-quantum accounts**: the rest (composite signing, the validation gas floor, turn on
+    and create), in PLAN.md's order, after the open question on whether mobile ships it.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
     four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
     2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.
@@ -209,7 +213,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
   (3.1.1).** Not yet ported: discovery for a watched multisig.
 - P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
-  model, scan and restore refusal #355–#357.
+  model, scan and restore refusal #355–#357; the Stark signer's refusal #371.
 
 ### P15 STRK20
 
