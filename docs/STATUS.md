@@ -18,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; composite signing waits on the open question | not started |
+| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357), the Stark signer's refusal (#371) and SLH-DSA composite signing for invoke and transfer in; shipping behind `pq.accounts` (decided 2026-12-16) | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -92,8 +92,14 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     account v15's `pqSigners` or `pqPending` names. Not covered: an account protected on chain
     after recovery's scan with no vault record; only the chain refuses it (a live class read at
     signing time would catch it locally).
-  - **P18 Post-quantum accounts**: the rest (composite signing, the validation gas floor, turn on
-    and create), in PLAN.md's order, after the open question on whether mobile ships it.
+  - **P18 Post-quantum accounts** (mobile ships it behind `pq.accounts`, decided 2026-12-16).
+    Done: an operated protected account (SLH-DSA, key derived by the phrase) signs the composite
+    on invoke and transfer, with the validation gas floor. Left, in PLAN.md's order: SNIP-12,
+    SNIP-9 and gasless with the raised cap; settling a pending turn-on and the reconcile on a
+    `__validate__` refusal; restore with the signer; turn on, create and deploy. Falcon-512
+    waits on a Krusty release whose `pq-falcon` builds from crates.io (4.2.0's needs Krusty's
+    patched `fn-dsa-sign`). No Bramble generator covers P18 signing yet: the rules rest on the
+    extension's own tests and Krusty's verifier.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
     four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
     2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.

@@ -13,6 +13,7 @@ use bramble_core::catalogs::accounts::{
 };
 use bramble_core::SEND_POLICY;
 use serde_json::{json, Value};
+use starknet_wallet_core::accounts::pq;
 use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::host::{Clock, Storage};
 use starknet_wallet_core::send::calls::ReviewFlag;
@@ -73,6 +74,8 @@ pub struct Host {
     pub observed: RefCell<Vec<Observation>>,
     /// Every hash the plan asked to have signed, in order.
     pub signed: RefCell<Vec<Felt>>,
+    /// Every hash the plan asked a post-quantum signature of (`sign_pq`, SLH-DSA, index 0).
+    pub pq_signed: RefCell<Vec<Felt>>,
     /// What `session_current` answers: false once the wallet locked after the plan was made.
     pub session: std::cell::Cell<bool>,
     /// The maturity store's storage, live sends and monotonic clock (`PlanHost::maturity`).
@@ -143,6 +146,7 @@ impl Host {
             filed: RefCell::default(),
             observed: RefCell::default(),
             signed: RefCell::default(),
+            pq_signed: RefCell::default(),
             session: std::cell::Cell::new(true),
             storage: MemoryStorage::default(),
             live: Arc::default(),
@@ -166,6 +170,11 @@ impl PlanHost for Host {
     fn sign(&self, hash: &Felt, _renew: bool) -> Result<StarkSignature, SignRefusal> {
         self.signed.borrow_mut().push(*hash);
         sign_stark_hash(&self.key, &felt::canonical(hash)).map_err(|_| SignRefusal::Failed)
+    }
+    fn sign_pq(&self, hash: &Felt, _renew: bool) -> Result<Vec<Felt>, SignRefusal> {
+        self.pq_signed.borrow_mut().push(*hash);
+        let phrase = capture("wire")["mnemonic"].as_str().unwrap().to_string();
+        pq::sign_pq_hash(&phrase, pq::PqScheme::SlhDsa, 0, hash).map_err(|_| SignRefusal::Failed)
     }
     fn record_pending(&self, record: PendingRecord) {
         self.records.borrow_mut().push(record);

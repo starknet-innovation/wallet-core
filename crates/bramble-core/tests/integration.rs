@@ -136,6 +136,8 @@ mod parity;
 mod policy;
 mod portfolio_parity;
 mod portfolio_state;
+mod pq_signing;
+mod pq_wallet;
 mod privacy_gates_parity;
 mod privacy_key_boundary;
 mod privacy_mainnet;

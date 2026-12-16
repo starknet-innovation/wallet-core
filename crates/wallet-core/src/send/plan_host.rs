@@ -16,6 +16,12 @@ pub trait PlanHost {
     /// Signs `hash` with the plan's account key, still under that session. `renew` is false for
     /// a review's signature (Braavos's deployment estimate), which must not renew an idle timer.
     fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal>;
+    /// The bare post-quantum signature of `hash` by a protected account's signer (P18), under
+    /// the same session and `renew` rule as `sign`. The plan checks it against the signer's key
+    /// before using it. A host whose accounts are never protected keeps the refusal.
+    fn sign_pq(&self, _hash: &Felt, _renew: bool) -> Result<Vec<Felt>, SignRefusal> {
+        Err(SignRefusal::Failed)
+    }
     /// Persists a pending record before its signed write leaves the core. Best effort: a failure
     /// never blocks or rewrites a send. The plan never removes one: whatever the node answers, a
     /// signed write may land, so the record settles only through `observe`, unless the wallet

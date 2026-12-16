@@ -108,3 +108,72 @@ fn the_phrase_derives_one_key_per_scheme_and_index() {
 fn falcon_keys_fail_closed_without_krustys_feature() {
     assert!(pq_public_key(PHRASE, None, PqScheme::Falcon, 0).is_err());
 }
+
+#[test]
+fn signature_shapes_and_floors_are_the_extensions() {
+    // `PQ_SCHEME_SHAPES` and `pqAccountSignatureLength`.
+    assert_eq!(PqScheme::SlhDsa.signature_felts(), 491);
+    assert_eq!(PqScheme::Falcon.signature_felts(), 60);
+    // `PQ_VALIDATION_L2_GAS`, `LEGACY_SEPOLIA_FALCON_VALIDATION_L2_GAS`.
+    assert_eq!(PqScheme::SlhDsa.validation_l2_gas(false), 36_000_000);
+    assert_eq!(PqScheme::SlhDsa.validation_l2_gas(true), 36_000_000);
+    assert_eq!(PqScheme::Falcon.validation_l2_gas(false), 34_000_000);
+    assert_eq!(PqScheme::Falcon.validation_l2_gas(true), 54_000_000);
+}
+
+#[test]
+fn account_signature_has_the_four_layouts() {
+    let (r, s) = (felt("0xa"), felt("0xb"));
+    for scheme in PqScheme::ALL {
+        let pq = vec![felt("0x7"); scheme.signature_felts()];
+        let hybrid = account_signature(scheme, PqMode::Hybrid, Some((r, s)), &pq).unwrap();
+        assert_eq!(hybrid.len(), 4 + scheme.signature_felts());
+        assert_eq!(&hybrid[..4], &[Felt::ONE, Felt::from(scheme.id()), r, s]);
+        let pq_only = account_signature(scheme, PqMode::PqOnly, None, &pq).unwrap();
+        assert_eq!(pq_only.len(), 2 + scheme.signature_felts());
+        assert_eq!(&pq_only[2..], pq.as_slice());
+        // Refused: a missing or extra Stark pair, and a short post-quantum part.
+        assert!(account_signature(scheme, PqMode::Hybrid, None, &pq).is_err());
+        assert!(account_signature(scheme, PqMode::PqOnly, Some((r, s)), &pq).is_err());
+        assert!(account_signature(scheme, PqMode::Hybrid, Some((r, s)), &pq[1..]).is_err());
+    }
+}
+
+#[test]
+fn krusty_signs_what_the_phrase_key_verifies() {
+    let hash = felt("0x5a1e");
+    let key = pq_public_key(PHRASE, None, PqScheme::SlhDsa, 0).unwrap();
+    let signature = sign_pq_hash(PHRASE, PqScheme::SlhDsa, 0, &hash).unwrap();
+    assert_eq!(signature.len(), 491);
+    assert!(signature_is_valid(
+        PqScheme::SlhDsa,
+        &key,
+        &hash,
+        &signature
+    ));
+    // Another hash, another index's key, or the other scheme never verifies.
+    assert!(!signature_is_valid(
+        PqScheme::SlhDsa,
+        &key,
+        &felt("0x5a1f"),
+        &signature
+    ));
+    let other = pq_public_key(PHRASE, None, PqScheme::SlhDsa, 1).unwrap();
+    assert!(!signature_is_valid(
+        PqScheme::SlhDsa,
+        &other,
+        &hash,
+        &signature
+    ));
+    assert!(!signature_is_valid(
+        PqScheme::Falcon,
+        &key,
+        &hash,
+        &signature
+    ));
+}
+
+#[test]
+fn falcon_signing_fails_closed_without_krustys_feature() {
+    assert!(sign_pq_hash(PHRASE, PqScheme::Falcon, 0, &felt("0x1")).is_err());
+}

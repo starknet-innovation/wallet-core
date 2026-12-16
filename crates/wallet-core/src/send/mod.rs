@@ -11,6 +11,7 @@
 //! Parity with the extension is pinned by `extension-transactions-*.json`, in `bramble-core`'s
 //! `tests/transactions_{rules,wire,plan}_parity.rs`.
 
+mod account;
 pub mod avnu_route;
 pub mod call_decode;
 pub mod calls;

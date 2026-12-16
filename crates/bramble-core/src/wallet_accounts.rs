@@ -21,7 +21,7 @@ use crate::account_store::{
 };
 use crate::account_visibility::first_visible;
 use crate::groups::{self, AccountGroup};
-use crate::kms::{self, Ladder};
+use crate::kms::Ladder;
 use crate::networks::NetworkId;
 use crate::recovery::{derive_selections, RecoverySelection};
 use crate::recovery_scan::{self, RecoveryScanStep};
@@ -106,57 +106,7 @@ pub(crate) fn render(payload: &VaultPayload, record: &StoredAccount) -> AccountR
     }
 }
 
-/// Why a record cannot sign. Fixed variants; none carries input text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SignRefusal {
-    /// Unknown id, or the vault is still waiting for discovery (it holds no accounts).
-    Unknown,
-}
-
-impl From<SignRefusal> for CoreError {
-    fn from(refusal: SignRefusal) -> Self {
-        invalid(match refusal {
-            SignRefusal::Unknown => "unknown account",
-        })
-    }
-}
-
-/// The one gate before any signature: the record must exist in a vault that is not waiting for
-/// discovery. Every family passes. The signature array a transaction carries is the plan's,
-/// built for the record's family; a Ready or Braavos account's live class and signers are
-/// checked on chain before any hash reaches this gate (`wallet_core::send::plan_probe`), and a Braavos
-/// account that is not deployed signs only its own deployment (`docs/accounts.md` §2.7).
-pub(crate) fn signing_record<'a>(
-    payload: &'a VaultPayload,
-    account_id: &str,
-) -> Result<&'a StoredAccount, SignRefusal> {
-    if payload.recovery_pending() {
-        return Err(SignRefusal::Unknown);
-    }
-    payload.record(account_id).ok_or(SignRefusal::Unknown)
-}
-
-/// Signs `message_hash` with the record's key (at its index on its ladder, or the imported key
-/// its vault sealed) and checks the signer is the record's public key, so a record that no longer
-/// matches its key can never sign. The key is resolved, used, and wiped inside this call. P18's
-/// chokepoint: a quantum-protected account (`Kept::quantum_protected`) signs nothing Stark-only.
-pub(crate) fn sign_for(
-    payload: &VaultPayload,
-    record: &StoredAccount,
-    message_hash: &str,
-) -> Result<kms::Signature, CoreError> {
-    if payload.kept.quantum_protected(&record.id) {
-        return Err(invalid("a quantum-protected account is refused"));
-    }
-    let (pair, _) = payload.signing_key(record)?;
-    let signature = kms::sign_hash(&pair.private_key, message_hash)?;
-    if signature.public_key != record.public_key {
-        return Err(CoreError::Kms {
-            operation: "sign".into(),
-        });
-    }
-    Ok(signature)
-}
+pub(crate) use crate::account_signing::{sign_for, signing_record, SignRefusal};
 
 fn require_record<'a>(
     payload: &'a VaultPayload,

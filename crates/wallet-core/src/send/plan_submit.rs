@@ -20,7 +20,8 @@ use super::plan_review::DEPLOY_SUMMARY;
 use super::receipt_events::receipt_events;
 use super::rpc_bodies::{self, InvokeTx};
 use super::sign;
-use super::types::{RpcPurpose, SendError, SendFailureCode as Code, SendStep};
+use super::types::{Authorization, RpcPurpose, SendError, SendFailureCode as Code, SendStep};
+use crate::accounts::pq::{self, PqMode};
 use crate::felt;
 use crate::kms::StarkSignature;
 
@@ -43,7 +44,8 @@ pub(super) fn settle(
         return Settled::Refused(missing);
     };
     let policy = plan.policy;
-    match fees::quote(entry, policy.fee_margin_percent) {
+    let floor = plan.account.validation_l2_gas();
+    match fees::quote_raised(entry, policy.fee_margin_percent, floor) {
         Ok((_, quoted))
             if fees::exceeds_reviewed(reviewed, &quoted, policy.reviewed_fee_headroom) =>
         {
@@ -416,18 +418,41 @@ impl Plan {
         if self.device.is_some() {
             return Err(Code::AccountClassUnsupported);
         }
-        let StarkSignature { public_key, r, s } =
-            host.sign(hash, renew).map_err(|refusal| match refusal {
-                SignRefusal::Locked => Code::Locked,
-                SignRefusal::Failed => Code::SigningFailed,
-            })?;
-        match (felt::parse(&public_key), felt::parse(&r), felt::parse(&s)) {
-            (Some(public_key), Some(r), Some(s)) if public_key == self.account.public_key => {
-                self.signatures += 1;
-                Ok(self.account.signature(r, s))
+        let refused = |refusal| match refusal {
+            SignRefusal::Locked => Code::Locked,
+            SignRefusal::Failed => Code::SigningFailed,
+        };
+        let stark = || {
+            let StarkSignature { public_key, r, s } = host.sign(hash, renew).map_err(refused)?;
+            match (felt::parse(&public_key), felt::parse(&r), felt::parse(&s)) {
+                (Some(public_key), Some(r), Some(s)) if public_key == self.account.public_key => {
+                    Ok((r, s))
+                }
+                _ => Err(Code::SigningFailed),
             }
-            _ => Err(Code::SigningFailed),
-        }
+        };
+        let signature = match &self.account.authorization {
+            // `composePqAccountSignature`, its post-quantum part verified against the recorded
+            // key first, so a signature the contract would refuse never leaves.
+            Authorization::PostQuantum(signer) => {
+                let pair = match signer.mode {
+                    PqMode::Hybrid => Some(stark()?),
+                    PqMode::PqOnly => None,
+                };
+                let pq = host.sign_pq(hash, renew).map_err(refused)?;
+                if !pq::signature_is_valid(signer.scheme, &signer.public_key, hash, &pq) {
+                    return Err(Code::SigningFailed);
+                }
+                pq::account_signature(signer.scheme, signer.mode, pair, &pq)
+                    .map_err(|_| Code::SigningFailed)?
+            }
+            _ => {
+                let (r, s) = stark()?;
+                self.account.signature(r, s)
+            }
+        };
+        self.signatures += 1;
+        Ok(signature)
     }
 
     /// Hands the host the pending record for a write about to leave the core.
