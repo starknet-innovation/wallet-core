@@ -29,11 +29,10 @@ impl Strk20CallSetPreparation {
         let scope = MaturityScope::of(route.network, &account, route.pool)
             .ok_or_else(|| refused("invalid STRK20 scope"))?;
         let maturity = MaturityAccess::new(wallet);
-        let claim = maturity
-            .host()
-            .live
-            .claim(&scope)
-            .ok_or_else(|| refused("an earlier private transaction is still unresolved"))?;
+        let claim =
+            maturity.host().live.claim(&scope).ok_or_else(|| {
+                prior_in_flight("an earlier private transaction is still unresolved")
+            })?;
         let action = request
             .action()
             .ok_or_else(|| refused("invalid STRK20 action"))?;

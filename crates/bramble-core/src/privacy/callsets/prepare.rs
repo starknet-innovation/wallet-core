@@ -25,7 +25,10 @@ use super::super::proof_steps::{Strk20ProofError, Strk20ProofPurpose, Strk20Proo
 use super::super::types::{PrivacyError, PrivacyReply};
 use super::store::{Continuation, HeldFee};
 use super::wire::{Call, Request, State, Strk20CallSetKind};
-use super::{card, maturity, refused, Authorization, CoreError, Record, Route, Store, WalletCore};
+use super::{
+    card, maturity, prior_in_flight, refused, Authorization, CoreError, Record, Route, Store,
+    WalletCore,
+};
 use crate::privacy::private_invoke::set_time;
 use crate::strk20::MULTISIG_STRK20_REDACTED_FELT as MARKER;
 use crate::{felt, multisig_constants};

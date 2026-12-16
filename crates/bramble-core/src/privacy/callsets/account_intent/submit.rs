@@ -85,10 +85,9 @@ pub(crate) fn plans(
     let _file = maturity::lock_file();
     let maturity = maturity::MaturityAccess::new(wallet);
     let host = maturity.host();
-    let claim = host
-        .live
-        .claim(&scope)
-        .ok_or_else(|| super::refused("an earlier private transaction is still unresolved"))?;
+    let claim = host.live.claim(&scope).ok_or_else(|| {
+        super::prior_in_flight("an earlier private transaction is still unresolved")
+    })?;
     let previous = MaturityStore::new(host.storage)
         .read(&scope)
         .map_err(|_| super::refused("STRK20 maturity record unavailable"))?;
@@ -104,7 +103,7 @@ pub(crate) fn plans(
         _ => false,
     };
     if !prior_valid {
-        return Err(super::refused(
+        return Err(super::prior_unresolved(
             "an earlier private transaction is unresolved or the proof expired",
         ));
     }

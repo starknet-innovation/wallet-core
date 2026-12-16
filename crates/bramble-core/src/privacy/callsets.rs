@@ -163,6 +163,20 @@ fn refused(reason: &str) -> CoreError {
     }
 }
 
+/// `CoreError::Strk20PriorWriteUnresolved`: the earlier write may still land; unlock may clear it.
+fn prior_unresolved(reason: &str) -> CoreError {
+    CoreError::Strk20PriorWriteUnresolved {
+        reason: reason.into(),
+    }
+}
+
+/// `CoreError::Strk20PriorWriteInFlight`: a live claim holds the scope; unlock would refuse too.
+fn prior_in_flight(reason: &str) -> CoreError {
+    CoreError::Strk20PriorWriteInFlight {
+        reason: reason.into(),
+    }
+}
+
 fn route_for(record: &Record) -> Result<Route, CoreError> {
     NetworkId::from_catalog_id(&record.network_id)
         .and_then(config::route_for)

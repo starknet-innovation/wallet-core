@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use wallet_core::privacy::proof::{CallAndProof, ReviewedAction};
-use wallet_core::send::maturity::{LiveClaim, MaturityRecord, MaturityScope};
+use wallet_core::send::maturity::{LiveClaim, MaturityRecord, MaturityRefusal, MaturityScope};
 use wallet_core::send::maturity_store::{release_pending_write, MaturityStore};
 use wallet_core::send::proof_relay::{self, FeeWithdrawal, PendingRelay, RelaySpend};
 use zeroize::Zeroize;
@@ -18,7 +18,10 @@ use super::super::spend_types::{
 };
 use super::super::types::{PrivacyError, PrivacyReply};
 use super::window::{Ids, Read, Request, Window};
-use super::{config, live_authority, maturity, proof_record, refused, route_for, CoreError, Store};
+use super::{
+    config, live_authority, maturity, prior_in_flight, prior_unresolved, proof_record, refused,
+    route_for, CoreError, Store,
+};
 use crate::multisig_rpc::MultisigAuthorityRead;
 use crate::{felt, NetworkId, WalletCore};
 
@@ -155,22 +158,32 @@ impl WalletCore {
                 .ok_or_else(|| refused("invalid STRK20 scope"))?;
             let access = maturity::MaturityAccess::new(self);
             let host = access.host();
-            release_pending_write(host.storage, host.live, &scope)
-                .map_err(|_| refused("an earlier private transaction is still being sent"))
+            // Only a held live claim is a write in flight; a journal that cannot be cleared keeps
+            // the untyped refusal (and its text).
+            const SENDING: &str = "an earlier private transaction is still being sent";
+            let typed = |refusal| match refusal {
+                MaturityRefusal::Unresolved => prior_in_flight(SENDING),
+                _ => refused(SENDING),
+            };
+            release_pending_write(host.storage, host.live, &scope).map_err(typed)
         })
     }
 }
 
-/// The scope's live claim, once no earlier write can still land after the proving block.
+/// The scope's live claim, once no earlier write can still land after the proving block. A held
+/// claim is a write in flight; a journal that blocks is one the person may unlock.
 fn claim_prior(
     maturity: &maturity::MaturityAccess,
     scope: &MaturityScope,
     proving_block: u64,
 ) -> Result<LiveClaim, CoreError> {
-    let unresolved =
-        || refused("an earlier private transaction is unresolved or the proof expired");
+    const UNRESOLVED: &str = "an earlier private transaction is unresolved or the proof expired";
+    let unresolved = || prior_unresolved(UNRESOLVED);
     let host = maturity.host();
-    let claim = host.live.claim(scope).ok_or_else(unresolved)?;
+    let claim = host
+        .live
+        .claim(scope)
+        .ok_or_else(|| prior_in_flight(UNRESOLVED))?;
     let prior = MaturityStore::new(host.storage)
         .read(scope)
         .map_err(|_| crate::files::storage("read STRK20 maturity journal"))?;
