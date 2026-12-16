@@ -85,9 +85,27 @@ impl TokenUpkeep {
 #[derive(Default)]
 pub(crate) struct PoolKeys(Mutex<BTreeMap<String, Felt>>);
 
+impl PoolKeys {
+    fn get(&self, chain_id: &str, pool_address: &str, address: &Felt) -> Option<Felt> {
+        let keys = crate::wallet::guard(&self.0);
+        keys.get(&pool_key_id(chain_id, pool_address, address))
+            .copied()
+    }
+
+    fn insert(&self, chain_id: &str, pool_address: &str, address: &Felt, key: Felt) {
+        let id = pool_key_id(chain_id, pool_address, address);
+        crate::wallet::guard(&self.0).insert(id, key);
+    }
+}
+
+/// The pool and address are spelled canonically, so padding cannot split or merge an entry.
 fn pool_key_id(chain_id: &str, pool_address: &str, address: &Felt) -> String {
+    let pool = wallet_core::felt::parse(pool_address).map_or_else(
+        || pool_address.to_owned(),
+        |p| wallet_core::felt::canonical(&p),
+    );
     format!(
-        "{chain_id}:{pool_address}:{}",
+        "{chain_id}:{pool}:{}",
         wallet_core::felt::canonical(address)
     )
 }
@@ -225,15 +243,39 @@ impl PrivacyHost for PrivacyReadPlan {
         address: &Felt,
     ) -> Option<Felt> {
         let core = self.core.upgrade()?;
-        let keys = crate::wallet::guard(&core.privacy.pool_keys.0);
-        keys.get(&pool_key_id(chain_id, pool_address, address))
-            .copied()
+        core.privacy.pool_keys.get(chain_id, pool_address, address)
     }
 
     fn remember_pool_key(&self, chain_id: &str, pool_address: &str, address: &Felt, key: Felt) {
         if let Some(core) = self.core.upgrade() {
-            let id = pool_key_id(chain_id, pool_address, address);
-            crate::wallet::guard(&core.privacy.pool_keys.0).insert(id, key);
+            core.privacy
+                .pool_keys
+                .insert(chain_id, pool_address, address, key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remembered_pool_key_is_scoped_to_its_chain_pool_and_address() {
+        let keys = PoolKeys::default();
+        let (address, key) = (Felt::from(0xabc_u64), Felt::from(0x999_u64));
+        keys.insert("SN_MAIN", "0x5", &address, key);
+        let get =
+            |chain: &str, pool: &str, address: u64| keys.get(chain, pool, &Felt::from(address));
+        assert_eq!(get("SN_SEPOLIA", "0x5", 0xabc), None);
+        assert_eq!(get("SN_MAIN", "0x6", 0xabc), None);
+        assert_eq!(get("SN_MAIN", "0x5", 0xabd), None);
+        assert_eq!(get("SN_MAIN", "0x5", 0xabc), Some(key));
+        let padded_pool = format!("0x{:0>64}", "5");
+        assert_eq!(get("SN_MAIN", &padded_pool, 0xabc), Some(key));
+        let padded_address = wallet_core::felt::parse("0x0000000abc");
+        assert_eq!(
+            padded_address.and_then(|a| keys.get("SN_MAIN", "0x05", &a)),
+            Some(key)
+        );
     }
 }
