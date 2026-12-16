@@ -656,9 +656,11 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
     account protected after the scan are not caught there; they are the signing chokepoint's to
     refuse.
   - *Signing chokepoint.* One Stark signer in the core refuses any account with a recorded
-    signer or a pending turn-on; a protected account signs the composite on the lanes that carry
-    it (invoke, transfer, SNIP-12, SNIP-9, gasless with the raised cap) and is refused on the
-    rest (declare, multisig co-signing). Estimates add the validation gas floor (36M SLH, 34M
+    signer or a pending turn-on (in: `wallet_accounts::sign_for`, every lane that holds a key; a
+    Ledger account signs on its device and never carries a PQ signer; an account protected on
+    chain with no vault record is still refused only by the chain); a protected account signs the
+    composite on the lanes that carry it (invoke, transfer, SNIP-12, SNIP-9, gasless with the
+    raised cap) and is refused on the rest (declare, multisig co-signing). Estimates add the validation gas floor (36M SLH, 34M
     Falcon, #1181); only a node answer classified as `__validate__` refusing reconciles.
   - *Turn on, create, deploy.* `[upgrade, initialize_pq]` alone in its batch, its fee frozen
     and single-use, a per-account generation bumped; settled only on chain evidence. A created
