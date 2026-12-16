@@ -44,8 +44,9 @@ use crate::files::storage;
 use crate::kms::Ladder;
 use crate::ledger::LedgerScheme;
 use crate::vault_admit::{self, Admission};
+use crate::vault_pq::Protection;
 use crate::vault_wire::{Account, Derivation, Kept, SigningKey, Vault};
-use crate::{kms, vault, vault_budget, vault_rules, CoreError};
+use crate::{kms, vault, vault_budget, vault_rules, CoreError, NetworkId};
 
 /// The schema a new vault is written at (Bramble's choice): the extension's
 /// `CURRENT_SCHEMA_VERSION`, 14 since v0.10.11.
@@ -296,8 +297,13 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
     let mut accounts = Vec::with_capacity(vault.accounts.len().min(MAX_ACCOUNT_RECORDS));
     let mut held_keys = BTreeMap::new();
     for account in std::mem::take(&mut vault.accounts) {
+        // P18: a protected account is operated only while it signs here; held, it is kept.
+        let protection = NetworkId::from_catalog_id(&account.network_id)
+            .map_or(Protection::Held, |network| {
+                kept.protection(&account.id, network)
+            });
         let candidate = (vault_rules::is_operable(&account)
-            && !kept.quantum_protected(&account.id)
+            && protection != Protection::Held
             && accounts.len() < MAX_ACCOUNT_RECORDS)
             .then(|| stored(&account))
             .flatten();
@@ -307,6 +313,10 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
                 record,
                 &vault.signing_keys,
                 account.public_key_y.as_ref(),
+                match &protection {
+                    Protection::Signs(signer) => Some(signer),
+                    Protection::None | Protection::Held => None,
+                },
             )?,
             None => Admission::Kept,
         };

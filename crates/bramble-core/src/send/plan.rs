@@ -8,6 +8,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use wallet_core::accounts::pq::PqSigner;
 use wallet_core::activity::detail::submitted_price;
 use wallet_core::allowances::retention::Ranking;
 use wallet_core::gasless::CheckedQuote;
@@ -77,6 +78,9 @@ pub struct TransferPlan {
     ranking: Ranking,
     maturity: Option<MaturityAccess>,
     pub(crate) dapp_origin: Option<String>,
+    /// The signer a protected account's plan was prepared with (P18): its signatures are the
+    /// composite, each half asked under that signer (`plan_sign_protected`, `plan_sign_pq`).
+    pub(crate) pq: Option<PqSigner>,
 }
 
 impl TransferPlan {
@@ -109,7 +113,12 @@ impl TransferPlan {
             .invoke()
             .filter(|invoke| invoke.proof().is_some())
             .map(|_| MaturityAccess::new(core));
+        // The plan's own authorization, never the acting record's: a protected record acting for
+        // another account (a multisig's deployment or invoke) signs through `sign_for`, which
+        // refuses it.
+        let pq = plan.post_quantum_signer().cloned();
         Arc::new(Self {
+            pq,
             core: Arc::downgrade(core),
             signer_id: acting.account_id.clone(),
             account_id: acting.account_id,

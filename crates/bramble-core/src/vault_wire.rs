@@ -12,8 +12,9 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::vault_pq::{PendingTurnOns, Signers};
+use crate::vault_pq::{self, PendingTurnOns, Protection, Signers};
 use crate::vault_provenance::Provenance;
+use crate::NetworkId;
 
 /// An optional key: absent is `None`, and a present one must hold a value.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
@@ -236,7 +237,8 @@ pub(crate) struct Kept {
     pub(crate) multisig_strk20_viewing_keys: Vec<MultisigKey>,
     pub(crate) origin_grants: Vec<OriginGrant>,
     pub(crate) shadow_account_scopes: Vec<ShadowScope>,
-    /// v15's signers and pending turn-ons; every account they name is kept (`vault_pq`).
+    /// v15's signers and pending turn-ons, written back as read. An account they name is
+    /// operated only while it signs here (`Protection::Signs`); otherwise it is kept.
     pub(crate) pq_signers: Option<Signers>,
     pub(crate) pq_pending: Option<PendingTurnOns>,
 }
@@ -251,6 +253,16 @@ impl Kept {
                 .pq_pending
                 .as_ref()
                 .is_some_and(|p| p.names(account_id))
+    }
+
+    /// `account_id`'s standing under v15 on `network` (`vault_pq::protection`).
+    pub(crate) fn protection(&self, account_id: &str, network: NetworkId) -> Protection {
+        vault_pq::protection(
+            self.pq_signers.as_ref(),
+            self.pq_pending.as_ref(),
+            account_id,
+            network,
+        )
     }
 
     /// The kept records' ids.

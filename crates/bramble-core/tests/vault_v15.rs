@@ -1,8 +1,9 @@
 //! P7 at the extension's schema 15 (Bramble #1143, issue 1140): v14 and the optional `pqSigners`
 //! and `pqPending` maps. No mobile-sealed v15 vault exists, so the vaults are built in test code
 //! over G4's payload (`vault_v13_support`); the cases are `isVaultV15`'s, `validPqState`'s,
-//! `isPqSignerRef`'s and `isPqPendingActivation`'s rules, one refusal per guard. Mobile does not
-//! sign for a protected account yet (PLAN.md, P18), so every account the maps name is kept.
+//! `isPqSignerRef`'s and `isPqPendingActivation`'s rules, one refusal per guard. The signer here
+//! is not one the phrase derives, so every account the maps name is kept; an operated protected
+//! account is `pq_wallet.rs`'s.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -69,8 +70,9 @@ fn a_v15_vault_opens_and_writes_back_unchanged() {
     }
 }
 
-/// An account either map names is kept: listed as quantum protected, never listed as an account,
-/// selected or signed for. A write stays at 15 and puts both maps back.
+/// An account either map names, with no signer mobile signs, is kept: listed as quantum
+/// protected, never listed as an account, selected or signed for. A write stays at 15 and puts
+/// both maps back.
 #[test]
 fn a_protected_account_is_kept_and_the_vault_stays_at_15() {
     let payload = protected();

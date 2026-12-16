@@ -14,6 +14,13 @@ use crate::allowances::with_allowance_log;
 use crate::privacy::maturity::MaturityAccess;
 use crate::{felt, CoreError};
 
+fn refusal(error: CoreError) -> SignRefusal {
+    match error {
+        CoreError::Locked | CoreError::NoWallet => SignRefusal::Locked,
+        _ => SignRefusal::Failed,
+    }
+}
+
 /// The wallet behind the plan. Every call re-reads the wallet through the weak reference; a
 /// dropped wallet is a moved session.
 impl PlanHost for TransferPlan {
@@ -63,20 +70,44 @@ impl PlanHost for TransferPlan {
     /// `plan_sign` checks the generation under the session mutex on every call, so a lock after
     /// Confirm refuses the deployment, the invoke after a deployment wait, and Braavos's review
     /// estimate alike, not only Confirm.
+    /// A protected account's plan (P18) asks for its composite's Stark half here.
     fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal> {
         let core = self.core.upgrade().ok_or(SignRefusal::Locked)?;
-        core.plan_sign_scoped(
+        let origin = self.dapp_origin.as_deref();
+        match &self.pq {
+            Some(signer) => core.plan_sign_protected(
+                self.generation,
+                &self.account_id,
+                signer,
+                hash,
+                renew,
+                origin,
+            ),
+            None => core.plan_sign_scoped(
+                self.generation,
+                &self.signer_id,
+                &self.account_id,
+                hash,
+                renew,
+                origin,
+            ),
+        }
+        .map_err(refusal)
+    }
+
+    fn sign_pq(&self, hash: &Felt, renew: bool) -> Result<Vec<Felt>, SignRefusal> {
+        let core = self.core.upgrade().ok_or(SignRefusal::Locked)?;
+        let signer = self.pq.as_ref().ok_or(SignRefusal::Failed)?;
+        let origin = self.dapp_origin.as_deref();
+        core.plan_sign_pq(
             self.generation,
-            &self.signer_id,
             &self.account_id,
+            signer,
             hash,
             renew,
-            self.dapp_origin.as_deref(),
+            origin,
         )
-        .map_err(|error| match error {
-            CoreError::Locked | CoreError::NoWallet => SignRefusal::Locked,
-            _ => SignRefusal::Failed,
-        })
+        .map_err(refusal)
     }
 
     /// Best effort, as the extension's `recordSubmittedActivity`: a storage failure never blocks
