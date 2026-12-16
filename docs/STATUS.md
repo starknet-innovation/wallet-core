@@ -66,7 +66,7 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   `send::multisig_consumed` and `refresh_multisig`, with both fixtures copied from its head
   `8b3d2dbe2`; held until it merges, then the fixtures README cites its merge commit. The
   extension's stale marks keep `notFoundCount` and are refused by its own validator;
-  to raise on #1227.
+  raised on #1227.
 - **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
   Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
   account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
