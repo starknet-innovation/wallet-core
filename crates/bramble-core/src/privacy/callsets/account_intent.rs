@@ -10,7 +10,9 @@ use wallet_core::send::multisig_intent::SigningIntent;
 use wallet_core::send::multisig_invoke::PreparedInvoke;
 use wallet_core::send::proof_invoke::APPLY_ACTIONS;
 
-use super::{maturity, proof_record, refused, route_for, Record, Route, Store};
+use super::{
+    check_prior, maturity, prior_in_flight, proof_record, refused, route_for, Record, Route, Store,
+};
 use crate::account_store::VaultPayload;
 use crate::{felt, networks, CoreError, WalletCore};
 

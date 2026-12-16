@@ -18,6 +18,8 @@ use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 
 pub(crate) mod account_intent;
 mod prepare;
+mod prior;
+use prior::{check_prior, prior_in_flight};
 pub(crate) mod proof_record;
 pub(crate) mod relay_invite;
 mod relay_round;

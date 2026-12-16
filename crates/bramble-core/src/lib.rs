@@ -46,6 +46,9 @@ extern crate uniffi_runtime_wasm as _;
 
 uniffi::setup_scaffolding!();
 
+mod error;
+pub use error::CoreError;
+
 pub mod catalogs;
 pub mod coordination;
 pub mod dapp;
@@ -166,55 +169,6 @@ pub const ALLOWANCE_POLICY: starknet_wallet_core::allowances::AllowancePolicy =
 // `allowance-store-budget.test.ts` "the per-scope cap leaves room for several coexisting scopes",
 // checked when the crate builds.
 const _: () = assert!(ALLOWANCE_POLICY.entries_per_scope * 4 <= ALLOWANCE_POLICY.entries_total);
-
-/// Every failure the core reports across the FFI boundary.
-#[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum CoreError {
-    #[error("invalid input: {reason}")]
-    InvalidInput { reason: String },
-    #[error("key management failure during {operation}")]
-    Kms { operation: String },
-    #[error("wrong password")]
-    WrongPassword,
-    #[error("storage failure: {reason}")]
-    Storage { reason: String },
-    /// Biometric unlock is not set up (no slot, or the vault predates it).
-    #[error("biometric unlock is not enabled")]
-    BiometricUnavailable,
-    /// The biometric slot no longer opens.
-    #[error("biometric unlock was invalidated")]
-    BiometricInvalidated,
-    /// A node reply the core will not interpret.
-    #[error("rpc failure: {reason}")]
-    Rpc { reason: String },
-    // Mobile's variants, after the extension's so its bindings keep their order.
-    #[error("wallet is locked")]
-    Locked,
-    #[error("no wallet on this device")]
-    NoWallet,
-    #[error("a wallet already exists on this device")]
-    WalletExists,
-    /// Too many wrong passphrases: no attempt is allowed for `retry_after_ms`.
-    #[error("too many attempts; retry in {retry_after_ms} ms")]
-    Throttled { retry_after_ms: u64 },
-    /// Nostr coordination failed; `reason` is a fixed operation name, never input text.
-    #[error("coordination failure: {reason}")]
-    Coordination { reason: String },
-}
-
-impl From<starknet_wallet_core::Error> for CoreError {
-    fn from(error: starknet_wallet_core::Error) -> Self {
-        match error {
-            starknet_wallet_core::Error::InvalidInput { reason } => Self::InvalidInput { reason },
-            starknet_wallet_core::Error::Kms { operation } => Self::Kms { operation },
-            starknet_wallet_core::Error::WrongPassword => Self::WrongPassword,
-            starknet_wallet_core::Error::Storage { reason } => Self::Storage { reason },
-            starknet_wallet_core::Error::BiometricUnavailable => Self::BiometricUnavailable,
-            starknet_wallet_core::Error::BiometricInvalidated => Self::BiometricInvalidated,
-            starknet_wallet_core::Error::Rpc { reason } => Self::Rpc { reason },
-        }
-    }
-}
 
 // wallet-core's records and enums, exported as they are. Its keypairs hold `SecretFelt`; the
 // `raw-keys` records below are where a key becomes text, and only for the FFI.

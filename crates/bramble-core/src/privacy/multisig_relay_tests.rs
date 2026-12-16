@@ -106,6 +106,16 @@ fn checked(submission: &Strk20RelaySubmission, tip: u64, validity: u64) -> Resul
 
 type Error = crate::Strk20SpendError;
 
+/// The typed refusal while a write in this scope is live: the host must not offer unlock.
+pub(super) fn in_flight(result: &Result<(), CoreError>) -> bool {
+    matches!(result, Err(CoreError::Strk20PriorWriteInFlight { reason }) if reason.starts_with("an earlier private transaction"))
+}
+
+/// The typed refusal of a journaled earlier write: the host offers "Unlock anyway".
+pub(super) fn unresolved(result: &Result<(), CoreError>) -> bool {
+    matches!(result, Err(CoreError::Strk20PriorWriteUnresolved { reason }) if reason.starts_with("an earlier private transaction"))
+}
+
 pub(super) fn card(pair: &Pair) -> Strk20CallSetReview {
     let sender = &pair.wallets[0];
     sender
@@ -120,8 +130,14 @@ fn a_proved_multisig_spend_is_journaled_relayed_once_and_recorded() {
         let pair = Pair::new();
         let (held, block) = proved(&pair, kind);
         let submission = submit(&pair, &held.id).unwrap();
-        // One live claim per scope: a second submission waits for the first.
-        assert!(submit(&pair, &held.id).is_err());
+        // One live claim per scope: a second submission, or a new CallSet, waits for the first.
+        assert!(in_flight(&submit(&pair, &held.id).map(drop)));
+        let sender = pair.wallets[0].clone();
+        let prepare = sender.prepare_multisig_strk20_registration(
+            pair.record.id.clone(),
+            pair.read_for(&pair.wallets[0]),
+        );
+        assert!(in_flight(&prepare.map(drop)));
         let Step::RelayExecute { body, .. } = checked(&submission, block + 1, 10).unwrap() else {
             panic!("expected the relay write");
         };
@@ -129,7 +145,7 @@ fn a_proved_multisig_spend_is_journaled_relayed_once_and_recorded() {
         assert_eq!(body["method"], "paymaster_executeTransaction");
         // Journaled before handoff: nothing else may write in this scope now.
         drop(submission);
-        assert!(submit(&pair, &held.id).is_err());
+        assert!(unresolved(&submit(&pair, &held.id).map(drop)));
 
         let pair = Pair::new();
         let (held, block) = proved(&pair, kind);
@@ -178,9 +194,8 @@ fn a_lost_reply_holds_the_journal_until_unlock_anyway() {
         panic!("expected the relay write");
     };
     // A live relay refuses "Unlock anyway".
-    assert!(pair.wallets[0]
-        .unlock_multisig_strk20_pending_write(pair.record.id.clone())
-        .is_err());
+    let unlock = pair.wallets[0].unlock_multisig_strk20_pending_write(pair.record.id.clone());
+    assert!(in_flight(&unlock.map(drop)));
     assert!(matches!(
         submission
             .advance(PrivacyReply::TransportFailure { id, now_ms: 0 })
@@ -188,7 +203,7 @@ fn a_lost_reply_holds_the_journal_until_unlock_anyway() {
         Step::OutcomeUnknown
     ));
     assert!(!card(&pair).submitted);
-    assert!(submit(&pair, &held.id).is_err());
+    assert!(unresolved(&submit(&pair, &held.id).map(drop)));
     assert!(pair.wallets[0]
         .unlock_multisig_strk20_pending_write(pair.record.id.clone())
         .unwrap());
