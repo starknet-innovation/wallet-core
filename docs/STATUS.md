@@ -28,10 +28,12 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.20.0` (2026-12-15,
-#351–#368: the vault v15 reader, P18's recovery refusal, A21–A22's gasless charged fee, the STRK20
-capability gate, the Shadow accounts reads and sweep, shadow-invoke review facts and the multisig
-STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.21.0` (2026-12-16,
+#370–#372, #375–#377, #379, #380, #394: P18's Stark-signer refusal, A8's `SignerLinked` replay,
+A5's pool-key cache, fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
+(2026-12-15) carried #351–#368 (the vault v15 reader, P18's recovery refusal, A21–A22's gasless
+charged fee, the STRK20 capability gate, the Shadow accounts reads and sweep, shadow-invoke review
+facts and the multisig STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
 verification, 4c's typed-data relay, A3's multisig submit, A6's STRK20 shares and A12's estimate
 code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
@@ -68,6 +70,10 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
   `extension-multisig-transactions-refusals.json`. Ported as draft #374; once #1227 merges,
   recopy the fixtures from its merge commit and mark #374 ready.
+- **Mobile adopts `v0.21.0`** (Bramble): `CoreError` gains `Strk20PriorWriteUnresolved` (offer
+  "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
+  the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
+  with them and add describe arms in the same PR, or both fall through to the generic error.
 - **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
   Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
   account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
