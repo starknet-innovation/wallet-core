@@ -43,7 +43,7 @@ Decisions (2026-11-09 unless dated):
 - The core is the source of truth for the network, account-class, token-registry and privacy
   catalogs. Design tokens stay in the extension's `ui-kit`.
 - Everything the extension ships is in scope (Ledger, dapp provider and permissions, STRK20
-  submission, swap, gasless, NFTs, allowances), as parity steps P1–P18.
+  submission, swap, gasless, NFTs, allowances), as parity steps P1–P19.
 
 ## Generic and Bramble
 
@@ -456,7 +456,7 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   network be hidden and could pick a kept record as the new active account. So mobile refuses
   that hide, and a kept record cannot be hidden here (`vault_v13_kept.rs`).
 
-### Parity steps (P7–P18)
+### Parity steps (P7–P19)
 
 - **P7 Vault: all of v13, then v14 and v15.** The reader accepts every vault the extension's
   validator accepts (`vault_wire.rs` the records, `vault_rules.rs` the `isVaultV13` rules,
@@ -670,6 +670,50 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
     account deploys before its first send (the Braavos refusal), with the L1 data floor.
   - *Keys.* The PQ secret key is derived inside Krusty from the phrase and never crosses the FFI;
     the surface returns public keys only (Key exposure; `ffi_surface` grows a case).
+- **P19 Starknet L1** (#373; Bramble #1230; Krusty #319). Starknet L1 is a separate
+  proof-of-work chain for STRK, with no contracts, whose transactions carry an SLH-DSA signature
+  the network checks itself. The reference is `starkware-libs/starknet-l1` (read at `669b40a`);
+  its README says the protocol and formats will change. Nothing lands here until a Krusty release
+  has the L1 code (Krusty #325) and the reference settles its transaction format and account
+  model (Krusty #320–#322). The extension ships it first, behind a flag that is off; mobile
+  follows its generator, as for every step. Proposed split:
+  - *Keys and signing (`wallet-core`, through `kms.rs`).* Wrappers over Krusty's `l1_account`:
+    the key of a scheme and account index from the phrase, its address, the authorization of a
+    transaction hash. Every scheme Krusty has (SHA2 and BLAKE2s, each at 128s and 128f; Krusty
+    #311, #312). The transaction's bytes and hash are Krusty's (Krusty #316, #317), never encoded
+    here. The phrase reaches signing only through `VaultPayload::phrase`; the surface returns
+    public keys and addresses only (Key exposure). Signing time is unmeasured (Krusty #326) and
+    decides whether a send needs a progress state.
+  - *Node (`wallet-core`).* Sans-IO bodies and reply judges for the node's `spq_*` methods over
+    `rpc::{Request, Response}`; the node's own reason for a refusal is kept as
+    `send::node_rejection` keeps it. Before signing, the plan reads `spq_getNetwork` and refuses
+    unless the network id, genesis hash and scheme match the catalog's record.
+  - *Send (`wallet-core`).* An account has one live transaction, so a send is refused while one
+    waits. A transfer is refused while a config change is pending (the reference's
+    `ACCOUNT_TX_DESIGN.md` §3.5). The price comes from `spq_getTip`. There is no estimate method
+    and gas is a protocol rule, so it is asked for upstream (in Krusty or the node) rather than
+    copied here. A transaction is followed through `spq_getTransactionStatus`; the depth that
+    counts as final is Bramble's number.
+  - *Protection.* Owner keys, an optional guardian (itself an account, signing under its own
+    config), delays and watchtower alerts, all changed by a config change. A config change also
+    cancels the account's pending transfers, which is how a send is cancelled. A guardian's
+    signature from another device travels through `coordination::share` and
+    `NostrPublishPlan`, as a multisig co-signer's does. Default delays and watchtowers are
+    Bramble's (`bramble-core`).
+  - *Recovery.* The scan reads each index's address with `spq_getAccount`. The address is the
+    hash of the account's first key and survives a key change, so a found account is signable
+    only while its config in force names the phrase's key (as `accounts::owner_read` decides
+    for Starknet).
+  - *Addresses.* An L1 address is `0x` and 64 hex digits with no checksum, spelled as a padded
+    Starknet address is. About 1 in 32 L1 addresses is below 2^251 and every Starknet address
+    is, so a format check cannot tell them apart. L1 addresses get their own label
+    (`js::felt::address_label` passes a non-felt through whole). An L1 send to a value below
+    2^251 is warned, and refused if Starknet has a class deployed there. A prefix or checksum is
+    asked for upstream.
+  - *Vault.* L1 accounts are stored as the extension's vault stores them; no format is invented
+    here.
+  - *Not planned:* Ledger (there is no L1 app), dapp connections (no contracts), and the STRK
+    bridge until the reference specifies it.
 - **QR scan for recipients (mobile only).** No client scans a QR code, the extension included,
   and it stays without one. A scanned value (a bare address or a Bramble wallet card) goes
   through exactly the checks a pasted one does, fills the recipient field and stops at review; it

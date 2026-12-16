@@ -19,6 +19,7 @@ Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
 | P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; composite signing waits on the open question | not started |
+| P19 Starknet L1 | planned; waits on a Krusty release with L1 (Krusty #325) and the reference's final format | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
