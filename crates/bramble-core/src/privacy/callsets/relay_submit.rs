@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 
 use wallet_core::privacy::proof::{CallAndProof, ReviewedAction};
-use wallet_core::send::maturity::{LiveClaim, MaturityRecord, MaturityRefusal, MaturityScope};
+use wallet_core::send::maturity::{LiveClaim, MaturityRefusal, MaturityScope};
 use wallet_core::send::maturity_store::{release_pending_write, MaturityStore};
 use wallet_core::send::proof_relay::{self, FeeWithdrawal, PendingRelay, RelaySpend};
 use zeroize::Zeroize;
@@ -19,7 +19,7 @@ use super::super::spend_types::{
 use super::super::types::{PrivacyError, PrivacyReply};
 use super::window::{Ids, Read, Request, Window};
 use super::{
-    config, live_authority, maturity, prior_in_flight, prior_unresolved, proof_record, refused,
+    check_prior, config, live_authority, maturity, prior_in_flight, proof_record, refused,
     route_for, CoreError, Store,
 };
 use crate::multisig_rpc::MultisigAuthorityRead;
@@ -171,33 +171,21 @@ impl WalletCore {
 }
 
 /// The scope's live claim, once no earlier write can still land after the proving block. A held
-/// claim is a write in flight; a journal that blocks is one the person may unlock.
+/// claim is a write in flight; the journal's verdict is `check_prior`'s.
 fn claim_prior(
     maturity: &maturity::MaturityAccess,
     scope: &MaturityScope,
     proving_block: u64,
 ) -> Result<LiveClaim, CoreError> {
-    const UNRESOLVED: &str = "an earlier private transaction is unresolved or the proof expired";
-    let unresolved = || prior_unresolved(UNRESOLVED);
     let host = maturity.host();
-    let claim = host
-        .live
-        .claim(scope)
-        .ok_or_else(|| prior_in_flight(UNRESOLVED))?;
+    let claim = host.live.claim(scope).ok_or_else(|| {
+        prior_in_flight("an earlier private transaction is unresolved or the proof expired")
+    })?;
     let prior = MaturityStore::new(host.storage)
         .read(scope)
         .map_err(|_| crate::files::storage("read STRK20 maturity journal"))?;
-    match prior {
-        None => Ok(claim),
-        Some(
-            MaturityRecord::Released { accepted_block }
-            | MaturityRecord::Submitted {
-                accepted_block: Some(accepted_block),
-                ..
-            },
-        ) if accepted_block < proving_block => Ok(claim),
-        _ => Err(unresolved()),
-    }
+    check_prior(prior.as_ref(), proving_block)?;
+    Ok(claim)
 }
 
 #[uniffi::export]

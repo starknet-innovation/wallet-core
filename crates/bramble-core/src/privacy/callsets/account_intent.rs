@@ -11,8 +11,7 @@ use wallet_core::send::multisig_invoke::PreparedInvoke;
 use wallet_core::send::proof_invoke::APPLY_ACTIONS;
 
 use super::{
-    maturity, prior_in_flight, prior_unresolved, proof_record, refused, route_for, Record, Route,
-    Store,
+    check_prior, maturity, prior_in_flight, proof_record, refused, route_for, Record, Route, Store,
 };
 use crate::account_store::VaultPayload;
 use crate::{felt, networks, CoreError, WalletCore};

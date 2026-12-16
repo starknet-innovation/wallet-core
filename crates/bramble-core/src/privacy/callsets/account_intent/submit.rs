@@ -91,22 +91,7 @@ pub(crate) fn plans(
     let previous = MaturityStore::new(host.storage)
         .read(&scope)
         .map_err(|_| super::refused("STRK20 maturity record unavailable"))?;
-    let prior_valid = match &previous {
-        None => true,
-        Some(
-            MaturityRecord::Released { accepted_block }
-            | MaturityRecord::Submitted {
-                accepted_block: Some(accepted_block),
-                ..
-            },
-        ) => *accepted_block < reviewed.proving_block,
-        _ => false,
-    };
-    if !prior_valid {
-        return Err(super::prior_unresolved(
-            "an earlier private transaction is unresolved or the proof expired",
-        ));
-    }
+    super::check_prior(previous.as_ref(), reviewed.proving_block)?;
     Ok((
         plan,
         Some(PrivateSubmission {

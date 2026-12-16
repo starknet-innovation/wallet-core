@@ -18,6 +18,8 @@ use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 
 pub(crate) mod account_intent;
 mod prepare;
+mod prior;
+use prior::{check_prior, prior_in_flight};
 pub(crate) mod proof_record;
 pub(crate) mod relay_invite;
 mod relay_round;
@@ -159,20 +161,6 @@ fn is_live(intent: &wallet_core::send::multisig_intent::SigningIntent) -> bool {
 
 fn refused(reason: &str) -> CoreError {
     CoreError::InvalidInput {
-        reason: reason.into(),
-    }
-}
-
-/// `CoreError::Strk20PriorWriteUnresolved`: the earlier write may still land; unlock may clear it.
-fn prior_unresolved(reason: &str) -> CoreError {
-    CoreError::Strk20PriorWriteUnresolved {
-        reason: reason.into(),
-    }
-}
-
-/// `CoreError::Strk20PriorWriteInFlight`: a live claim holds the scope; unlock would refuse too.
-fn prior_in_flight(reason: &str) -> CoreError {
-    CoreError::Strk20PriorWriteInFlight {
         reason: reason.into(),
     }
 }
