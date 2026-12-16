@@ -122,22 +122,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
 Rules that landed on unit tests ported from the extension's own cases, waiting on a Bramble
 generator (a fixture is never written by hand):
 
-- P1: the call-summary decoders other than ERC-20 transfer, the poisoned-recipient refusal, and
-  `import_intent`'s rules (G5 recorded no import case).
-- P3: a v13 vault sealed by the extension's own store holding one imported OpenZeppelin key (an
-  imported Argent one too, ideally) beside G4's accounts, at a v13 Bramble commit; **needed before
-  a mobile release ships the import**.
-- P4 (custom RPC) and P5 (Stark names: normalisation, calldata, judging).
-- P9: a multicall and a refused batch through `submitInvokeTransaction`.
 - P16: every PR here rests on unit tests ported from the extension's own.
-- A8: the `SignerLinked` read against `getArgentMultisigSignerPublicKeys` (the request sequence,
-  the decoded keys and unsupported signers over a page set with a Stark key, a `webauthn` signer,
-  an outsider GUID and a second page, and its refusals).
 - Multisig class check: Bramble's catalog to carry `ARGENT_MULTISIG_CONTRACT.compiledClassHash`;
   until then `class_declared.rs`'s literal is the pin.
-- A10: a `connect` line in `scripts/mobile-parity-dapp/` (a switch to the active network answers
-  `true`, to another queues a card), routed through `chain::switch_chain` in
-  `dapp_connect_parity.rs`.
+- A10: the Bramble `connect` line (a switch to the active network answers `true`, to another
+  queues a card) is being added in `scripts/mobile-parity-dapp/connect.ts`; routing it through
+  `chain::switch_chain` in `dapp_connect_parity.rs` follows.
 
 Smaller follow-ups here:
 
@@ -167,9 +157,10 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A5 Privacy set up by another wallet: #275 (Bramble #1150).
 - A6 Sharing an intent over Nostr: #281; the STRK20 key, `CallSet` and relay shares: #347.
 - A7 Renaming a multisig: #276.
-- A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283; generator owed.
+- A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283 (replayed by
+  `multisig_signers_read_parity.rs`).
 - A9 Connected sites: #282.
-- A10 Switching to the current network: #279; generator owed.
+- A10 Switching to the current network: #279; generator in progress (Bramble `connect.ts`).
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
 - A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
@@ -191,13 +182,16 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   A20.
 - P2 Activity fee and value: G6 (Bramble #999), #68; extension's receipt-fee bug Bramble #1002
   (closed 2026-11-22; G7a regenerated). Audit A2, A13.
-- P3 Private-key import (#80): done; generator owed before a mobile release ships it.
-- P4 Custom RPC, P5 Stark names, P6 Hidden accounts: done; P4 and P5 generators owed.
+- P3 Private-key import (#80): done; G7 `vault_v13_imported.rs` (OpenZeppelin and Argent raw
+  keys).
+- P4 Custom RPC, P5 Stark names, P6 Hidden accounts: done; `settings_parity.rs`,
+  `stark_name_parity.rs`.
 - P7 Vault: v13 (G7b Bramble #1033), v14 #92, raised to 14 on unlock #116 (`v0.8.0`); A15.
 - P8 Ledger: `v0.9.0` (#101, #123, #126, #132, #135, #138), OS gate #199 (`v0.11.0`), golden
   transcripts #162 (Bramble #1061), multisig co-signing #163, gasless on device #164, Braavos
   Ledger (Bramble #1079); screens Bramble #1072, #1101.
-- P9 Call batches: #91, #96, #285, exported X2+X3 #106; A3, A12. Generator owed.
+- P9 Call batches: #91, #96, #285, exported X2+X3 #106; A3, A12. `calls_review_parity.rs`
+  (`submit`, `refusal`).
 - P10 Activity filter and CSV: #109, G7a (Bramble #1013, #1016).
 - P11 Swap: #90, X4 #107, G7f; screens M20.
 - P12 Allowances: #89, X3 #106, G7e; screens M19.

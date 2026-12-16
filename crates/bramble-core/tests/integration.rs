@@ -114,6 +114,7 @@ mod multisig_share_intent;
 mod multisig_signature_import;
 mod multisig_signer_account;
 mod multisig_signers_parity;
+mod multisig_signers_read_parity;
 mod multisig_sync_import;
 mod multisig_sync_junk;
 mod multisig_sync_trust;
