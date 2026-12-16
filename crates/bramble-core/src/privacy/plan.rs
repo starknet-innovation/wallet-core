@@ -9,11 +9,12 @@
 //! generation it was prepared in, and the plan's `PrivacyHost` (`impl PrivacyHost for
 //! PrivacyReadPlan` below), which derives the key through `WalletCore::plan_viewing_key`.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use wallet_core::js::felt::same_felt;
 use wallet_core::privacy::plan::{PrivacyHost, PrivacyReadPlan as Plan};
-use wallet_core::SecretFelt;
+use wallet_core::{Felt, SecretFelt};
 
 use super::multisig_key::KeyBinding;
 use super::types::{PrivacyError, PrivacyReply, PrivacyStep};
@@ -76,6 +77,19 @@ impl TokenUpkeep {
         let is_tracked = |address: &str| tracked.iter().any(|t| same_felt(t, address));
         state.balances.retain(|b| is_tracked(&b.token_address));
     }
+}
+
+/// Pool keys that matched this wallet's own, by `"<chain_id>:<pool>:<address>"` (the extension's
+/// `poolKeyCache`, which also keeps another wallet's; this keeps only a match). In memory for the
+/// core's life: a pool's key is write-once, and every read still compares it with the own key.
+#[derive(Default)]
+pub(crate) struct PoolKeys(Mutex<BTreeMap<String, Felt>>);
+
+fn pool_key_id(chain_id: &str, pool_address: &str, address: &Felt) -> String {
+    format!(
+        "{chain_id}:{pool_address}:{}",
+        wallet_core::felt::canonical(address)
+    )
 }
 
 enum Account {
@@ -201,6 +215,25 @@ impl PrivacyHost for PrivacyReadPlan {
                 core.multisig_viewing_key(self.generation, binding)
             }
             Account::Multisig(_) => None,
+        }
+    }
+
+    fn remembered_pool_key(
+        &self,
+        chain_id: &str,
+        pool_address: &str,
+        address: &Felt,
+    ) -> Option<Felt> {
+        let core = self.core.upgrade()?;
+        let keys = crate::wallet::guard(&core.privacy.pool_keys.0);
+        keys.get(&pool_key_id(chain_id, pool_address, address))
+            .copied()
+    }
+
+    fn remember_pool_key(&self, chain_id: &str, pool_address: &str, address: &Felt, key: Felt) {
+        if let Some(core) = self.core.upgrade() {
+            let id = pool_key_id(chain_id, pool_address, address);
+            crate::wallet::guard(&core.privacy.pool_keys.0).insert(id, key);
         }
     }
 }

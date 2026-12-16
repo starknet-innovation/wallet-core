@@ -137,7 +137,6 @@ Smaller follow-ups here:
 
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
-- A5: no pool-key cache (an optimisation).
 - P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
   `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
   `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes

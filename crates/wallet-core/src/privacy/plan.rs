@@ -1,6 +1,7 @@
 //! `PrivacyReadPlan`: one private-balance read as a core-owned state machine, in the extension's
 //! `stateResponse` order (Bramble's `mobile/docs/privacy.md` §3): chain id, the pool's key for
-//! the account (`resolvePrivacyContext`: another wallet's ends the read `OtherWallet`), preflight,
+//! the account (`resolvePrivacyContext`: another wallet's ends the read `OtherWallet`; one that
+//! matched may be remembered by the host, `PrivacyHost::remembered_pool_key`), preflight,
 //! note discovery when registered, pool fee. The host relays opaque bodies and replies; it cannot
 //! pick a URL, reorder a step, or see the viewing key, which is asked of the wallet
 //! (`PrivacyHost`) for every `Post` and for the pool-key comparison, and never stored here.
@@ -32,6 +33,23 @@ pub trait PrivacyHost {
     /// a new unlock) or the account is gone: the plan then fails `Locked`. The plan drops the key
     /// as soon as the one request body that carries it is built.
     fn viewing_key(&self, chain_id: &str, pool_address: &str) -> Option<SecretFelt>;
+
+    /// The pool key `remember_pool_key` kept for `address` under `"<chain_id>:<pool_address>"`,
+    /// held in memory only (the extension's `poolKeyCache`; the pool's key is write-once). A hit
+    /// skips the pool read and is still compared with the viewing key's public key.
+    fn remembered_pool_key(
+        &self,
+        _chain_id: &str,
+        _pool_address: &str,
+        _address: &Felt,
+    ) -> Option<Felt> {
+        None
+    }
+
+    /// Called only with a non-zero pool key that matched this wallet's own: zero, another
+    /// wallet's and an unreadable key are never remembered.
+    fn remember_pool_key(&self, _chain_id: &str, _pool_address: &str, _address: &Felt, _key: Felt) {
+    }
 }
 
 /// The read a reply or a pause belongs to.
@@ -252,7 +270,10 @@ impl PrivacyReadPlan {
         self.attempt_started_ms = now_ms;
         match read {
             Read::Chain => self.rpc(Read::Chain, |_, id| crate::rpc::chain_id_request(id)),
-            Read::PoolKey => self.rpc(Read::PoolKey, super::plan_steps::pool_key_request),
+            Read::PoolKey => match self.remembered_pool_key(host) {
+                Some(key) => self.check_registration(host, key, now_ms),
+                None => self.rpc(Read::PoolKey, super::plan_steps::pool_key_request),
+            },
             Read::Preflight => self.post_preflight(host),
             Read::Discovery => {
                 self.discovery = Discovery::default();
