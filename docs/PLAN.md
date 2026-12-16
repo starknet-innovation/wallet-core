@@ -679,11 +679,11 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   follows its generator, as for every step. Proposed split:
   - *Keys and signing (`wallet-core`, through `kms.rs`).* Wrappers over Krusty's `l1_account`:
     the key of a scheme and account index from the phrase, its address, the authorization of a
-    transaction hash. Every scheme Krusty has (SHA2 and BLAKE2s, each at 128s and 128f; Krusty
-    #311, #312). The transaction's bytes and hash are Krusty's (Krusty #316, #317), never encoded
-    here. The phrase reaches signing only through `VaultPayload::phrase`; the surface returns
-    public keys and addresses only (Key exposure). Signing time is unmeasured (Krusty #326) and
-    decides whether a send needs a progress state.
+    transaction hash. All four schemes: SHA2 and BLAKE2s, each at 128s (on Krusty's `main`) and
+    128f (Krusty #311, #312). The transaction's bytes and hash are Krusty's (Krusty #316,
+    #317), never encoded here. The phrase reaches signing only through `VaultPayload::phrase`;
+    the surface returns public keys and addresses only (Key exposure). Signing time is
+    unmeasured (Krusty #326) and decides whether a send needs a progress state.
   - *Node (`wallet-core`).* Sans-IO bodies and reply judges for the node's `spq_*` methods over
     `rpc::{Request, Response}`; the node's own reason for a refusal is kept as
     `send::node_rejection` keeps it. Before signing, the plan reads `spq_getNetwork` and refuses
