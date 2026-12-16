@@ -1,7 +1,7 @@
 # Golden fixtures
 
 Written by the Bramble extension's real code paths, never by hand. Bramble
-(`starknet-innovation/mc-wallet`) is the source: `bun run mobile:parity` writes every file below into
+(`starknet-innovation/bramble`) is the source: `bun run mobile:parity` writes every file below into
 `mobile/core/tests/fixtures/`, except `accounts.json`, `multisig.json`, `networks.json`, `privacy.json` and
 `token-registry.json`, which `bun run mobile:assets` renders from the extension's account, multisig,
 network, privacy-routing and token tables into `mobile/core/generated/`. Syncing is copying them here
@@ -20,9 +20,7 @@ padded address labels of #884 (`accounts-parity-rules.json`, `portfolio-parity.j
 (`extension-call-review.jsonl`, `extension-swap.jsonl`), the no-pool privacy copy
 (`extension-privacy-rules.json`), the receipt fee's `throughProvider`
 (`extension-activity-detail.jsonl`) and the review copy (`extension-transactions-copy.json`).
-`transactions_rules_parity.rs` excuses the decimal recipients in `-verification.json`'s summaries,
-an extension bug fixed on Bramble `fix/review-decimal-recipient`; that exception goes with the next
-copy. One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `47b5aaff287edd48914bce5cabf6c98759681204`
+One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `47b5aaff287edd48914bce5cabf6c98759681204`
 (`fixtures/p16-typed-data-rows`, Bramble #1078, on `feature/mobile-wallet` at `232e21510`), which adds the sign
 card's rows to `scripts/mobile-parity-dapp/typed-data.ts` and changes no other code; the next full copy brings every file to
 one commit again. Every file is byte-identical to its copy at that commit; privacy SDK
@@ -37,10 +35,19 @@ the extension's Ledger client against app-starknet 2.4.3 (the pinned Nano S+ ELF
 needs Docker and the vendored app and nothing checks it for drift. Its two `plan` signatures are
 over hashes the core's plan printed (`ledger_parity.rs`'s ignored `print_plan_hashes`), not the
 extension's; its second `version` line is a reply the generator wrote (`recorded: false`).
-A third exception: `extension-nfts.jsonl` (P17's generator) is from Bramble
-`dd85d9ae8d179fed0d47e3c8bf2df520918b5c8f` (`fixtures/g-nft`, on `feature/mobile-wallet` at
-`232e21510`), which adds `scripts/mobile-parity-nfts/` and changes no other code (two test-support
-headers gain a note); byte-identical to its copy there.
+A third exception: five files are copied from Bramble `main` at
+`8abdf15170a44de84750c6f46e9dc7434ae87e8a` (2026-12-15), byte-identical there.
+`extension-transactions-verification.json`, `extension-nfts.jsonl` (P17's generator, which landed
+as `dd85d9ae8` on `fixtures/g-nft`), `extension-gasless.jsonl` and `extension-settings-parity.jsonl`
+were last regenerated in `e51be92ee` (merging `main` into `feature/mobile-wallet`, 2026-12-02,
+after #1117) for three extension fixes from v0.10.12: #1037 (`371fb1c1c`) spells a send summary's
+recipient as a short hex label, not the decimal felt (the first two files); #1039 (`542870274`)
+takes a felt entrypoint as its selector, so the honest selector-felt gasless `review` case is
+accepted, signed and submitted (its line still carries the stale `knownExtensionBug` note, which
+no test reads); and #1036 (`2825b6e70`) refuses a bare `#` fragment in an RPC URL. In each the core
+already behaved as the fixed extension, and the tests now compare those lines as usual.
+`extension-privacy-copy.json` was last changed in `9b7a2bb66` (2026-12-09), whose P15 app work
+added 92 strings and changed or removed none.
 A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) and
 `extension-call-review.jsonl` come from Bramble commit `00ffc0a5ebff96538729e97f22fe8b459f88c9a5`
 (`fixtures/a4-spender-flag`, cut from `feature/mobile-wallet` at `88c0cf7c2`; #1149, merged into
@@ -337,43 +344,17 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 ## Where Bramble's copy has moved on
 
 Checked against Bramble `main` at `8abdf1517` (2026-12-15): every file here is byte-identical to
-Bramble's copy of the same name but six. `extension-strk20-sponsored-shield.jsonl` has no Bramble
+Bramble's copy of the same name but one. `extension-strk20-sponsored-shield.jsonl` has no Bramble
 copy (its row names how it was recorded); Bramble keeps eight older mobile fixtures this table
 leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
 `migration-v1-to-v5.golden.json`, `argent-multisig-0.2.0.casm`, `ui-coordination.json`,
 `rust-gift-wrap.json`; see the end of this file).
 
-Five were regenerated in Bramble's `e51be92ee` (merging `main` into `feature/mobile-wallet`,
-2026-12-02, after #1117) for four extension fixes from v0.10.12. Ours record the extension before
-them; in each the core already behaves as the fixed extension, except NFT sends (below):
-
-- `extension-transactions-verification.json` and `extension-nfts.jsonl`: #1037 (`371fb1c1c`,
-  `fix/review-decimal-recipient`) spells a send summary's recipient as a short hex label
-  (`0x03fa…41a3`) where ours have the decimal felt. `transactions_rules_parity.rs` excuses the
-  decimal (above). NFT sends were the exception: `nft/transfer.rs` re-spelled the recipient in
-  decimal to match the old extension, so `nfts_export.rs` passes only on ours; the recopy PR
-  makes the core follow the fix.
-- `extension-dapp.jsonl`: #1038 (`c5aef7424`) refuses an approval whose spender mimics a trusted
-  address, so "a spender mimicking a contact" (`outside`) now carries the `address-poisoning` flag
-  on the queue and refuses at signing. Ours (`47b5aaff2`) predates the merge, so
-  `dapp_typed_data_parity.rs` lists the case in `OUTSIDE_DEVIATIONS`; on Bramble's copy it agrees
-  and the listed deviation fails.
-- `extension-gasless.jsonl`: #1039 (`542870274`) takes a felt entrypoint as its selector, so the
-  honest selector-felt `review` case is now accepted, signed and submitted. `gasless_parity.rs`
-  asserts the old refusal, so it fails on Bramble's copy, whose line still carries its (now stale)
-  `knownExtensionBug` note.
-- `extension-settings-parity.jsonl`: #1036 (`2825b6e70`) refuses a bare `#` fragment, so "an
-  empty fragment" is now `Invalid RPC endpoint` with nothing stored. `settings_parity.rs` skips the
-  line and asserts the core's refusal, so it passes on either copy.
-
-The sixth, `extension-privacy-copy.json`, only gained keys: Bramble's P15 app work (latest
-`9b7a2bb66`, 2026-12-09) added 92 strings to `scripts/mobile-privacy-copy.ts` and
-`mobile-send-copy.ts` for its Swift and Kotlin copy, and changed or removed none. No test here
-reads it.
-
-None is deliberate. All six resolve by one recopy from Bramble `main` (at `8abdf1517` or later)
-with their sha256 rows, in the same change that drops the dapp deviation and the gasless refusal
-and turns the decimal-recipient excuse and the settings skip into ordinary assertions.
+`extension-dapp.jsonl` (ours `47b5aaff2`) predates `e51be92ee`'s regeneration for #1038
+(`c5aef7424`), which refuses an approval whose spender mimics a trusted address: "a spender
+mimicking a contact" (`outside`) now carries the `address-poisoning` flag on the queue and refuses
+at signing. `dapp_typed_data_parity.rs` lists the case in `OUTSIDE_DEVIATIONS` until #378 recopies
+it.
 
 | File | Generator | sha256 |
 | --- | --- | --- |
@@ -394,7 +375,7 @@ and turns the decimal-recipient excuse and the settings skip into ordinary asser
 | `nostr-coordination-parity-relays.json` | `mobile-assets/write-nostr-coordination-parity.ts` | `f5df889ec2e42ba1bf2271878f1af56572403f61e4c6875b97cec88ce125ca1b` |
 | `nostr-coordination-parity-paging.json` | `mobile-assets/write-nostr-coordination-parity.ts` | `c57293ac4507bc310ffdb1510e508f829d589615e3757597d8e52a8d20a147a5` |
 | `portfolio-parity.jsonl` | `mobile-parity-portfolio/` | `dbfb6119814faba09197ef127c1f8e4e01413579d6624a4e2c2dcfcd15cb71ce` |
-| `extension-privacy-copy.json` | `generate-mobile-privacy-vectors.ts` | `62ef74e7e64fb79e01c00a5c95350d3ddd719340c5a50ee31e181ef7dff82838` |
+| `extension-privacy-copy.json` | `generate-mobile-privacy-vectors.ts` | `6b3bda41559c5c9d16a9b240b8103900f00db69fb7449cfb1eacc69dd8c0f492` |
 | `extension-privacy-rules.json` | `generate-mobile-privacy-vectors.ts` | `5c47b5332279c07ded31ea901ac459d47114792acc184a39aa79fedd59eb7b5f` |
 | `extension-privacy-wire.json` | `generate-mobile-privacy-vectors.ts` | `9ff8f46ea3f2f48e365bdc9164798843b255607662d3211b98b809cb7a553305` |
 | `extension-strk20-primitives.json` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-primitives.ts`) | `d375aaebaf5f9d065b75ef29092b21902a56ceb4a66be7daec3206655c9495b4` |
@@ -417,7 +398,7 @@ and turns the decimal-recipient excuse and the settings skip into ordinary asser
 | `extension-transactions-presentation.json` | `generate-mobile-transaction-vectors.ts` | `b374f88f25e31cb4e4d2360e5639c6b6e5fc7516c2592563004765087d6f968a` |
 | `extension-transactions-rules.json` | `generate-mobile-transaction-vectors.ts` | `65673321490171d26684a2e133c23e821d8ac185227f220e21ca383e719af825` |
 | `extension-transactions-status.json` | `generate-mobile-transaction-vectors.ts` | `8e36ccc8e9a9752b5d2d704a43fbcb4325cf5a1b6d1bbfc01042a6f6277db671` |
-| `extension-transactions-verification.json` | `generate-mobile-transaction-vectors.ts` | `c7186e7c4d1a1787aac77d58d519381520ac41ca74c5d13d207adcca8c16ba8c` |
+| `extension-transactions-verification.json` | `generate-mobile-transaction-vectors.ts` | `84e3f63c692b62343b87090524d7950e10caf6e95fa45d0ce50867b1046a9d79` |
 | `extension-transactions-wire.json` | `generate-mobile-transaction-vectors.ts` | `a4e8085ad6b5e14f05c66f291b8198a167cae729e639a812c7af908d412d8e3d` |
 | `extension-activity-detail.jsonl` | `mobile-parity-activity/` | `f4a53faad7bb3f3b24d1eee3fee6a956919bc5b24fdf86d2909b917ab48e7d48` |
 | `extension-activity-feed.jsonl` | `mobile-parity-activity-feed/` | `109a0a25356ef2ada1a27eb5e09509b894cdb24763ce102d02f5db052d1fbbe9` |
@@ -431,7 +412,7 @@ and turns the decimal-recipient excuse and the settings skip into ordinary asser
 | `extension-call-review.jsonl` | `mobile-parity-calls/` | `71970a5d200d514c83a3876b31f624784205ef4a5db105598c6a0999fc37a4f2` |
 | `vault-v13.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `d4f0cf2a62d209cd05286a6d81b372bdaf1d356ba273b41e3e8ed2437912977f` |
 | `vault-v13-imported.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault.ts`) | `099ced8a46789f9d3cf7d3c679d5c5287876ccab618b7e7674c9ef65c774da97` |
-| `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `dfa7f7248b284bac56f1cafa261b7d6941d777bcbe6ea171ae26484d23c395a3` |
+| `extension-settings-parity.jsonl` | `mobile-parity-settings.ts` | `917731e37daf411dfc37fe65cf520ddd5a3f07fb64aff500a340ef8ff2b8648c` |
 | `extension-stark-name.jsonl` | `mobile-parity-stark-name.ts` | `6b12f77b5f9393c078019d671d13b4965cedcf24e0e0bc387ae29814b328ee79` |
 | `extension-gateway-refusal.jsonl` | `mobile-parity-gateway-refusal.ts` | `18361e028c476d35e57a01b9e72c52dcfcdc5ee2683aa3ff8e19387dbe765c40` |
 | `extension-node-rejection.jsonl` | `mobile-parity-node-rejection.ts` | `caf1f0a53a7eda7a3a63afbc53b559c2b693e2e9deb447936695bdb87e9318c1` |
@@ -450,9 +431,9 @@ and turns the decimal-recipient excuse and the settings skip into ordinary asser
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
-| `extension-gasless.jsonl` | `mobile-parity-gasless/` | `c232ecadeb65c8dc36e64d3b51a091eb63c8923698f8d686b269845e4d9e45c7` |
+| `extension-gasless.jsonl` | `mobile-parity-gasless/` | `132ec025a3cb27938f69e610f20eff25a241795f784da924f99a86002e5f48df` |
 | `extension-dapp.jsonl` | `mobile-parity-dapp/` | `6dca21b487b810693936b581fd49fc869865f8d9daa1795e9e66f6c54411839d` |
-| `extension-nfts.jsonl` | `mobile-parity-nfts/` | `64d78a451ba193fbabd603e149fa6a89ad0009bb29ea2ab5fb047287d67c3591` |
+| `extension-nfts.jsonl` | `mobile-parity-nfts/` | `673e7ce15a760dec337c511a21507aac8201669cb239939c4b63a9faf47291fa` |
 | `extension-ledger.jsonl` | `mobile-ledger-speculos.ts` (`bun run mobile:ledger`) | `cf6200ca373c4d476a1e02f205a6f265032baaffff8ca32d47b4138d4f5d6aa0` |
 | `extension-gasless-charged.jsonl` | `mobile-parity-gasless-charged/` | `6f39274991996485cda34fa4ca317c49aa7146ebe96f346ca870655ab9c53373` |
 
