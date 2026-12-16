@@ -62,11 +62,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   with a live Sepolia run (#1205) and A18 (#1203). Left: A11c's private held tokens (no Bramble PR
   found), and the multisig STRK20 share APIs and 4c's relay invites, which wait for mobile's
   multisig STRK20 screen (#1220 open).
-- **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
-  refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
-  prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
-  stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
-  `extension-multisig-transactions-refusals.json`. Port into `refresh_multisig` once it merges.
+- **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): ported in
+  `send::multisig_consumed` and `refresh_multisig`, with both fixtures copied from its head
+  `8b3d2dbe2`; held until it merges, then the fixtures README cites its merge commit. The
+  extension's stale marks keep `notFoundCount` and are refused by its own validator;
+  to raise on #1227.
 - **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
   Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
   account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
