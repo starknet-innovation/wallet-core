@@ -45,7 +45,8 @@ recipient as a short hex label, not the decimal felt (the first two files); #103
 takes a felt entrypoint as its selector, so the honest selector-felt gasless `review` case is
 accepted, signed and submitted (its line still carries the stale `knownExtensionBug` note, which
 no test reads); and #1036 (`2825b6e70`) refuses a bare `#` fragment in an RPC URL. In each the core
-already behaved as the fixed extension, and the tests now compare those lines as usual.
+already behaved as the fixed extension except NFT sends, whose recipient `nft/transfer.rs`
+re-spelled in decimal until this copy; the tests now compare those lines as usual.
 `extension-privacy-copy.json` was last changed in `9b7a2bb66` (2026-12-09), whose P15 app work
 added 92 strings and changed or removed none.
 A fourth exception: `extension-multisig-import.jsonl` (G7c's import cases) and
