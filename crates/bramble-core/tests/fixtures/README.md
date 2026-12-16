@@ -20,10 +20,12 @@ padded address labels of #884 (`accounts-parity-rules.json`, `portfolio-parity.j
 (`extension-call-review.jsonl`, `extension-swap.jsonl`), the no-pool privacy copy
 (`extension-privacy-rules.json`), the receipt fee's `throughProvider`
 (`extension-activity-detail.jsonl`) and the review copy (`extension-transactions-copy.json`).
-One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `47b5aaff287edd48914bce5cabf6c98759681204`
-(`fixtures/p16-typed-data-rows`, Bramble #1078, on `feature/mobile-wallet` at `232e21510`), which adds the sign
-card's rows to `scripts/mobile-parity-dapp/typed-data.ts` and changes no other code; the next full copy brings every file to
-one commit again. Every file is byte-identical to its copy at that commit; privacy SDK
+One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `4c1e12245f0eca25a3dc574b8bf959d8d10bb093`
+(`fixtures/a10-switch-chain`, Bramble #1229 on `main`, not yet merged: refresh this citation to its merge commit
+when it lands), which adds nine `wallet_switchStarknetChain` lines to the `connect` block
+(`scripts/mobile-parity-dapp/connect.ts`, audit A10). Against the previous copy (Bramble `47b5aaff2`, #1078) one other
+line changed: `outside`'s "a spender mimicking a contact" now refuses at signing, as Bramble #1038 made the extension
+do. The next full copy brings every file to one commit again. Every file is byte-identical to its copy at that commit; privacy SDK
 `vendor/starknet-privacy` at `b40bf109` (Bramble's pin).
 A second exception: `extension-ledger.jsonl` comes from Bramble commit `fdfd44f4a4a7f38559ffcd56121ee3144c34fb32`
 (`fixtures/p8-braavos-ledger`, Bramble #1079), which appends the `braavosDeploy` line (a Braavos account at
@@ -345,17 +347,12 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 ## Where Bramble's copy has moved on
 
 Checked against Bramble `main` at `cb33b7230` (2026-12-17): every file here is byte-identical to
-Bramble's copy of the same name but one. `extension-strk20-sponsored-shield.jsonl` has no Bramble
+Bramble's copy of the same name but `extension-dapp.jsonl`, which is ahead of it: it comes from
+#1229's head (above) and matches Bramble's again once #1229 merges. `extension-strk20-sponsored-shield.jsonl` has no Bramble
 copy (its row names how it was recorded); Bramble keeps eight older mobile fixtures this table
 leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
 `migration-v1-to-v5.golden.json`, `argent-multisig-0.2.0.casm`, `ui-coordination.json`,
 `rust-gift-wrap.json`; see the end of this file).
-
-`extension-dapp.jsonl` (ours `47b5aaff2`) predates `e51be92ee`'s regeneration for #1038
-(`c5aef7424`), which refuses an approval whose spender mimics a trusted address: "a spender
-mimicking a contact" (`outside`) now carries the `address-poisoning` flag on the queue and refuses
-at signing. `dapp_typed_data_parity.rs` lists the case in `OUTSIDE_DEVIATIONS` until #378 recopies
-it.
 
 | File | Generator | sha256 |
 | --- | --- | --- |
@@ -433,7 +430,7 @@ it.
 | `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
 | `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
 | `extension-gasless.jsonl` | `mobile-parity-gasless/` | `132ec025a3cb27938f69e610f20eff25a241795f784da924f99a86002e5f48df` |
-| `extension-dapp.jsonl` | `mobile-parity-dapp/` | `6dca21b487b810693936b581fd49fc869865f8d9daa1795e9e66f6c54411839d` |
+| `extension-dapp.jsonl` | `mobile-parity-dapp/` | `574faee1ed218250bf9b78f5a25b58d0fc2fea5a2e43fd8e71076595d4a2abeb` |
 | `extension-nfts.jsonl` | `mobile-parity-nfts/` | `673e7ce15a760dec337c511a21507aac8201669cb239939c4b63a9faf47291fa` |
 | `extension-ledger.jsonl` | `mobile-ledger-speculos.ts` (`bun run mobile:ledger`) | `cf6200ca373c4d476a1e02f205a6f265032baaffff8ca32d47b4138d4f5d6aa0` |
 | `extension-gasless-charged.jsonl` | `mobile-parity-gasless-charged/` | `6f39274991996485cda34fa4ca317c49aa7146ebe96f346ca870655ab9c53373` |

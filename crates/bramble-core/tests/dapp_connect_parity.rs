@@ -2,7 +2,9 @@
 //!
 //! - `connect`: `dapp::connect` over the wallet state each case fixes answers every page request
 //!   as the extension's background did, and a connect card's decision grants, refuses or answers
-//!   the waiting requests as its `applyConnect` and deny did;
+//!   the waiting requests as its `applyConnect` and deny did; a `wallet_switchStarknetChain` goes
+//!   through `dapp::chain::switch_chain`, and its card's decision lands where `DappSession`'s
+//!   `approve_switch_chain` and `deny` land it (audit A10);
 //! - `grants`: `dapp::grants` over the vault's grants, step by step, writes and reads what the
 //!   extension's vault service wrote and read;
 //! - `queue`: `ApprovalQueue` under `DAPP_QUEUE_LIMITS` queues, joins, refuses, expires and
@@ -17,6 +19,7 @@ use bramble_core::dapp::{
 };
 use dapp_parity_support::*;
 use serde_json::{json, Value};
+use starknet_wallet_core::dapp::chain::{held_account_on, switch_chain, Switch};
 use starknet_wallet_core::dapp::connect::{
     accounts_view, addresses, answer, approve_connect, deny_connect, request_accounts, Connection,
 };
@@ -25,8 +28,9 @@ use starknet_wallet_core::dapp::grants::{
 };
 use starknet_wallet_core::dapp::queue::{Refusal, Reservation};
 use starknet_wallet_core::dapp::{
-    Answer, ApprovalId, ApprovalQueue, DappAccount, OriginGrant, Site, Unlocked, Versions,
+    Answer, ApprovalId, ApprovalQueue, DappAccount, OriginGrant, Request, Site, Unlocked, Versions,
 };
+use starknet_wallet_core::{felt, NetworkId};
 
 const VERSIONS: Versions = Versions {
     specs: SUPPORTED_SPECS,
@@ -77,6 +81,14 @@ fn page_answer(read: &PageRequest, site: &Site) -> Value {
         PageRequest::Strk20Register { .. } | PageRequest::Strk20Invoke(_) => {
             panic!("not a connect request")
         }
+        // `DappSession::request_chain`; the generator presents no multisig.
+        PageRequest::Spec(Request::SwitchChain { chain_id }) => {
+            match switch_chain(site, chain_id, false) {
+                Ok(Switch::Current) => json!({ "result": true }),
+                Ok(Switch::Approve(_)) => json!("pending"),
+                Err(error) => refused(error),
+            }
+        }
         PageRequest::Spec(request) => match answer(request, site, &VERSIONS) {
             Some(Ok(Answer::Result(value))) => json!({ "result": plain(&value) }),
             Some(Ok(Answer::Connect)) => json!("pending"),
@@ -97,7 +109,57 @@ fn settled(read: &PageRequest, outcome: &Result<&DappAccount, Value>) -> Value {
     }
 }
 
+/// A switch card decided as `DappSession` decides it: denied, 113 and nothing moves; approved, the
+/// account the site's grant holds on the network becomes active (`held_account_on`), else the
+/// wallet's own there, and a site that lands outside its grant gets a connect card
+/// (`queue_reconnect`). The wallet's accounts are the grant's; the one it picks on a network it
+/// holds none on is the active address there, as the generator's `ensureNetworkAccount` derives
+/// it. The answer every waiter gets, and the wallet after.
+fn decide_switch(decision: &Value, at: &State, network: NetworkId) -> (Value, Value) {
+    let picked;
+    let (outcome, active) = if decision["decide"] == "deny" {
+        (json!({ "error": page_error(&deny_connect()) }), at.active)
+    } else {
+        assert!(at.site().granted().is_some(), "the grant is re-checked");
+        let accounts = at.grants.iter().flat_map(|grant| &grant.account_ids);
+        let on = accounts.filter_map(|id| {
+            let (prefix, _) = id.split_once(':')?;
+            Some((id.as_str(), NetworkId::from_catalog_id(prefix)?))
+        });
+        let id = held_account_on(at.grants, on, at.origin, network).map_or_else(
+            || format!("{}:{}", network.catalog_id(), at.active.address),
+            str::to_owned,
+        );
+        picked = DappAccount {
+            id,
+            address: at.active.address.clone(),
+            network_id: network.catalog_id().into(),
+        };
+        (json!({ "result": true }), &picked)
+    };
+    let landed = NetworkId::from_catalog_id(&active.network_id).expect("a network");
+    let chain = felt::canonical(&landed.chain_id());
+    let after = State {
+        chain: &chain,
+        active,
+        ..*at
+    };
+    let chain_id = read_page_request("wallet_requestChainId", None).expect("chain id");
+    let pending: &[&str] = if after.site().granted().is_some() {
+        &[]
+    } else {
+        &["connect"]
+    };
+    let after = json!({
+        "activeAccountId": active.id,
+        "chainId": page_answer(&chain_id, &after.site()),
+        "pending": pending,
+    });
+    (outcome, after)
+}
+
 /// The wallet as `Site` reads it: blocked or not, locked or not, and which account is active.
+#[derive(Clone, Copy)]
 struct State<'a> {
     origin: &'a str,
     chain: &'a str,
@@ -128,7 +190,7 @@ fn each_site_is_answered_and_each_card_decided_as_the_extension_did() {
         address: "0xabcabcdef".into(),
         network_id: "SN_SEPOLIA".into(),
     };
-    for case in cases("connect", 59) {
+    for case in cases("connect", 68) {
         let name = name(&case);
         let state = &case["state"];
         let first = account(&state["active"]);
@@ -184,6 +246,21 @@ fn each_site_is_answered_and_each_card_decided_as_the_extension_did() {
                     ..now
                 },
             };
+            if decision["card"] == "switch-chain" {
+                let [PageRequest::Spec(Request::SwitchChain { chain_id })] = reads.as_slice()
+                else {
+                    panic!("{name}: one switch");
+                };
+                let Ok(Switch::Approve(network)) = switch_chain(&now.site(), chain_id, false)
+                else {
+                    panic!("{name}: no card");
+                };
+                let (outcome, after) = decide_switch(decision, &at, network);
+                assert_eq!(after, decision["after"], "{name}");
+                assert!(case["grants"].as_array().unwrap().is_empty(), "{name}");
+                assert_eq!(json!([outcome]), case["answers"], "{name}");
+                continue;
+            }
             let outcome: Result<&DappAccount, Value> = if decision["decide"] == "deny" {
                 Err(page_error(&deny_connect()))
             } else {

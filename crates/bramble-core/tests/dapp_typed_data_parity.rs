@@ -52,12 +52,9 @@ const DEVIATIONS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Where the core's outside-execution review parts from the extension's.
-const OUTSIDE_DEVIATIONS: &[(&str, &str)] = &[(
-    "a spender mimicking a contact",
-    "the core refuses a grant whose spender mimics a trusted address at signing (wallet-core \
-     #147, after Bramble #1038, unmerged); the extension on feature/mobile-wallet signs it",
-)];
+/// Where the core's outside-execution review parts from the extension's. None since Bramble
+/// #1038: both refuse a grant whose spender mimics a trusted address at signing.
+const OUTSIDE_DEVIATIONS: &[(&str, &str)] = &[];
 
 /// Where the core's sign card parts from the side panel's.
 const CARD_DEVIATIONS: &[(&str, &str)] = &[
