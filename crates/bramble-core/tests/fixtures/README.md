@@ -345,12 +345,14 @@ leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
 
 Five were regenerated in Bramble's `e51be92ee` (merging `main` into `feature/mobile-wallet`,
 2026-12-02, after #1117) for four extension fixes from v0.10.12. Ours record the extension before
-them; in each the core already behaves as the fixed extension:
+them; in each the core already behaves as the fixed extension, except NFT sends (below):
 
 - `extension-transactions-verification.json` and `extension-nfts.jsonl`: #1037 (`371fb1c1c`,
   `fix/review-decimal-recipient`) spells a send summary's recipient as a short hex label
   (`0x03fa…41a3`) where ours have the decimal felt. `transactions_rules_parity.rs` excuses the
-  decimal (above); the NFT tests pass on either copy.
+  decimal (above). NFT sends were the exception: `nft/transfer.rs` re-spelled the recipient in
+  decimal to match the old extension, so `nfts_export.rs` passes only on ours; the recopy PR
+  makes the core follow the fix.
 - `extension-dapp.jsonl`: #1038 (`c5aef7424`) refuses an approval whose spender mimics a trusted
   address, so "a spender mimicking a contact" (`outside`) now carries the `address-poisoning` flag
   on the queue and refuses at signing. Ours (`47b5aaff2`) predates the merge, so
