@@ -75,6 +75,7 @@ pub(super) fn proof_observation_read(
             prepared_nonce: Some(intent.prepared.nonce.clone()),
             own: Some(hash),
             stale: vec![hash],
+            consumed: Vec::new(),
             lookups: None,
         },
     )

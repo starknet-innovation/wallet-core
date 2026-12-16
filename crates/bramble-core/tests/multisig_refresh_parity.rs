@@ -143,7 +143,7 @@ fn a_refresh_settles_stale_signed_intents_as_the_extension_does() {
         .iter()
         .filter(|line| line["block"] == "recover")
         .collect();
-    assert_eq!(cases.len(), 10);
+    assert_eq!(cases.len(), 12);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let wallet = sepolia();

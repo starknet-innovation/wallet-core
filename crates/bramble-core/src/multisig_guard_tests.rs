@@ -115,3 +115,21 @@ fn an_operation_claim_is_held_until_dropped() {
     drop(claim);
     assert!(OperationClaim::submit(one, "claim-test").is_some());
 }
+
+#[test]
+fn an_observed_hash_never_replaces_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let (intent, record) = ready();
+    let hash = intent.prepared.transaction_hash.clone();
+    journal(dir.path(), &intent, &record, &hash, 7);
+    // Seen again later (a co-signer's broadcast, a refresh): the row filed at 7 stays.
+    journal_observed(dir.path(), &intent, &record, 9);
+    let rows = with_log(dir.path(), |log| log.list(&record.id));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].submitted_at, 7);
+    // With no row, an observed hash is filed.
+    let other = tempfile::tempdir().unwrap();
+    journal_observed(other.path(), &intent, &record, 9);
+    let rows = with_log(other.path(), |log| log.list(&record.id));
+    assert_eq!(rows[0].submitted_at, 9);
+}
