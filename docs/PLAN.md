@@ -622,8 +622,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   re-proofs at once). A watch or a send needs the core's own ownership read; the watched-list
   exports refuse while locked; a metadata fetch is `https` only. Images only: no
   animation crosses to mobile, which has no sandbox to run an HTML document in. Matched by
-  decision (2026-11-27): the send names its recipient in decimal, and art URLs are read and shown
-  as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
+  decision: the send names its recipient by its short label (the extension's spelling since
+  Bramble #1037; decimal before, which the core mirrored from 2026-11-27), and art URLs are read
+  and shown as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
   animation shows "art unavailable"; an IDNA-only host is dropped; a metadata URI normalising to an
   image `data:` URI is no metadata. Not yet ported: discovery for a watched multisig.
 - **P18 Post-quantum accounts** ("Quantum protection", Bramble #1140; found by the 2026-12-11

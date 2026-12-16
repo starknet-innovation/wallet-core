@@ -101,14 +101,6 @@ fn typed_endpoints_are_stored_or_refused_as_the_extension_does() {
         let saved = core.set_rpc_override(id, rpc_url.into());
         // A refusal stores nothing.
         let unchanged = || assert_eq!(settings(&core, id), held, "{name}: refused yet changed");
-        if name == "an empty fragment" {
-            // Left out: `isServiceUrl` refuses a fragment by `url.hash === ""`, which a bare `#`
-            // passes, so the extension stores `https://rpc.example/#` against its own rule. The
-            // core refuses it; reported rather than mirrored.
-            assert!(saved.is_err(), "{name}");
-            unchanged();
-            continue;
-        }
         if is_cleartext(rpc_url) {
             // Refused whether or not the extension takes it, with mobile's own reason.
             assert!(

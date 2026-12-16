@@ -4,8 +4,9 @@
 //! signed, the submission or the refusal), and the offer round (`quoteGaslessOffers`). The wire
 //! judgements and the pure readers are `gasless_reads_parity.rs`.
 //!
-//! The core departs from the fixture where it pins an extension defect (`knownExtensionBug`) or
-//! where the core is stricter; each departure is asserted as one, never skipped silently.
+//! The core departs from the fixture only where it is stricter; each departure is asserted as
+//! one, never skipped silently. (The selector-felt `review` line still carries a stale
+//! `knownExtensionBug` note from before Bramble #1039; its outcome is compared as usual.)
 
 use crate::gasless_support;
 
@@ -160,18 +161,11 @@ fn submit(case: &Value) -> Value {
     json!({"outcome": outcome, "sent": sent, "signed": signed})
 }
 
-const SELECTOR_FELT_CASE: &str =
-    "calls: the user's entrypoint is given as its selector felt (an honest body)";
 const SEPOLIA_DEPLOY_CASE: &str =
     "accepted: deploy and invoke on Sepolia over a test route with a made-up forwarder";
 
 #[test]
 fn every_gateway_body_is_checked_and_submitted_as_the_extension_did() {
-    let honest = cases("review", 57)
-        .into_iter()
-        .find(|case| name(case) == "accepted: one USDC transfer and a fee inside every bound")
-        .unwrap();
-    let honest = submit(&honest);
     for case in cases("review", 57) {
         let submitted = submit(&case);
         let expected = json!({
@@ -180,17 +174,6 @@ fn every_gateway_body_is_checked_and_submitted_as_the_extension_did() {
             "signed": case["submit"]["signed"],
         });
         match name(&case).as_str() {
-            // knownExtensionBug: starknet.js hashes a felt entrypoint's text as a name, so the
-            // extension refuses this honest body. The core takes the felt as the selector
-            // (Bramble #1039's fix): it accepts the body, signs the same hash as the call spelled
-            // by name, and submits.
-            SELECTOR_FELT_CASE => {
-                assert!(case["knownExtensionBug"].is_string());
-                assert_eq!(case["check"], json!({"ok": false, "reason": "calls"}));
-                assert_eq!(check(&case), check(&expected_honest(&case)));
-                assert_eq!(submitted["signed"], honest["signed"]);
-                assert_eq!(submitted["outcome"], honest["outcome"]);
-            }
             // The core derives a deployment's address from its class, salt and calldata; the
             // extension compares the stored `contractAddress`. This made-up deployment does not
             // derive the made-up address, so the core refuses it before any request.
@@ -210,13 +193,6 @@ fn every_gateway_body_is_checked_and_submitted_as_the_extension_did() {
             }
         }
     }
-}
-
-/// The selector-felt case with its call spelled by name: the check the fix must agree with.
-fn expected_honest(case: &Value) -> Value {
-    let mut honest = case.clone();
-    honest["calls"][0]["entrypoint"] = json!("transfer");
-    honest
 }
 
 fn held(case: &Value) -> Vec<(GaslessHeldToken, Option<U256>)> {
