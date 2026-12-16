@@ -55,7 +55,7 @@ pub struct WalletCore {
     attempts: Mutex<()>,
     file: Mutex<()>,
     pub(crate) lock_epoch: AtomicU64,
-    pub(crate) privacy_capabilities: Mutex<wallet_core::privacy::types::PrivacyCapabilities>,
+    pub(crate) privacy: crate::privacy::CoreState,
 }
 
 pub(crate) fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -311,7 +311,7 @@ impl WalletCore {
             attempts: Mutex::new(()),
             file: Mutex::new(()),
             lock_epoch: AtomicU64::new(0),
-            privacy_capabilities: Mutex::new(wallet_core::privacy::CAPABILITIES),
+            privacy: Default::default(),
         }))
     }
 

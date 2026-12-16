@@ -587,7 +587,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `refuse_poisoned` and probes each concrete felt of a flat `invoke` as a payee; a placeholder is
   not probed (the pool and note id are not the site's to choose). A5: another wallet's pool key
   ends a read `OtherWallet` before any body carries the viewing key; an unreadable key ends
-  `RegistrationUnchecked`.
+  `RegistrationUnchecked`. In the read plan only, a key that matched is kept in memory and not
+  re-read (the extension's `poolKeyCache`; `accounts::advisory` and the shield and proof
+  preparation still read it each time); unlike the extension, another wallet's key is not kept.
 - **P16 Dapp connect, approvals and anti-phishing.** See "P16 spike findings" below; the core's
   half is `dapp::*` in `wallet-core` and `DappSession` in `bramble-core`, the host contract
   `docs/dapp-host.md`. Decided 2026-11-26: `wallet_addDeclareTransaction` stays refused (163) on

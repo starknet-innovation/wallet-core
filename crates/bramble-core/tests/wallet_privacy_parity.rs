@@ -89,7 +89,6 @@ fn routing_matches_and_ohttp_is_never_routed() {
 fn the_pool_key_check_matches_strk20_registration_block() {
     let rules = crate::privacy_support::rules();
     let registration = &rules["registration"];
-    let (_dir, core) = wallet();
     let texts = &registration["texts"];
     assert_eq!(
         Strk20ProofError::OtherWallet.to_string(),
@@ -105,6 +104,9 @@ fn the_pool_key_check_matches_strk20_registration_block() {
         if text(&row["derivation"]) == "fails" {
             continue;
         }
+        // A fresh core per row: a matched key is remembered for the core's life, as the
+        // extension's generator clears `poolKeyCache` between rows.
+        let (_dir, core) = wallet();
         let script = Script {
             pool_key: Some(text(&row["reply"]).into()),
             ..Script::default()
