@@ -1013,10 +1013,6 @@ Items marked *proposed* are not agreed.
   - **Multisig recovery's maturity record (P15).** The extension's in-operation recovery journals
     the pool write; the core's `multisig_guard::apply` files the row and allowances only. Probably
     only a co-owner's stale version found by recovery rather than import; confirm.
-  - **Post-quantum accounts on mobile (P18).** Whether mobile ships Quantum protection at all
-    before the contract audit (#1141) and the legal wording (#1178) clear, or only the v15
-    reader and the recovery and signing refusals that keep a protected account safe.
-    `pq.accounts` is mirrored (see Decisions).
   - **Ledger's own stale handle (P8).** Since #994 the extension maps its stale handle errors to
     `replug`; the core's `TransportFailure` has no kind that maps to `RejectionCode::Replug`, and
     its doc cites `THROWN_SIGNATURES`, which the extension no longer has.
@@ -1086,3 +1082,8 @@ Questions this plan once held open, now settled.
   signing or restore, so the core refuses nothing by it; mobile has no create or signing path
   for a protected account yet (recovery refuses one), and an app reads the flag as "on" only once
   it ships one.
+- **Post-quantum accounts on mobile** (P18, 2026-12-16). Mobile ships Quantum protection behind
+  `pq.accounts`, as the extension does; the flag gates only the entry, never signing or restore.
+  The core ports the rest in P18's order: composite signing and the validation gas floor (#381,
+  held for a Krusty release that signs Falcon-512 from crates.io), recovery recording the signer,
+  then turn on, create and deploy.

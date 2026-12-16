@@ -18,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
 | P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
-| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; composite signing waits on the open question | not started |
+| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; ships behind `pq.accounts` (decided 2026-12-16); composite signing is draft #381, held for a Krusty release that signs Falcon-512 from crates.io | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -66,7 +66,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
   prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
   stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
-  `extension-multisig-transactions-refusals.json`. Port into `refresh_multisig` once it merges.
+  `extension-multisig-transactions-refusals.json`. Ported as draft #374; once #1227 merges,
+  recopy the fixtures from its merge commit and mark #374 ready.
 - **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
   Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
   account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
@@ -92,8 +93,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     account v15's `pqSigners` or `pqPending` names. Not covered: an account protected on chain
     after recovery's scan with no vault record; only the chain refuses it (a live class read at
     signing time would catch it locally).
-  - **P18 Post-quantum accounts**: the rest (composite signing, the validation gas floor, turn on
-    and create), in PLAN.md's order, after the open question on whether mobile ships it.
+  - **P18 Post-quantum accounts**: the rest, in PLAN.md's order; mobile ships it behind
+    `pq.accounts` (PLAN Decisions, 2026-12-16). Composite signing and the validation gas floor are
+    draft #381, held until a Krusty release signs Falcon-512 from crates.io (4.2.0's `pq-falcon`
+    needs Krusty's own `fn-dsa-sign` patch); then recovery records the signer, then turn on and
+    create.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
     four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
     2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.
@@ -163,7 +167,8 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283 (replayed by
   `multisig_signers_read_parity.rs`).
 - A9 Connected sites: #282.
-- A10 Switching to the current network: #279; generator in progress (Bramble `connect.ts`).
+- A10 Switching to the current network: #279; the replay is draft #378, held for its generator
+  (Bramble #1229).
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
 - A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
