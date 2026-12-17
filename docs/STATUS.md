@@ -5,7 +5,8 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113427e0`).
+Written 2026-12-08, last updated 2026-12-17 (last extension sweep: Bramble `cb33b7230`; nothing in
+`7113427e0..cb33b7230` changes the extension's behaviour, only mobile, its tests and fixtures).
 
 ## Status
 
@@ -17,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
-| P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
+| P17 NFTs | done and exported | release builds while pre-launch (#1245); launch waits on legal (3.1.1) |
 | P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; ships behind `pq.accounts` (decided 2026-12-16); composite signing is draft #381, held for a Krusty release that signs Falcon-512 from crates.io | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
@@ -39,7 +40,7 @@ code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.19.0` (Bramble #1199).
+change when they bump to it. Mobile pins `v0.20.0` (Bramble #1226).
 
 crates.io holds `0.2.2` and `0.19.0` of both crates (`0.19.0` published 2026-12-14 through
 trusted publishing). The runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on
@@ -58,12 +59,13 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile's screens for `v0.16.0` to `v0.19.0`** (Bramble): mobile pins `v0.19.0` and took every
-  shape change (Bramble #1172, #1199). Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9
-  (#1197), A11a (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17
-  with a live Sepolia run (#1205) and A18 (#1203). Left: A11c's private held tokens (no Bramble PR
-  found), and the multisig STRK20 share APIs and 4c's relay invites, which wait for mobile's
-  multisig STRK20 screen (#1220 open).
+- **Mobile's screens for `v0.16.0` to `v0.20.0`** (Bramble): mobile pins `v0.20.0` and took every
+  shape change (Bramble #1172, #1199, #1226), gating STRK20 writes on `strk20Capabilities()`. Done:
+  A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a (#1194), A11b (#1204), A14
+  (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live Sepolia run (#1205), A18
+  (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's relay invites (#1225), and
+  the Shadow accounts balance and sweep (#1226). Left: A11c's private held tokens (no Bramble PR
+  found).
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
   refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
   prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
@@ -74,13 +76,6 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
   the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
   with them and add describe arms in the same PR, or both fall through to the generic error.
-- **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
-  Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
-  account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
-  their `strk20Capabilities()` field is off: gate screens on it, and route the DEBUG writes switch
-  through `debugSetPrivacyCapabilities`. New: `prepareStrk20ShadowBalances`,
-  `prepareStrk20ShadowSweep`, `discardMultisigStrk20Callset`, and `Strk20CallSetReview`'s
-  `proposedIntentId` and `change`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -214,8 +209,9 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P15 STRK20: below.
 - P16 Dapp: below.
 - P17 NFTs: G-NFT (Bramble #1077); fixtures #213, core #214–#217, export #218; gallery
-  (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
-  (3.1.1).** A saved multisig's gallery is `nft_gallery` under its id.
+  (`WalletCore::nft_gallery`); screens Bramble #1100, shown in release builds while pre-launch
+  (#1245). **Launch waits on legal (3.1.1).** A saved multisig's gallery is
+  `nft_gallery` under its id.
 - P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
   model, scan and restore refusal #355–#357; the Stark signer's refusal #371.
 
@@ -265,7 +261,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   run through the dapp private invoke's relay path as the wallet's own invoke: every `sweep` line
   replays (read and batch exactly; review facts, scopes, bound batch, execute and activity row
   end to end), gated as a private send (`Strk20Write::SendPrivately`). Mobile lists the
-  Shadow accounts (Bramble #1221); the balance and sweep screens are draft #1226.
+  Shadow accounts (Bramble #1221) and shows their balances and sweep (#1226).
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
   routing, and the extension ships none (`DEFAULT_STRK20_NETWORKS` is `SN_MAIN` only; #951 made
   Sepolia's no-pool state quiet on purpose). Never pin hand-written Sepolia values here.
