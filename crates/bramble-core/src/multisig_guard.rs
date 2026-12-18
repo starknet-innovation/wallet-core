@@ -119,7 +119,7 @@ fn journal_with(
     });
 }
 
-/// Applies what `recover_stale` decided: journal first (recording a hash again replaces its row,
+/// Applies what `recover_stale` decided: journal first (a row already holding the hash is kept,
 /// so a retry after a failed state write repeats harmlessly), then the intent. A found intent
 /// whose state could not be stored is `Unknown`, as the extension's.
 pub(crate) fn apply(
