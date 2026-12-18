@@ -10,6 +10,7 @@ use crate::send_support::*;
 
 use bramble_core::{NetworkId, NftCoverage, NftGalleryView};
 use serde_json::{json, Value};
+use starknet_wallet_core::Felt;
 
 fn discover_cases() -> Vec<Value> {
     let cases: Vec<Value> = include_str!("fixtures/extension-nfts.jsonl")
@@ -172,12 +173,11 @@ fn a_saved_multisig_gallery_asks_for_the_multisig_address() {
     let url = &requests[0].request.url;
     let (_, owner) = url.split_once("/accounts/").unwrap();
     let owner = owner.split(['/', '?']).next().unwrap();
-    let digits = |a: &str| {
-        a.trim_start_matches("0x")
-            .trim_start_matches('0')
-            .to_lowercase()
-    };
-    assert_eq!(digits(owner), digits(&wallet.address()), "{url}");
+    assert_eq!(
+        Felt::from_hex(owner).unwrap(),
+        Felt::from_hex(&wallet.address()).unwrap(),
+        "{url}"
+    );
 }
 
 /// An id naming neither a vault account nor a saved multisig is refused before any request
