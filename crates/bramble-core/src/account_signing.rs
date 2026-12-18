@@ -138,3 +138,53 @@ pub(crate) fn pq_half(
         message_hash,
     )?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::networks::NetworkId;
+    use wallet_core::accounts::pq::{PqMode, PqScheme};
+
+    const PHRASE: &str =
+        "habit hope tip crystal because grunt nation idea electric witness alert like";
+
+    // Each half signs only for the signer the plan was prepared with: a signer changed or a
+    // turn-on started since then refuses both, before any key is used.
+    #[test]
+    fn each_half_refuses_once_the_recorded_signer_changes() {
+        let mut payload = VaultPayload::new(PHRASE.into(), Some(NetworkId::Sepolia)).unwrap();
+        let record = payload.accounts[0].clone();
+        let key = pq::pq_public_key(PHRASE, None, PqScheme::SlhDsa, 0).unwrap();
+        let quoted: Vec<String> = key
+            .iter()
+            .map(|f| format!(r#""{}""#, crate::felt::canonical(f)))
+            .collect();
+        let signers = format!(
+            r#"{{"{}":{{"mode":1,"origin":"upgraded","publicKey":[{}],"scheme":1}}}}"#,
+            record.id,
+            quoted.join(",")
+        );
+        payload.kept.pq_signers = Some(serde_json::from_str(&signers).unwrap());
+        let signer = protected_signer(&payload, &record).unwrap();
+        assert_eq!(signer.mode, PqMode::Hybrid);
+        let hash = Felt::from(7_u8);
+        assert!(protected_stark_half(&payload, &record, &signer, "0x7").is_ok());
+        assert!(pq_half(&payload, &record, &signer, &hash).is_ok());
+
+        let other = PqSigner {
+            mode: PqMode::PqOnly,
+            ..signer.clone()
+        };
+        assert!(protected_stark_half(&payload, &record, &other, "0x7").is_err());
+        assert!(pq_half(&payload, &record, &other, &hash).is_err());
+
+        let pending = format!(
+            r#"{{"{}":{{"mode":1,"publicKey":[{}],"scheme":1,"since":1,"transactionHash":"0x1"}}}}"#,
+            record.id,
+            quoted.join(",")
+        );
+        payload.kept.pq_pending = Some(serde_json::from_str(&pending).unwrap());
+        assert!(protected_stark_half(&payload, &record, &signer, "0x7").is_err());
+        assert!(pq_half(&payload, &record, &signer, &hash).is_err());
+    }
+}
