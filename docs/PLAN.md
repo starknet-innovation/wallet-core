@@ -626,7 +626,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   Bramble #1037; decimal before, which the core mirrored from 2026-11-27), and art URLs are read
   and shown as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
   animation shows "art unavailable"; an IDNA-only host is dropped; a metadata URI normalising to an
-  image `data:` URI is no metadata. Not yet ported: discovery for a watched multisig.
+  image `data:` URI is no metadata. A saved multisig's gallery is `nft_gallery` under its id (the
+  extension's `multisigId`).
 - **P18 Post-quantum accounts** ("Quantum protection", Bramble #1140; found by the 2026-12-11
   sweep; the v15 reader is in, #353). The extension ships it behind `pq.accounts`, bundled off
   with a remote `toggle` (#1200); the flag gates only the Settings screen and the create switch, never signing

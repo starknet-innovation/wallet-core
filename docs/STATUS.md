@@ -215,7 +215,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P16 Dapp: below.
 - P17 NFTs: G-NFT (Bramble #1077); fixtures #213, core #214–#217, export #218; gallery
   (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
-  (3.1.1).** Not yet ported: discovery for a watched multisig.
+  (3.1.1).** A saved multisig's gallery is `nft_gallery` under its id.
 - P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
   model, scan and restore refusal #355–#357; the Stark signer's refusal #371.
 
