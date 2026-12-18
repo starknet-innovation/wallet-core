@@ -23,7 +23,6 @@ use wallet_core::send::multisig_stale::{
 use wallet_core::Felt;
 
 use crate::activity::with_log;
-
 use crate::multisig_rpc::{IntentLookups, MultisigStateRead};
 use crate::multisig_tx_ops::refused;
 use crate::networks::NetworkId;
@@ -57,10 +56,14 @@ pub(crate) fn refresh_lookups(
     Ok(Some((now_ms, nonce, lookups)))
 }
 
-/// `priorStatus`: what `record`'s activity row for `intent`'s prepared hash says. The log never
-/// fails a read (an unreadable one is set aside and reads empty), so this is never `Unread`.
+/// `priorStatus`: what `record`'s activity row for `intent`'s prepared hash says. An unreadable
+/// log is set aside and reads empty; one that cannot be set aside either is `Unread`.
 fn prior(dir: &std::path::Path, record: &Record, intent: &SigningIntent) -> Prior {
-    let status = with_log(dir, |log| log.list(&record.id))
+    let (rows, unread) = with_log(dir, |log| (log.list(&record.id), log.unread()));
+    if unread {
+        return Prior::Unread;
+    }
+    let status = rows
         .into_iter()
         .find(|row| same_felt(&row.hash, &intent.prepared.transaction_hash))
         .and_then(|row| parse_status(&row.status));
