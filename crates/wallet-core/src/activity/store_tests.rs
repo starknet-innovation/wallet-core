@@ -267,6 +267,7 @@ fn a_file_that_cannot_be_set_aside_is_never_overwritten() {
         storage.0.write(ACTIVITY_FILE, b"{not json").unwrap();
         let mut log = ActivityLog::new(&storage);
         assert!(log.list(SCOPE).is_empty());
+        assert!(log.unread());
         assert!(!log.record(entry("0xab", 1)));
         log.mark_unavailable(SCOPE, 5);
         assert_eq!(
@@ -280,6 +281,7 @@ fn a_file_that_cannot_be_set_aside_is_never_overwritten() {
 fn invalid_entries_are_dropped() {
     let storage = Memory::default();
     let mut log = ActivityLog::new(&storage);
+    assert!(log.list(SCOPE).is_empty() && !log.unread());
     let mut bad = entry("0xab", 1);
     bad.summary = String::new();
     assert!(!log.record(bad));

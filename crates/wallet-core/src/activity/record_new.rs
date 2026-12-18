@@ -9,6 +9,12 @@ use crate::send::judge::TxStatus;
 use crate::Felt;
 
 impl ActivityLog<'_> {
+    /// Whether the last read found a file it could neither read nor set aside: it read as empty,
+    /// which says nothing about the rows stored (the extension's failed `list`).
+    pub fn unread(&self) -> bool {
+        self.stuck
+    }
+
     /// `recordIfAbsent`: records `entry` (status `pending`) only when no row of any scope carries
     /// its hash, so a relay's hash this wallet already holds never replaces that row or sheds its
     /// fee. `Some(true)` when written; `Some(false)` when a row already holds the hash (left

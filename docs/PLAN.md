@@ -400,9 +400,10 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `send::multisig_consumed`): its prepared hash seen accepted or in flight records it `submitted`
   with fewer signatures than the threshold if need be; a miss is tallied on the intent
   (`notFoundCount`) and the third marks it stale (`Nonce`). An observed hash's activity row is
-  written only when none holds it (`journal_observed`). *Departures*: marking an intent stale drops
-  its miss tally, where the extension's write keeps it and is then refused, leaving the intent open;
-  the activity log never fails a read, so an unread log is never the extension's "leave it".
+  written only when none holds it (`journal_observed`). *Departure*: marking an intent stale drops
+  its miss tally, where the extension's write keeps it and is then refused, leaving the intent open.
+  An activity log set aside as unreadable reads empty; only one that cannot be set aside either is
+  the extension's unread log, which leaves the intent as it is.
 - **P2 Activity fee and value when sent.** `ActivityEntry` carries `fee_paid` (from the receipt),
   `submitted_price` and `origin`, with the rules in `activity::detail`. As the extension does, the
   price is recorded at submit time for a public send this wallet made (`TransferPlan::price_with`
