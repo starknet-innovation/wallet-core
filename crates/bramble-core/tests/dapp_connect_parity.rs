@@ -131,8 +131,8 @@ fn decide_switch(decision: &Value, at: &State, network: NetworkId) -> (Value, Va
             str::to_owned,
         );
         picked = DappAccount {
+            address: id.split_once(':').expect("a network-prefixed id").1.into(),
             id,
-            address: at.active.address.clone(),
             network_id: network.catalog_id().into(),
         };
         (json!({ "result": true }), &picked)
