@@ -169,13 +169,15 @@ fn a_saved_multisig_gallery_asks_for_the_multisig_address() {
         .unwrap();
     let requests = gallery.http_requests();
     assert_eq!(requests.len(), 1);
-    let url = requests[0].request.url.to_lowercase();
-    let address = wallet
-        .address()
-        .trim_start_matches("0x")
-        .trim_start_matches('0')
-        .to_lowercase();
-    assert!(url.contains(&address), "{url}");
+    let url = &requests[0].request.url;
+    let (_, owner) = url.split_once("/accounts/").unwrap();
+    let owner = owner.split(['/', '?']).next().unwrap();
+    let digits = |a: &str| {
+        a.trim_start_matches("0x")
+            .trim_start_matches('0')
+            .to_lowercase()
+    };
+    assert_eq!(digits(owner), digits(&wallet.address()), "{url}");
 }
 
 /// An id naming neither a vault account nor a saved multisig is refused before any request
