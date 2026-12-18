@@ -1,6 +1,6 @@
 //! Signing by vault record: the gate every signature passes (`signing_record`), the Stark
 //! signature (`sign_for`), and P18's composite for a protected account (`protected_signer`,
-//! `stark_half`, `pq_half`). Every key is resolved, used and wiped inside the call.
+//! `protected_stark_half`, `pq_half`). Every key is resolved, used and wiped inside the call.
 //!
 //! P18: an account v15 records as protected signs nothing Stark-only (`sign_for` refuses it on
 //! every lane). Only a send plan prepared with its signer (`Authorization::PostQuantum`) asks for
@@ -58,7 +58,7 @@ pub(crate) fn signing_record<'a>(
 /// its vault sealed) and checks the signer is the record's public key, so a record that no longer
 /// matches its key can never sign. The key is resolved, used, and wiped inside this call. P18's
 /// chokepoint: a quantum-protected account (`Kept::quantum_protected`) signs nothing Stark-only;
-/// its composite's Stark half is `pq_signing`'s, through `stark_half`.
+/// its composite's Stark half is `protected_stark_half`'s.
 pub(crate) fn sign_for(
     payload: &VaultPayload,
     record: &StoredAccount,
@@ -70,7 +70,9 @@ pub(crate) fn sign_for(
     stark_half(payload, record, message_hash)
 }
 
-pub(crate) fn stark_half(
+/// The unchecked Stark signature both gates above share. Private: a caller reaching it directly
+/// would skip the P18 chokepoint.
+fn stark_half(
     payload: &VaultPayload,
     record: &StoredAccount,
     message_hash: &str,
