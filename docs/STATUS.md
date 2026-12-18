@@ -104,9 +104,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     draft #381, held until a Krusty release signs Falcon-512 from crates.io (4.2.0's `pq-falcon`
     needs Krusty's own `fn-dsa-sign` patch); then recovery records the signer, then turn on and
     create.
-  - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
-    four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
-    2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.
+  - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
+    byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
+    explains (it predates #1038's regeneration; #378 recopies it).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts

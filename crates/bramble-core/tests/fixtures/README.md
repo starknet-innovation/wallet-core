@@ -344,7 +344,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 
 ## Where Bramble's copy has moved on
 
-Checked against Bramble `main` at `8abdf1517` (2026-12-15): every file here is byte-identical to
+Checked against Bramble `main` at `cb33b7230` (2026-12-17): every file here is byte-identical to
 Bramble's copy of the same name but one. `extension-strk20-sponsored-shield.jsonl` has no Bramble
 copy (its row names how it was recorded); Bramble keeps eight older mobile fixtures this table
 leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
