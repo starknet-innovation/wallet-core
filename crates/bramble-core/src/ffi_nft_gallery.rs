@@ -19,7 +19,6 @@ use crate::networks::NetworkId;
 use crate::nft::{NFT_METADATA_LIMITS, NFT_POLICY};
 use crate::portfolio::tokens::TokenPreferences;
 use crate::portfolio::wire::{HttpOutcome, HttpRequest, RpcReply, RpcRequest};
-use crate::send::wallet_ext::Use;
 use crate::wallet::WalletCore;
 
 /// A watched NFT's metadata, present once its document was read.
@@ -174,16 +173,19 @@ impl NftGallery {
 
 #[uniffi::export]
 impl WalletCore {
-    /// Starts `account_id`'s gallery on its network (`wallet.discoverNfts`). `include_watched`
-    /// (the extension's default) merges the account's watched NFTs in and reads their metadata;
-    /// off, it lists the source's candidates the account does not watch, with no metadata.
+    /// Starts `account_id`'s gallery on its network (`wallet.discoverNfts`). `account_id` is a
+    /// vault account or a saved multisig (the extension's `multisigId`), whose address is then
+    /// the owner every candidate is re-proved against; an id that names neither is
+    /// `UnknownAccount`, before any request. `include_watched` (the extension's default) merges
+    /// the account's watched NFTs in and reads their metadata; off, it lists the source's
+    /// candidates the account does not watch, with no metadata.
     pub fn nft_gallery(
         self: Arc<Self>,
         account_id: String,
         tokens: Arc<TokenPreferences>,
         include_watched: bool,
     ) -> Result<Arc<NftGallery>, NftError> {
-        let acting = self.plan_account_for(&account_id, Use::Read)?;
+        let acting = self.activity_account_for(&account_id)?;
         let (network, owner) = (acting.network, acting.account.address);
         let source = self.discovery_source(&acting, tokens)?;
         let watched = with_watched(&self.data_dir, |nfts| nfts.gallery(network, &owner))?;

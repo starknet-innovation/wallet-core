@@ -150,3 +150,45 @@ fn a_lock_voids_a_running_gallery() {
         "wallet is locked"
     );
 }
+
+/// A saved multisig's gallery (the extension's `multisigId`): discovery asks for the multisig's
+/// address, never the signer's (`scopes shared-account discovery to a watched multisig address`).
+#[test]
+fn a_saved_multisig_gallery_asks_for_the_multisig_address() {
+    let wallet =
+        crate::multisig_tx_support::wallet(&crate::multisig_support::fixture()["networks"][0]);
+    std::fs::write(
+        wallet.dir.path().join("nfts.v1.json"),
+        json!({ "nftIndexerUrl": "https://indexer.example/api" }).to_string(),
+    )
+    .unwrap();
+    let gallery = wallet
+        .core
+        .clone()
+        .nft_gallery(wallet.multisig_id(), prefs(), true)
+        .unwrap();
+    let requests = gallery.http_requests();
+    assert_eq!(requests.len(), 1);
+    let url = requests[0].request.url.to_lowercase();
+    let address = wallet
+        .address()
+        .trim_start_matches("0x")
+        .trim_start_matches('0')
+        .to_lowercase();
+    assert!(url.contains(&address), "{url}");
+}
+
+/// An id naming neither a vault account nor a saved multisig is refused before any request
+/// (`rejects discovery for an unwatched shared account`).
+#[test]
+fn an_unknown_multisig_gallery_is_refused() {
+    let (_dir, core) = wallet();
+    let refusal = core
+        .nft_gallery("SN_MAIN:0x999".into(), prefs(), true)
+        .err()
+        .unwrap();
+    assert!(
+        matches!(refusal, bramble_core::NftError::UnknownAccount),
+        "{refusal}"
+    );
+}
