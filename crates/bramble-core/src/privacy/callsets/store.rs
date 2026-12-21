@@ -78,6 +78,19 @@ pub(super) struct Store {
     shared_keys: Vec<String>,
 }
 
+/// The extension's `hasLiveRelay`: this wallet holds a proved send or unshield of multisig `id`
+/// the relay has not accepted, the only copy of its proof. The caller holds the maturity lock.
+pub(crate) fn has_live_relay(dir: &Path, id: &str) -> Result<bool, CoreError> {
+    Ok(Store::load(dir)?.rows.iter().any(|row| {
+        row.authorization.account_id == id
+            && row.authorization.request.is_relayed()
+            && row
+                .held
+                .as_ref()
+                .is_some_and(|held| held.proved && !held.submitted)
+    }))
+}
+
 // Callers hold the maturity file lock across load, validation and write.
 impl Store {
     pub(super) fn load(dir: &Path) -> Result<Self, CoreError> {

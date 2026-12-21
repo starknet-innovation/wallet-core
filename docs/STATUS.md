@@ -76,6 +76,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
   the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
   with them and add describe arms in the same PR, or both fall through to the generic error.
+- **Mobile adopts multisig removal's guards** (breaking FFI): `remove_multisig(id,
+  confirm_history_removal)` now refuses with `InvalidInput` "Argent multisig has a pending or
+  unresolved operation" (open intent, submission under way, live STRK20 relay), and with the new
+  `CoreError::MultisigRemovalUnconfirmed` ("confirm removal of an undeployed Argent multisig",
+  then "... of terminal Argent multisig history"). On the latter, ask the person and call again
+  with `true`; add a describe arm in the same PR. Mirrors the extension's `removeMultisig`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.

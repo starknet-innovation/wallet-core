@@ -58,6 +58,7 @@ mod ffi_coordination;
 mod ffi_coordination_sync;
 mod ffi_flags;
 mod ffi_multisig_refresh;
+mod ffi_multisig_remove;
 mod ffi_multisig_rename;
 mod ffi_nft;
 mod ffi_nft_gallery;

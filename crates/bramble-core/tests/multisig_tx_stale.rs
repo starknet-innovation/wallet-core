@@ -391,6 +391,9 @@ fn a_failed_removal_leaves_the_multisig_and_its_intents_together() {
     let intents = wallet.dir.path().join("multisig-intents.json");
     assert!(intents.exists());
     std::fs::write(&intents, "not json").unwrap();
-    assert!(wallet.core.remove_multisig(wallet.multisig_id()).is_err());
+    assert!(wallet
+        .core
+        .remove_multisig(wallet.multisig_id(), true)
+        .is_err());
     assert_eq!(wallet.core.multisigs(wallet.network).unwrap().len(), 1);
 }

@@ -349,7 +349,7 @@ fn a_side_file_that_cannot_be_opened_still_revokes_the_vault_grant() {
 fn hiding_keeps_grants_and_removing_a_multisig_drops_them() {
     let w = wallet();
     w.core.set_account_hidden(w.second.clone(), true).unwrap();
-    w.core.remove_multisig(w.one.clone()).unwrap();
+    w.core.remove_multisig(w.one.clone(), true).unwrap();
     assert_eq!(
         w.dapp.connected_sites().unwrap(),
         [

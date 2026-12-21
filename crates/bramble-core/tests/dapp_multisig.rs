@@ -145,7 +145,7 @@ fn a_connect_card_reviewed_for_another_account_grants_nothing() {
 fn a_removed_multisig_is_not_reconnected_when_it_is_added_again() {
     let (dir, core, dapp) = presenting(1);
     connect(&dapp);
-    core.remove_multisig(multisig_id()).unwrap();
+    core.remove_multisig(multisig_id(), true).unwrap();
     assert_eq!(core.selected_multisig().unwrap(), None);
     save(dir.path(), &[&own_key(&core)], 1);
     core.set_selected_multisig(Some(multisig_id())).unwrap();
@@ -414,7 +414,7 @@ fn clearing_the_selection_or_removing_the_multisig_replaces_an_unusable_side_fil
         assert_eq!(signature(&permissions).len(), 1, "{bytes}");
 
         let (_dir, core, _dapp) = moved_then_corrupted(bytes);
-        core.remove_multisig(multisig_id()).unwrap();
+        core.remove_multisig(multisig_id(), true).unwrap();
         assert_eq!(core.selected_multisig().unwrap(), None);
     }
 }
