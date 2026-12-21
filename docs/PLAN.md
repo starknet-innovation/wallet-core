@@ -327,6 +327,15 @@ it on a refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and s
 nothing to port, though #1185's first-run batch is worth checking against mobile's Ledger
 picker. Open items are in STATUS.md.
 
+The receive screen's class check (`verifyAccountClassHash`, `wallet.verifyClassHash`) is
+`accounts::class_verify`, exported as `WalletCore::verify_account_class(account_id)`: one
+`starknet_getClassHashAt` at `latest` for a vault record's address against the record's own class,
+driven as every failover read (`next_calls`, `accept`, `restart`). Its verdicts are the
+extension's (`Verified`, `Mismatch`, `Undeployed`, and `Unreachable` once every endpoint failed or
+answered a non-felt); a node's other refusal is an error. As in the extension, an account upgraded
+in place reads as `Mismatch`, since the record keeps the class it was created with. *Departure*:
+the refusal's error carries fixed text, never the node's.
+
 Departures from the extension recorded here are decisions. Where the extension has a bug the
 core does not copy, the entry says so, and the extension owes the fix.
 
