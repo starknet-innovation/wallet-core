@@ -109,6 +109,12 @@ fn unreadable() -> CoreError {
     }
 }
 
+fn not_written() -> CoreError {
+    CoreError::Storage {
+        reason: format!("{MULTISIG_DAPP_FILE} not written"),
+    }
+}
+
 /// The file's state: empty when there is none, and `GRANTS_UNREADABLE` for a file that exists but
 /// cannot be read, opened, or validated. Every reader goes through here, so the host's
 /// `selected_multisig` and what sites are shown never disagree about a broken file.
@@ -168,10 +174,8 @@ fn seal(dir: &Path, session: &Session, state: &MultisigDapp) -> Result<(), CoreE
         schema_version: 1,
         selected_multisig_id: state.selected.clone(),
     };
-    let failed = || CoreError::Storage {
-        reason: format!("{MULTISIG_DAPP_FILE} not written"),
-    };
-    let plain = wallet_core::Zeroizing::new(serde_json::to_vec(&document).map_err(|_| failed())?);
+    let plain =
+        wallet_core::Zeroizing::new(serde_json::to_vec(&document).map_err(|_| not_written())?);
     seal_plain(dir, session, &plain)
 }
 
@@ -179,10 +183,7 @@ fn seal(dir: &Path, session: &Session, state: &MultisigDapp) -> Result<(), CoreE
 /// `testing::seal_multisig_dapp` (a document the core would never write) only.
 pub(crate) fn seal_plain(dir: &Path, session: &Session, plain: &[u8]) -> Result<(), CoreError> {
     let lineage = &session.password_slot.lineage;
-    let sealed =
-        side_file::seal(&session.dek, lineage, SCOPE, plain).map_err(|_| CoreError::Storage {
-            reason: format!("{MULTISIG_DAPP_FILE} not written"),
-        })?;
+    let sealed = side_file::seal(&session.dek, lineage, SCOPE, plain).map_err(|_| not_written())?;
     public_store::write(dir, MULTISIG_DAPP_FILE, &sealed)
 }
 
