@@ -31,6 +31,10 @@ use crate::wallet_accounts::{sign_for, signing_record, SignRefusal};
 use crate::{contacts, felt, kms, multisig_store, CoreError};
 use wallet_core::activity::store::parse_status;
 
+/// `MAX_PAID_RECIPIENTS_PER_NETWORK`: how many recipients this wallet paid the poisoning check
+/// trusts, bounding its work and how long a forgotten payee stays known.
+const MAX_PAID_RECIPIENTS_PER_NETWORK: usize = 50;
+
 impl From<SignRefusal> for SendError {
     fn from(refusal: SignRefusal) -> Self {
         match refusal {
@@ -143,10 +147,11 @@ impl WalletCore {
     /// Every address on `network` the person can be expected to recognise, for the poisoning
     /// check: every account the vault holds on it, kept ones included (a Ledger account is still
     /// theirs: `VaultPayload::own_addresses`), their multisig accounts, and saved contacts (the
-    /// extension's `withTrustedRecipients`). Recipients merely seen in the activity log are left out, because
-    /// chain history is merged into it and an attacker can plant rows there (the extension
-    /// excludes chain-discovered history for the same reason). Fails closed: an unreadable
-    /// contacts or multisig file refuses the send rather than checking against fewer addresses.
+    /// extension's `withTrustedRecipients`), and the newest recipients this wallet itself paid
+    /// (`walletPaidRecipients`: wallet-origin activity rows only, since chain history merged into
+    /// the log can be planted). Fails closed on an unreadable contacts or multisig file, which
+    /// refuses the send rather than checking against fewer addresses; an unreadable activity log
+    /// contributes nothing, as in the extension, leaving the check as strict as without it.
     pub(crate) fn trusted_recipients(&self, network: NetworkId) -> Result<Vec<Felt>, SendError> {
         let own = self
             .with_session(false, |session| {
@@ -163,6 +168,9 @@ impl WalletCore {
         let multisigs =
             multisig_store::load(&self.data_dir).map_err(|_| SendError::InvalidRecipient)?;
         let catalog_id = contacts::network_catalog_id(network);
+        let paid = with_log(&self.data_dir, |log| {
+            log.wallet_paid_recipients(catalog_id, MAX_PAID_RECIPIENTS_PER_NETWORK)
+        });
         Ok(own
             .into_iter()
             .chain(contacts.iter().filter_map(|c| felt::parse(&c.address)))
@@ -173,6 +181,7 @@ impl WalletCore {
                     .filter(|record| record.network_id == catalog_id)
                     .filter_map(|record| felt::parse(&record.address)),
             )
+            .chain(paid)
             .collect())
     }
 
