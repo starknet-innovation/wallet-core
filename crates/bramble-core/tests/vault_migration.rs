@@ -18,13 +18,13 @@ use common::{core, PASSWORD};
 use serde_json::Value;
 use starknet_wallet_core::envelope::{open, Envelope};
 
-fn fixture(name: &str) -> Value {
+pub(crate) fn fixture(name: &str) -> Value {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// The payload the extension sealed in `case`, checked against the one it records beside it.
-fn unsealed(case: &Value) -> Value {
+pub(crate) fn unsealed(case: &Value) -> Value {
     let envelope: Envelope = serde_json::from_value(case["sealed"].clone()).unwrap();
     let text = |value: &Value| value.as_str().unwrap().to_string();
     let (plaintext, _) = open(&envelope, &text(&case["password"]), &text(&case["scope"])).unwrap();
