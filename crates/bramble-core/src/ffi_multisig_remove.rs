@@ -73,14 +73,19 @@ impl WalletCore {
                 return Err(unconfirmed(HISTORY_UNCONFIRMED));
             }
         }
-        // Sites first, as the extension clears the selection and its grants before the record:
-        // a multisig added again later reconnects nothing.
+        // The intents first, and only those judged above: one stored since (a proposal, an
+        // import or a sync) refuses the removal rather than being deleted unseen. A failure
+        // after them leaves the record, which removal can retry, never intents with no account
+        // to show or remove them by.
+        let checked: Vec<String> = intents.iter().map(|intent| intent.id.clone()).collect();
+        if !multisig_intents::remove_account_if_unchanged(dir, &id, &checked)? {
+            return Err(refused(REMOVAL_BLOCKED));
+        }
+        // Then sites, as the extension clears the selection and its grants before the record: a
+        // multisig added again later reconnects nothing.
         self.with_session(false, |session| {
             crate::dapp_multisig::forget(dir, session, &id)
         })?;
-        // The intents first: a failure after them leaves the record, which removal can retry,
-        // never intents with no account to show or remove them by.
-        multisig_intents::remove_account(dir, &id)?;
         self.remove_multisig_and_keys(&id)?;
         coordination::update(dir, |file| {
             file.checkpoints

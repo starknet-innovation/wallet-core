@@ -156,3 +156,62 @@ fn a_deployed_record_with_no_history_is_removed_without_confirmation() {
     core.remove_multisig(ready.account_id, false).unwrap();
     assert!(!present(&core));
 }
+
+/// A submitted intent whose activity row shows it accepted is settled first (`settle`, as
+/// `multisig_intents()` reads it), so it is terminal history, not open work.
+#[test]
+fn a_submitted_intent_whose_row_was_accepted_is_history_not_open_work() {
+    use wallet_core::send::judge::{Observation, TxStatus};
+    let (_dir, core, ready) = wallet(true);
+    let id = ready.account_id.clone();
+    let sent = SigningIntent {
+        broadcast_transaction_hash: Some(ready.prepared.transaction_hash.clone()),
+        state: IntentState::Submitted,
+        ..ready.clone()
+    };
+    store(&core, &sent);
+    let record = multisig_store::load(core.data_dir()).unwrap().records[0].clone();
+    multisig_guard::journal(
+        core.data_dir(),
+        &sent,
+        &record,
+        &ready.prepared.transaction_hash,
+        7,
+    );
+    let hash = crate::felt::parse(&ready.prepared.transaction_hash).unwrap();
+    crate::activity::with_log(core.data_dir(), |log| {
+        log.observe(
+            &id,
+            &hash,
+            Observation::Found {
+                status: TxStatus::Accepted,
+                accepted_finality: true,
+                finalized_on_l1: false,
+                seen: true,
+            },
+        )
+    });
+    assert_eq!(
+        reason(core.remove_multisig(id.clone(), false)),
+        (true, HISTORY_UNCONFIRMED.into())
+    );
+    core.remove_multisig(id, true).unwrap();
+    assert!(!present(&core));
+}
+
+/// An intent stored after the removal judged the account's intents (a proposal, an import or a
+/// sync in between) refuses the removal rather than being deleted unseen.
+#[test]
+fn an_intent_stored_after_the_check_is_not_deleted_unseen() {
+    let (_dir, core, ready) = wallet(true);
+    let id = ready.account_id.clone();
+    // Judged with none stored; this one arrives before the write.
+    let later = ready.marked_stale(StaleReason::Nonce);
+    store(&core, &later);
+    assert!(!multisig_intents::remove_account_if_unchanged(core.data_dir(), &id, &[]).unwrap());
+    assert_eq!(multisig_intents::load(core.data_dir()).unwrap().len(), 1);
+    assert!(
+        multisig_intents::remove_account_if_unchanged(core.data_dir(), &id, &[later.id]).unwrap()
+    );
+    assert!(multisig_intents::load(core.data_dir()).unwrap().is_empty());
+}

@@ -396,7 +396,10 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
   mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
   claims live in-process, so there is no hashless claim to settle (Sherlock 197): a live
-  submission claim blocks until its submission ends, and history is the stored intents only.
+  submission claim blocks until its submission ends, and history is the stored intents only. A
+  deployment under way does not block (the extension's `deploy` claim does): mobile's is the
+  deployer's own plan, writing nothing back to the record, and the undeployed confirmation
+  already asks. An intent stored after the check refuses the removal instead of being deleted.
   Refresh (A8, A20) runs the reconcile, the
   enrich, stale-intent recovery, `settle` and stale marking in the extension's order; the
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a
