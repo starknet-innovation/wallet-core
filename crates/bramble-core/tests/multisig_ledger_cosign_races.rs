@@ -80,11 +80,9 @@ fn an_intent_removed_mid_confirmation_is_not_stored() {
     let setup = setup(&networks()[0]);
     let mut device = setup.device();
     let (signing, answer) = first_answer(&setup, &mut device);
-    setup
-        .wallet
-        .core
-        .remove_multisig(setup.wallet.multisig_id())
-        .unwrap();
+    let core = &setup.wallet.core;
+    let intent = core.multisig_intents(setup.wallet.multisig_id()).unwrap();
+    core.remove_multisig_intent(intent[0].id.clone()).unwrap();
     let step = signing.reply(answer).unwrap();
     assert_eq!(
         reason(drive_device(&signing, &mut device, step).err().unwrap()),

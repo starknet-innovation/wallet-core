@@ -141,12 +141,25 @@ pub fn remove(dir: &Path, id: &str) -> Result<bool, CoreError> {
     Ok(true)
 }
 
-/// Drops every intent of a removed multisig (`removeMultisig`).
-pub fn remove_account(dir: &Path, account_id: &str) -> Result<(), CoreError> {
+/// Removes every intent of `account_id` (its multisig removed), only while they are still exactly
+/// `checked` (by id): `Ok(false)`, nothing removed, when one was stored since the caller judged them (a
+/// proposal, an import or a sync between its check and this write).
+pub fn remove_account_if_unchanged(
+    dir: &Path,
+    account_id: &str,
+    checked: &[String],
+) -> Result<bool, CoreError> {
     let _write = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut intents = load(dir)?;
+    let changed = intents
+        .iter()
+        .any(|intent| intent.account_id == account_id && !checked.contains(&intent.id));
+    if changed {
+        return Ok(false);
+    }
     intents.retain(|intent| intent.account_id != account_id);
-    write(dir, intents)
+    write(dir, intents)?;
+    Ok(true)
 }
 
 fn write(dir: &Path, intents: Vec<SigningIntent>) -> Result<(), CoreError> {

@@ -338,3 +338,22 @@ fn a_ledger_co_owner_is_offered_share_not_sign() {
         .remove(0);
     assert_eq!((card.signed, card.offer), (1, Offer::Share));
 }
+
+/// The extension's `hasLiveRelay`: a proved send this wallet has not relayed is the only copy of
+/// its proof, so removing the multisig waits for it; once the relay accepts it, it no longer does.
+#[test]
+fn a_live_relay_blocks_removing_the_multisig() {
+    let pair = Pair::new();
+    proved(&pair, Strk20SpendKind::PrivateSend);
+    let sender = &pair.wallets[0];
+    let id = pair.record.id.clone();
+    assert!(matches!(
+        sender.remove_multisig(id.clone(), true),
+        Err(CoreError::InvalidInput { reason }) if reason == crate::ffi_multisig_remove::REMOVAL_BLOCKED
+    ));
+    let file = pair.dirs[0].path().join(crate::privacy::callsets::FILE);
+    let mut store: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    store["rows"][0]["held"]["submitted"] = json!(true);
+    std::fs::write(&file, store.to_string()).unwrap();
+    sender.remove_multisig(id, true).unwrap();
+}

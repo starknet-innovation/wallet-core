@@ -43,6 +43,11 @@ pub enum CoreError {
     /// process. Unlock refuses it too: wait for that write to finish. `reason` is fixed text.
     #[error("{reason}")]
     Strk20PriorWriteInFlight { reason: String },
+    /// Removing a multisig waits for the person to confirm: the record holds an undeployed
+    /// account's only deployment commitment, or terminal history. Ask, then call
+    /// `remove_multisig` again with `confirm_history_removal`. `reason` is fixed text.
+    #[error("{reason}")]
+    MultisigRemovalUnconfirmed { reason: String },
 }
 
 impl From<starknet_wallet_core::Error> for CoreError {

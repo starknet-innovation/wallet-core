@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use wallet_core::gasless::{
     GaslessAccount, GaslessHeldToken, GaslessSession, OfferRound, RoundStep,
 };
+use wallet_core::send::calls::Call;
 use wallet_core::send::u256::U256;
 
 use super::gasless::{
@@ -23,9 +24,13 @@ use crate::wallet_accounts::signing_record;
 
 #[uniffi::export]
 impl TransferPlan {
-    /// The gasless choice for this reviewed transfer (`reviewGaslessOffers`): `None` unless the
-    /// review found its STRK short of an FRI fee, the network's route is on, and the account's
-    /// class signs SNIP-9 v2 and is deployed. `prices` is the wallet's own fresh USD answer for
+    /// The gasless choice for this reviewed transfer, or a site's reviewed batch from
+    /// `DappSession::approve_invoke` (`reviewGaslessOffers`): `None` unless the review found its
+    /// STRK short of an FRI fee (a batch's: the fee plus the STRK its calls spend), the network's
+    /// route is on, and the account's class signs SNIP-9 v2 and is deployed. A batch with a
+    /// proof, or one for the STRK20 pool's lane, is never offered one; nor is an account the
+    /// signing chokepoint refuses (`signing_record`: a quantum-protected account, a multisig).
+    /// The site's page is answered by `settle_invoke` once the choice is submitted or refused. `prices` is the wallet's own fresh USD answer for
     /// STRK and its curated tokens (`PriceBook::plan`); `balances` the host's last read of those
     /// tokens (base units; a token missing or `None` is unread). The offers are curated tokens
     /// other than STRK, with Bramble's labels and decimals, never the paymaster's. `now_ms` is
@@ -37,7 +42,9 @@ impl TransferPlan {
         now_ms: u64,
     ) -> Option<GaslessOffers> {
         let core = self.core.upgrade()?;
-        let basis = self.gasless_basis()?;
+        let basis = self
+            .gasless_basis()
+            .filter(|b| !pool_shaped(&b.calls, self.network))?;
         // A signed execution still able to run is pending: a second one could pay twice.
         let pending = with_log(&core.data_dir, |log| {
             log.relay_pending(&self.account_id, now_ms / 1000)
@@ -60,9 +67,8 @@ impl TransferPlan {
             deployed: basis.deployed,
             deployment: None,
         };
-        let calls = [basis.call.clone()];
         let session =
-            GaslessSession::open(&POLICY, &account, &calls, &gasless_v2_classes()).ok()?;
+            GaslessSession::open(&POLICY, &account, &basis.calls, &gasless_v2_classes()).ok()?;
         let strk = strk_address(self.network)?;
         let held = known_tokens(self.network)
             .into_iter()
@@ -110,4 +116,13 @@ pub struct GaslessBalance {
     pub token_address: String,
     /// Base units as decimal digits; `None` when the read failed.
     pub balance: Option<String>,
+}
+
+/// `isPoolShapedBatch`: an `apply_actions` call, or a call to the network's STRK20 pool. Such a
+/// batch belongs on the pool's lane, never the gasless relay.
+fn pool_shaped(calls: &[Call], network: crate::NetworkId) -> bool {
+    let pool = crate::privacy::config::configured_pool(network);
+    calls
+        .iter()
+        .any(|call| call.entrypoint == "apply_actions" || Some(call.contract_address) == pool)
 }

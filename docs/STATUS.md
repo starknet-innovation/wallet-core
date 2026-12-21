@@ -76,6 +76,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
   the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
   with them and add describe arms in the same PR, or both fall through to the generic error.
+- **Mobile adopts multisig removal's guards** (breaking FFI): `remove_multisig(id,
+  confirm_history_removal)` now refuses with `InvalidInput` "Argent multisig has a pending or
+  unresolved operation" (open intent, submission under way, live STRK20 relay), and with the new
+  `CoreError::MultisigRemovalUnconfirmed` ("confirm removal of an undeployed Argent multisig",
+  then "... of terminal Argent multisig history"). On the latter, ask the person and call again
+  with `true`; add a describe arm in the same PR. Mirrors the extension's `removeMultisig`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -101,7 +107,18 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     create.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
-    explains (now copied from #1229's head, ahead of Bramble `main` until it merges).
+    explains (now copied from #1229's merge, later than that check).
+  - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
+    `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
+    relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
+    remove-then-add, since a re-save can no longer update a key.
+  - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
+    newest 50 distinct counterparties of wallet-origin activity rows on the network
+    (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.
+- **Account class check** (the extension's `wallet.verifyClassHash`, PLAN.md, Parity): new
+  export `WalletCore::verify_account_class(account_id)` → `AccountClassVerify` (`next_calls`,
+  `accept`, `restart` on the next endpoint, `finish` → `ClassVerification`). Mobile owes the
+  receive screen's alert on `Mismatch` (Bramble).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -134,9 +151,8 @@ generator (a fixture is never written by hand):
 - P16: every PR here rests on unit tests ported from the extension's own.
 - Multisig class check: Bramble's catalog to carry `ARGENT_MULTISIG_CONTRACT.compiledClassHash`;
   until then `class_declared.rs`'s literal is the pin.
-- A10: the generator is Bramble #1229 (draft; the `connect` block's switch lines);
-  `dapp_connect_parity.rs` replays them through `chain::switch_chain` on a pre-merge copy, to be
-  recopied at its merge commit.
+- A10: done. The generator is Bramble #1229 (merged as `a13f314af`; the `connect` block's switch
+  lines); `dapp_connect_parity.rs` replays them through `chain::switch_chain`.
 
 Smaller follow-ups here:
 

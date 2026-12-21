@@ -327,6 +327,15 @@ it on a refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and s
 nothing to port, though #1185's first-run batch is worth checking against mobile's Ledger
 picker. Open items are in STATUS.md.
 
+The receive screen's class check (`verifyAccountClassHash`, `wallet.verifyClassHash`) is
+`accounts::class_verify`, exported as `WalletCore::verify_account_class(account_id)`: one
+`starknet_getClassHashAt` at `latest` for a vault record's address against the record's own class,
+driven as every failover read (`next_calls`, `accept`, `restart`). Its verdicts are the
+extension's (`Verified`, `Mismatch`, `Undeployed`, and `Unreachable` once every endpoint failed or
+answered a non-felt); a node's other refusal is an error. As in the extension, an account upgraded
+in place reads as `Mismatch`, since the record keeps the class it was created with. *Departure*:
+the refusal's error carries fixed text, never the node's.
+
 Departures from the extension recorded here are decisions. Where the extension has a bug the
 core does not copy, the entry says so, and the extension owes the fix.
 
@@ -388,7 +397,19 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   is refused with `VaultPayload::phrase`'s text. Renaming (A7): `is_name` (UTF-16 length,
   JavaScript `trim`), and setup refuses an empty or untrimmed name rather than trimming (the apps
   trim); the extension's "switch to the multisig network first" is not ported, since the core has
-  no active network and the id names its network. Refresh (A8, A20) runs the reconcile, the
+  no active network and the id names its network. Removal (`WalletCore::remove_multisig`) is the
+  extension's `removeMultisig`: an open intent, a submission under way or a live STRK20 relay
+  (`callsets::has_live_relay`) refuses it; then, unless `confirm_history_removal`, an undeployed
+  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`. *Departures*:
+  no chain read, so a record with a deployment commitment counts as deployed only once a refresh
+  stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
+  mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
+  claims live in-process, so there is no hashless claim to settle (Sherlock 197): a live
+  submission claim blocks until its submission ends, and history is the stored intents only. A
+  deployment under way does not block (the extension's `deploy` claim does): mobile's is the
+  deployer's own plan, writing nothing back to the record, and the undeployed confirmation
+  already asks. An intent stored after the check refuses the removal instead of being deleted.
+  Refresh (A8, A20) runs the reconcile, the
   enrich, stale-intent recovery, `settle` and stale marking in the extension's order; the
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a
   reply) and any failure finds nothing; no key crosses the FFI. *Departures (A20)*: a rejected
