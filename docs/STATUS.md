@@ -104,7 +104,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     explains (it predates #1038's regeneration; #378 recopies it).
   - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
     `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
-    relabelling, an omitted key or a key the contact lacked still saves.
+    relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
+    remove-then-add, since a re-save can no longer update a key.
   - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
     newest 50 distinct counterparties of wallet-origin activity rows on the network
     (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.

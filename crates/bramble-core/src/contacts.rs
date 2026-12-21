@@ -4,6 +4,7 @@
 //! file is what decides whose gift wraps can count as co-signer updates.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +45,14 @@ pub struct Entry {
 struct File {
     version: u32,
     entries: Vec<Entry>,
+}
+
+/// Serialises every read-check-write of the address book, so two saves racing on one contact
+/// cannot each pass the key check and the later silently replace the earlier's key.
+static WRITE: Mutex<()> = Mutex::new(());
+
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    WRITE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `CONTACT_KEYS_CHANGED`: a save would replace a stored contact's signer or coordination key.
@@ -202,6 +211,7 @@ pub fn save(
     if !is_entry(&entry) {
         return Err(invalid());
     }
+    let _write = write_lock();
     let mut entries = load(dir)?;
     if let Some(previous) = entries.iter().find(|stored| stored.id == entry.id) {
         if contact_keys_change(previous, &entry) {
@@ -226,6 +236,7 @@ pub fn save(
 
 /// Removes one contact by id; removing an unknown id is not an error.
 pub fn remove(dir: &Path, id: &str) -> Result<(), CoreError> {
+    let _write = write_lock();
     let mut entries = load(dir)?;
     let before = entries.len();
     entries.retain(|entry| entry.id != id);
