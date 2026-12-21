@@ -6,6 +6,7 @@
 //! generation it was prepared in. Its `PlanHost` (`plan_host.rs`) connects session checks,
 //! signing, activity observation and explorer links to Bramble.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use wallet_core::activity::detail::submitted_price;
@@ -77,9 +78,15 @@ pub struct TransferPlan {
     /// What a batch's allowance changes are evicted by (`allowances::ranking`).
     ranking: Ranking,
     maturity: Option<MaturityAccess>,
+    /// The site whose grant must still name `account_id` whenever the plan checks its session
+    /// and signs (`resolveOriginAccount` before the extension's invoke signs); `None` for the
+    /// wallet's own sends.
     pub(crate) dapp_origin: Option<String>,
     /// Where a gasless send taken from this plan stands (`gasless_sign.rs`).
     pub(super) gasless_run: Mutex<GaslessRun>,
+    /// Set when a session check found the session current but the site's grant gone, so the
+    /// page is answered as the extension answers "origin not connected".
+    pub(super) grant_lost: AtomicBool,
 }
 
 impl TransferPlan {
@@ -124,6 +131,7 @@ impl TransferPlan {
             maturity,
             dapp_origin: None,
             gasless_run: Mutex::new(GaslessRun::Idle),
+            grant_lost: AtomicBool::new(false),
         })
     }
 

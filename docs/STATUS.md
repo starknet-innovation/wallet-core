@@ -72,6 +72,16 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
   `extension-multisig-transactions-refusals.json`. Ported as draft #374; once #1227 merges,
   recopy the fixtures from its merge commit and mark #374 ready.
+- **A site's grant is checked again before its invoke signs** (2026-12-21 gap audit): as the
+  extension's `executeInvokeApproval` (`resolveOriginAccount`), a vault account's dapp plan
+  (`TransferPlan::for_site`) now re-checks the grant at every session check and signature, as
+  the multisig's already did; a grant revoked between approval and Confirm signs nothing and the
+  page gets UNKNOWN_ERROR (163), not USER_REFUSED_OP, whether Confirm's check or the signature's
+  own hold catches it. No FFI change. *Departure*: `dapp_multisig::still_granted` refuses every
+  vault account while a multisig is presented, so presenting one after approving a vault card
+  voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
+  approval only when it names the presented multisig, so it would still sign. Fails closed; the
+  same rule already governs the vault's STRK20 and typed-data paths.
 - **Mobile adopts `v0.21.0`** (Bramble): `CoreError` gains `Strk20PriorWriteUnresolved` (offer
   "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
   the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
