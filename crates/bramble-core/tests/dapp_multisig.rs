@@ -408,7 +408,7 @@ pub(crate) const UNUSABLE: [Unusable; 4] = [
     ),
 ];
 
-fn is_storage(result: Result<Option<String>, CoreError>) -> bool {
+fn is_storage<T>(result: Result<T, CoreError>) -> bool {
     matches!(result, Err(CoreError::Storage { .. }))
 }
 
@@ -451,8 +451,14 @@ fn a_side_file_that_cannot_be_used_never_serves_the_vault_account() {
 fn clearing_the_selection_or_removing_the_multisig_replaces_an_unusable_side_file() {
     for side in &UNUSABLE {
         // A grant or a new selection still refuses rather than build on what it cannot read.
-        let (_dir, core, dapp) = moved_then_broken(side);
-        assert!(core.set_selected_multisig(Some(multisig_id())).is_err());
+        let (dir, core, dapp) = moved_then_broken(side);
+        let file = dir.path().join("multisig-dapp.json");
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            is_storage(core.set_selected_multisig(Some(multisig_id()))),
+            "{side:?}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before, "{side:?}");
         assert!(is_storage(core.selected_multisig()), "{side:?}");
         core.set_selected_multisig(None).unwrap();
         assert_eq!(core.selected_multisig().unwrap(), None);

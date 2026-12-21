@@ -45,10 +45,10 @@ file exists but cannot be opened or does not validate (a newer `schemaVersion` a
 downgrade, a damaged body), `selected_multisig()` returns `Storage` and sites see no account at
 all until the person clears the selection (`set_selected_multisig(None)`) or removes the
 multisig. Either of those replaces the file; selecting a multisig or connecting a site is refused
-until then, and the vault account behind the multisig is never shown in the meantime. Like the vault (and
-the extension's ledger), the file has no anti-rollback: someone who can write the app's storage
-can restore an older sealed copy for the same vault and bring back grants removed since. This is
-an accepted property.
+until then, and the vault account behind the multisig is never shown in the meantime. Like the
+vault (and the extension's ledger), the file has no anti-rollback: someone who can write the
+app's storage can restore an older sealed copy for the same vault and bring back grants removed
+since. This is an accepted property.
 
 While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
 signer this wallet holds; approving it starts the multisig's authority read in the usual
