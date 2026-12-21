@@ -108,6 +108,13 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
     explains (it predates #1038's regeneration; #378 recopies it).
+  - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
+    `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
+    relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
+    remove-then-add, since a re-save can no longer update a key.
+  - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
+    newest 50 distinct counterparties of wallet-origin activity rows on the network
+    (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
