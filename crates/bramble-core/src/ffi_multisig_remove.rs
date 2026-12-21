@@ -1,0 +1,95 @@
+//! Removing a saved shared account (`removeMultisig` in `multisig-account-ops.ts`): refused while
+//! anything of it is under way, and held for the person's confirmation while the record is the
+//! only copy of an undeployed account's deployment or holds terminal history.
+
+use wallet_core::send::multisig_intent::IntentState;
+
+use crate::multisig_guard::{self, OperationClaim};
+use crate::multisig_tx_ops::refused;
+use crate::{coordination, multisig_intents, CoreError, WalletCore};
+
+/// The extension's refusal while an intent is open, a submission is claimed or a relay is live.
+pub(crate) const REMOVAL_BLOCKED: &str = "Argent multisig has a pending or unresolved operation";
+/// The extension's `UNDEPLOYED_REMOVAL_UNCONFIRMED`.
+pub(crate) const UNDEPLOYED_UNCONFIRMED: &str = "confirm removal of an undeployed Argent multisig";
+pub(crate) const HISTORY_UNCONFIRMED: &str = "confirm removal of terminal Argent multisig history";
+
+fn unconfirmed(reason: &str) -> CoreError {
+    CoreError::MultisigRemovalUnconfirmed {
+        reason: reason.into(),
+    }
+}
+
+#[uniffi::export]
+impl WalletCore {
+    /// `wallet.removeMultisig`: removes a shared account, its observed authority, signing
+    /// intents, checkpoint and held packages, STRK20 keys and rounds, and its site grants and
+    /// selection (`dapp_multisig::forget`).
+    ///
+    /// Refused (`InvalidInput`, `REMOVAL_BLOCKED`) while an intent of it is collecting, ready or
+    /// submitted (submitted intents settle from their activity rows first, as `multisig_intents`
+    /// does), while a submission of one of its intents is under way in this process, or while
+    /// this wallet holds a proved send or unshield the relay has not accepted. Then, unless
+    /// `confirm_history_removal`, refused with `MultisigRemovalUnconfirmed`: first when the
+    /// record carries a deployment commitment the chain has not been seen to match (no refresh
+    /// stored its `currentConfig`, which counts as undeployed, as the extension's failed read
+    /// does), else when any intent of it is stored. No network is read here.
+    pub fn remove_multisig(
+        &self,
+        id: String,
+        confirm_history_removal: bool,
+    ) -> Result<(), CoreError> {
+        self.require_unlocked()?;
+        let dir = self.data_dir();
+        let record = self.multisig_record(&id)?;
+        multisig_guard::settle(dir, &id)?;
+        let intents: Vec<_> = multisig_intents::load(dir)?
+            .into_iter()
+            .filter(|intent| intent.account_id == id)
+            .collect();
+        // Held to the end, so no submission of these intents starts while they are removed. A
+        // signing claim never blocks: one on an open intent is refused below, and one on a
+        // terminal intent is the extension's exception.
+        let claims: Option<Vec<_>> = intents
+            .iter()
+            .map(|intent| OperationClaim::submit(dir, &intent.id))
+            .collect();
+        let open = intents.iter().any(|intent| {
+            matches!(
+                intent.state,
+                IntentState::Collecting | IntentState::Ready | IntentState::Submitted
+            )
+        });
+        // Held through the removal, which deletes the CallSet rounds under it.
+        let _file = crate::privacy::maturity::lock_file();
+        if claims.is_none() || open || crate::privacy::callsets::has_live_relay(dir, &id)? {
+            return Err(refused(REMOVAL_BLOCKED));
+        }
+        if !confirm_history_removal {
+            if record.deployment.is_some() && record.current_config.is_none() {
+                return Err(unconfirmed(UNDEPLOYED_UNCONFIRMED));
+            }
+            if !intents.is_empty() {
+                return Err(unconfirmed(HISTORY_UNCONFIRMED));
+            }
+        }
+        // Sites first, as the extension clears the selection and its grants before the record:
+        // a multisig added again later reconnects nothing.
+        self.with_session(false, |session| {
+            crate::dapp_multisig::forget(dir, session, &id)
+        })?;
+        // The intents first: a failure after them leaves the record, which removal can retry,
+        // never intents with no account to show or remove them by.
+        multisig_intents::remove_account(dir, &id)?;
+        self.remove_multisig_and_keys(&id)?;
+        coordination::update(dir, |file| {
+            file.checkpoints
+                .retain(|checkpoint| checkpoint.account_id != id);
+            file.held.retain(|held| held.account_id != id);
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "ffi_multisig_remove_tests.rs"]
+mod tests;

@@ -371,7 +371,8 @@ fn an_unreadable_invite_store_does_not_stop_removing_the_multisig() {
         r#"{"version":2,"invites":[]}"#.into(),
     ] {
         std::fs::write(&file, junk).unwrap();
-        core.remove_multisig(round.pair.record.id.clone()).unwrap();
+        core.remove_multisig(round.pair.record.id.clone(), true)
+            .unwrap();
         assert!(
             !file.exists(),
             "the unreadable store is dropped, it holds no secret"

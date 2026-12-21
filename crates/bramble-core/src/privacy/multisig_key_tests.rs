@@ -270,7 +270,7 @@ fn conflicting_offer_keeps_the_original_and_failed_writes_roll_back() {
         recipient.multisig_strk20_key_status(id.clone()).unwrap(),
         Held
     );
-    recipient.remove_multisig(id.clone()).unwrap();
+    recipient.remove_multisig(id.clone(), true).unwrap();
     recipient.add_multisig(pair.read.clone(), None).unwrap();
     assert_eq!(
         recipient.multisig_strk20_key_status(id.clone()).unwrap(),

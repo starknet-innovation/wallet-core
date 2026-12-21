@@ -180,9 +180,9 @@ impl WalletCore {
     }
 
     /// The keys first: a failure after them leaves the record, which removal can retry, never
-    /// keys a later add of the same multisig would find again.
+    /// keys a later add of the same multisig would find again. The caller holds the maturity
+    /// lock (`maturity::lock_file`).
     pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
-        let _file = super::maturity::lock_file();
         self.with_session(false, |session| {
             self.commit(session, |vault| {
                 vault
