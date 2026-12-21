@@ -13,7 +13,7 @@ fn call(amount: &str) -> MultisigCall {
 }
 
 /// A fully signed (threshold 1) stale intent at `nonce`; only the fields these rules read matter.
-fn stale(nonce: &str, hash: &str) -> SigningIntent {
+pub(crate) fn stale(nonce: &str, hash: &str) -> SigningIntent {
     SigningIntent {
         account_id: "SN_SEPOLIA:0x1".into(),
         broadcast_transaction_hash: None,
@@ -23,6 +23,7 @@ fn stale(nonce: &str, hash: &str) -> SigningIntent {
             threshold: 1,
         },
         id: format!("SN_SEPOLIA:0x1:{hash}"),
+        not_found_count: None,
         prepared: serde_json::from_value(json!({
             "accountDeploymentData": [], "calldata": [],
             "calls": [{"calldata": ["0x1", "0x5", "0x0"], "contractAddress": "0x4718",
@@ -112,14 +113,24 @@ fn only_a_sighting_moves_a_stale_intent_to_submitted() {
         let recovered = recover_stale(&intent, chain, None);
         assert_eq!((recovered.resolution, recovered.store), (resolution, None));
     }
-    // A version without its threshold is never looked up: co-signers may still complete it.
+    // A version short of its threshold is read too: co-signers can finish and send it from
+    // their own copies (Bramble #1227), and a refresh leaves it to `multisig_consumed`.
     let partial = SigningIntent {
         signatures: Vec::new(),
         ..intent.clone()
     };
-    assert!(!needs_lookup(&partial));
+    assert!(needs_lookup(&partial) && !fully_signed(&partial));
+    let found = recover_stale(&partial, ACCEPTED, None);
+    assert_eq!(found.resolution, Resolution::Submitted);
+    assert_eq!(found.store.unwrap().signatures, Vec::new());
+    // An open intent is not `recover_stale`'s.
+    let open = SigningIntent {
+        state: IntentState::Collecting,
+        ..partial
+    };
+    assert!(!needs_lookup(&open));
     assert_eq!(
-        recover_stale(&partial, ACCEPTED, None).resolution,
+        recover_stale(&open, ACCEPTED, None).resolution,
         Resolution::Absent
     );
 }

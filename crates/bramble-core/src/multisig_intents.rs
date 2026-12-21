@@ -99,9 +99,16 @@ fn placement(intents: &[SigningIntent], account_id: &str) -> Result<Option<usize
 }
 
 /// `upsertIntentIn`: stores `next` if it is valid and, when an intent with its id is stored,
-/// may replace it; else refuses ("invalid", "conflict", "store full").
+/// may replace it; else refuses ("invalid", "conflict", "store full"). A miss tally
+/// (`not_found_count`) is dropped once `next` is neither collecting nor ready, so a writer that
+/// moves an intent on from a copy (a submit, a reconcile) need not know about it.
 pub fn upsert(dir: &Path, next: &SigningIntent) -> Result<(), CoreError> {
     let _write = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
+    let open = matches!(next.state, IntentState::Collecting | IntentState::Ready);
+    let next = &SigningIntent {
+        not_found_count: next.not_found_count.filter(|_| open),
+        ..next.clone()
+    };
     if !is_valid(next) {
         return Err(refused("invalid"));
     }
@@ -198,6 +205,27 @@ mod tests {
         // Dropping a signature (ready back to collecting) is a conflict.
         assert!(upsert(dir.path(), &collecting).is_err());
         assert_eq!(load(dir.path()).unwrap(), [ready]);
+    }
+
+    #[test]
+    fn a_miss_tally_is_dropped_when_an_intent_moves_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, ready) = stages();
+        let missed = SigningIntent {
+            not_found_count: Some(1),
+            ..ready
+        };
+        upsert(dir.path(), &missed).unwrap();
+        // A submit builds its record from the stored copy, tally and all.
+        let submitted = SigningIntent {
+            broadcast_transaction_hash: Some(missed.prepared.transaction_hash.clone()),
+            state: IntentState::Submitted,
+            ..missed.clone()
+        };
+        upsert(dir.path(), &submitted).unwrap();
+        let stored = load(dir.path()).unwrap();
+        assert_eq!(stored[0].state, IntentState::Submitted);
+        assert_eq!(stored[0].not_found_count, None);
     }
 
     #[test]

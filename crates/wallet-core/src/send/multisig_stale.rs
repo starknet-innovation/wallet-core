@@ -141,29 +141,31 @@ pub struct Recovered {
     pub journal: bool,
 }
 
-fn full(intent: &SigningIntent) -> bool {
+/// Whether `intent` holds every signature its snapshot needs.
+pub fn fully_signed(intent: &SigningIntent) -> bool {
     intent.signatures.len() == intent.config_snapshot.threshold as usize
 }
 
-/// Whether [`recover_stale`] reads `intent`'s signed hash: a fully signed stale intent not
-/// already settled as reverted.
+/// Whether [`recover_stale`] reads `intent`'s signed hash: a stale intent not already settled as
+/// reverted. One short of its threshold is read too, since co-signers can finish and send the
+/// hash from their own copies. A refresh reads only the fully signed ones
+/// (`recoverStaleIntentsFor`); `multisig_consumed` reads the rest.
 pub fn needs_lookup(intent: &SigningIntent) -> bool {
-    intent.state == IntentState::Stale
-        && full(intent)
-        && intent.stale_outcome != Some(StaleOutcome::Reverted)
+    intent.state == IntentState::Stale && intent.stale_outcome != Some(StaleOutcome::Reverted)
 }
 
-/// `recoverStaleArgentIntent`, given what the chain said about the signed hash and the account's
-/// nonce now (`markRejected`'s read; `None` when it could not be read). Only a positive sighting
-/// moves the intent to submitted; a rejected hash records whether its nonce is still unused (never
-/// relaxing a recorded `Rejected`); a reverted one is journaled and settled as stale.
+/// `recoverStaleArgentIntent` for any stale intent, short of its threshold or not, given what the
+/// chain said about the signed hash and the account's nonce now (`markRejected`'s read; `None`
+/// when it could not be read). Only a positive sighting moves the intent to submitted; a rejected
+/// hash records whether its nonce is still unused (never relaxing a recorded `Rejected`); a
+/// reverted one is journaled and settled as stale.
 pub fn recover_stale(intent: &SigningIntent, chain: SignedHash, nonce: Option<&Felt>) -> Recovered {
     let nothing = |resolution| Recovered {
         resolution,
         store: None,
         journal: false,
     };
-    if intent.state != IntentState::Stale || !full(intent) {
+    if intent.state != IntentState::Stale {
         return nothing(Resolution::Absent);
     }
     if intent.stale_outcome == Some(StaleOutcome::Reverted) {
@@ -314,4 +316,4 @@ pub fn settled(intent: &SigningIntent, status: TxStatus) -> Option<SigningIntent
 
 #[cfg(test)]
 #[path = "multisig_stale_tests.rs"]
-mod tests;
+pub(super) mod tests;

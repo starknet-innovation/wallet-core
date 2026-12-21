@@ -49,6 +49,25 @@ pub(crate) fn journal(
     hash: &str,
     now_ms: u64,
 ) {
+    journal_with(dir, intent, record, hash, now_ms, false);
+}
+
+/// `journalObservedSubmission`: [`journal`] for a hash this wallet observed on chain rather than
+/// sent, whose activity row is written only when no row holds that hash (`recordIfAbsent`), so a
+/// row already there, an accepted one from chain history included, is left as it is.
+pub(crate) fn journal_observed(dir: &Path, intent: &SigningIntent, record: &Record, now_ms: u64) {
+    let hash = &intent.prepared.transaction_hash;
+    journal_with(dir, intent, record, hash, now_ms, true);
+}
+
+fn journal_with(
+    dir: &Path,
+    intent: &SigningIntent,
+    record: &Record,
+    hash: &str,
+    now_ms: u64,
+    if_absent: bool,
+) {
     let (Some(network), Some(address), Some(calls)) = (
         NetworkId::from_catalog_id(&record.network_id),
         felt::parse(&record.address),
@@ -91,10 +110,16 @@ pub(crate) fn journal(
         token: None,
         token_address: None,
     };
-    with_log(dir, |log| log.record(entry));
+    with_log(dir, |log| {
+        if if_absent {
+            let _ = log.record_if_absent(entry);
+        } else {
+            log.record(entry);
+        }
+    });
 }
 
-/// Applies what `recover_stale` decided: journal first (recording a hash again replaces its row,
+/// Applies what `recover_stale` decided: journal first (a row already holding the hash is kept,
 /// so a retry after a failed state write repeats harmlessly), then the intent. A found intent
 /// whose state could not be stored is `Unknown`, as the extension's.
 pub(crate) fn apply(
@@ -105,13 +130,7 @@ pub(crate) fn apply(
     now_ms: u64,
 ) -> Resolution {
     if recovered.journal {
-        journal(
-            dir,
-            intent,
-            record,
-            &intent.prepared.transaction_hash,
-            now_ms,
-        );
+        journal_observed(dir, intent, record, now_ms);
     }
     match recovered.store {
         Some(next) => {
@@ -399,14 +418,15 @@ impl WalletCore {
                 reason: "Argent multisig not found".into(),
             }
         })?;
-        let full = intent.signatures.len() == intent.config_snapshot.threshold as usize;
+        // Short of its threshold too: co-signers can finish and send it from their own copies.
         let lookups = IntentLookups {
             intent_id: intent.id.clone(),
             now_ms,
             prepared_nonce: Some(intent.prepared.nonce.clone()),
-            own: felt::parse(&intent.prepared.transaction_hash).filter(|_| full),
+            own: felt::parse(&intent.prepared.transaction_hash),
             // The intent itself among them, when it is a stale version: found, it was sent.
             stale: lookups_for(&intents, &intent.account_id, &intent.prepared.calls),
+            consumed: Vec::new(),
             lookups: None,
         };
         MultisigStateRead::for_intent(network, &record.address, lookups)
