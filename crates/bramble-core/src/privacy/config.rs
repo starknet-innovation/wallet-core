@@ -142,6 +142,21 @@ pub(super) fn paymaster_for(network: NetworkId) -> Option<Paymaster> {
     is_service_url(&paymaster.url).then_some(paymaster)
 }
 
+/// The configured STRK20 pool for `network` (`strk20Networks[networkId].poolAddress`), OHTTP on
+/// or off: what `isPoolShapedBatch` reads, unlike `route_for`, which drops an OHTTP network.
+pub(crate) fn configured_pool(network: NetworkId) -> Option<wallet_core::Felt> {
+    pool_in(ROUTING_JSON, network)
+}
+
+fn pool_in(text: &str, network: NetworkId) -> Option<wallet_core::Felt> {
+    let raw: RawRouting = serde_json::from_str(text).ok()?;
+    let entry = raw
+        .networks
+        .into_iter()
+        .find(|entry| network_for(&entry.id) == Some(network))?;
+    felt::parse_non_zero(&entry.pool_address?)
+}
+
 fn overrides() -> &'static RwLock<Vec<(NetworkId, String)>> {
     static OVERRIDES: OnceLock<RwLock<Vec<(NetworkId, String)>>> = OnceLock::new();
     OVERRIDES.get_or_init(|| RwLock::new(Vec::new()))
@@ -216,6 +231,18 @@ mod tests {
     use wallet_core::privacy::config::MAX_SERVICE_URL_BYTES;
 
     const LIMITS: &str = r#""limits":{"balances":64,"discoveredNotes":4096,"maxPoolFee":"0xffffffffffffffffffffffffffffffff","maxServiceAttempts":3,"tokens":64},"waitBudgets":{"discoveryMs":60000}"#;
+
+    #[test]
+    fn the_configured_pool_counts_on_an_ohttp_network_too() {
+        let pool = "0x40337b1af3c663e86e333bab5a4b28da8d4652a15a69beee2b677776ffe812a";
+        let text = format!(
+            r#"{{"generatedBy":"t",{LIMITS},"networks":[{{"id":"SN_MAIN","ohttp":true,
+            "discoveryUrl":"https://example.org/d","poolAddress":"{pool}"}}]}}"#
+        );
+        assert!(parse(&text).unwrap().routes.is_empty(), "never routed");
+        assert_eq!(pool_in(&text, NetworkId::Mainnet), felt::parse(pool));
+        assert_eq!(pool_in(&text, NetworkId::Sepolia), None);
+    }
 
     fn with_networks(networks: &str) -> Routing {
         parse(&format!(

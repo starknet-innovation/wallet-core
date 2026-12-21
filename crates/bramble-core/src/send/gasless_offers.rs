@@ -121,7 +121,7 @@ pub struct GaslessBalance {
 /// `isPoolShapedBatch`: an `apply_actions` call, or a call to the network's STRK20 pool. Such a
 /// batch belongs on the pool's lane, never the gasless relay.
 fn pool_shaped(calls: &[Call], network: crate::NetworkId) -> bool {
-    let pool = crate::privacy::config::route_for(network).map(|route| route.pool);
+    let pool = crate::privacy::config::configured_pool(network);
     calls
         .iter()
         .any(|call| call.entrypoint == "apply_actions" || Some(call.contract_address) == pool)
