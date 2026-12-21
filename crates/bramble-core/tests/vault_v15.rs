@@ -14,6 +14,7 @@ use bramble_core::testing::{open_vault, seal_container_vault};
 use bramble_core::{CoreError, UnusableReason, WalletCore};
 use common::{core, PASSWORD};
 use serde_json::{json, Value};
+use starknet_wallet_core::envelope::{open, Envelope};
 use support::{full, g4, kept_ids, opens, round_trip, text};
 
 /// A Falcon-512 key's 29 canonical felts.
@@ -102,6 +103,46 @@ fn a_protected_account_is_kept_and_the_vault_stays_at_15() {
     let mut expected = payload;
     expected["activeAccountId"] = id(5).into();
     assert_eq!(on_disk(&dir), expected);
+}
+
+/// The payload Bramble's vault service sealed in fixture `name`, checked against the one it records.
+fn extension_payload(name: &str) -> Value {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let envelope: Envelope = serde_json::from_value(case["sealed"].clone()).unwrap();
+    let (plaintext, _) = open(&envelope, &text(&case["password"]), &text(&case["scope"])).unwrap();
+    let sealed: Value = serde_json::from_slice(&plaintext).unwrap();
+    assert_eq!(sealed, case["payload"]);
+    sealed
+}
+
+/// `vault-v15-pq.json`: the extension's own service wrote an upgraded and a created SLH-DSA signer
+/// and a pending turn-on. It opens and stays at 15 (unlock rewrites nothing); the three accounts
+/// the maps name are kept as quantum protected, and the unprotected active one is operated.
+#[test]
+fn the_extensions_protected_vault_keeps_the_accounts_its_maps_name() {
+    let payload = extension_payload("vault-v15-pq.json");
+    assert_eq!(payload["schemaVersion"], 15);
+    let keys =
+        |map: &str| -> Vec<String> { payload[map].as_object().unwrap().keys().cloned().collect() };
+    let named: Vec<String> = [keys("pqSigners"), keys("pqPending")].concat();
+    assert_eq!(named.len(), 3);
+    let (dir, core) = unlocked(15, &payload);
+    assert_eq!(on_disk(&dir), payload);
+    let listed: Vec<String> = core
+        .all_account_records()
+        .unwrap()
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    assert_eq!(listed, vec![text(&payload["activeAccountId"])]);
+    let unusable = core.unusable_accounts().unwrap();
+    assert_eq!(unusable.len(), named.len());
+    for protected in &named {
+        let kept = unusable.iter().find(|a| &a.id == protected).unwrap();
+        assert_eq!(kept.reason, UnusableReason::QuantumProtected, "{protected}");
+        assert!(core.select_account(protected.clone()).is_err());
+    }
 }
 
 /// A named change to a payload.
