@@ -28,6 +28,7 @@ mod vault_v13_support;
 #[cfg(feature = "testing")]
 mod wallet_privacy_support;
 
+mod account_class_verify;
 mod accounts;
 mod accounts_parity;
 mod accounts_scan_mechanism;

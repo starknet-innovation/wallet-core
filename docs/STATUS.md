@@ -115,6 +115,10 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
     newest 50 distinct counterparties of wallet-origin activity rows on the network
     (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.
+- **Account class check** (the extension's `wallet.verifyClassHash`, PLAN.md, Parity): new
+  export `WalletCore::verify_account_class(account_id)` → `AccountClassVerify` (`next_calls`,
+  `accept`, `restart` on the next endpoint, `finish` → `ClassVerification`). Mobile owes the
+  receive screen's alert on `Mismatch` (Bramble).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
