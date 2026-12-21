@@ -388,7 +388,16 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   is refused with `VaultPayload::phrase`'s text. Renaming (A7): `is_name` (UTF-16 length,
   JavaScript `trim`), and setup refuses an empty or untrimmed name rather than trimming (the apps
   trim); the extension's "switch to the multisig network first" is not ported, since the core has
-  no active network and the id names its network. Refresh (A8, A20) runs the reconcile, the
+  no active network and the id names its network. Removal (`WalletCore::remove_multisig`) is the
+  extension's `removeMultisig`: an open intent, a submission under way or a live STRK20 relay
+  (`callsets::has_live_relay`) refuses it; then, unless `confirm_history_removal`, an undeployed
+  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`. *Departures*:
+  no chain read, so a record with a deployment commitment counts as deployed only once a refresh
+  stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
+  mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
+  claims live in-process, so there is no hashless claim to settle (Sherlock 197): a live
+  submission claim blocks until its submission ends, and history is the stored intents only.
+  Refresh (A8, A20) runs the reconcile, the
   enrich, stale-intent recovery, `settle` and stale marking in the extension's order; the
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a
   reply) and any failure finds nothing; no key crosses the FFI. *Departures (A20)*: a rejected
