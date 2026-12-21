@@ -27,6 +27,7 @@ use wallet_core::send::types::Account;
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
+use super::gasless_sign::GaslessRun;
 use super::plan::TransferPlan;
 use crate::felt;
 use crate::gasless::GASLESS_POLICY;
@@ -224,6 +225,10 @@ impl GaslessFee {
     }
 
     pub(super) fn core(&self) -> Result<Arc<WalletCore>, GaslessFeeError> {
+        // A plan closed since `choose` (a site's page gone) ends its gasless send too.
+        if self.plan.gasless_run() == GaslessRun::Ended {
+            return Err(GaslessFeeError::Locked);
+        }
         let core = self.plan.core.upgrade().ok_or(GaslessFeeError::Locked)?;
         match core.session_generation() {
             Some(generation) if generation == self.plan.generation => Ok(core),
@@ -262,6 +267,47 @@ impl GaslessFee {
         prices: Option<PriceView>,
         now_ms: u64,
     ) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.choose_step(offer, prices, now_ms);
+        self.end_if_spent();
+        step
+    }
+
+    /// After a `Wait`: the execute posted again, or `Locked` (and the submission over) when the
+    /// wallet locked during the pause.
+    pub fn resume(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.resume_step();
+        self.end_if_spent();
+        step
+    }
+
+    /// Judges the outcome of the submission's last `Post`, at `now_ms`. A checked build is
+    /// signed here, in the plan's session, and its execute returned; a submitted one files its
+    /// row. Every refusal ends the submission.
+    pub fn accept_submit_reply(
+        &self,
+        outcome: HttpOutcome,
+        now_ms: u64,
+    ) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.accept_submit_step(outcome, now_ms);
+        self.end_if_spent();
+        step
+    }
+}
+
+impl GaslessFee {
+    /// A submission that is over without the relay's hash ends the plan's gasless send.
+    pub(super) fn end_if_spent(&self) {
+        if matches!(*self.stage(), Stage::Spent) {
+            self.plan.set_gasless_run(GaslessRun::Ended);
+        }
+    }
+
+    fn choose_step(
+        &self,
+        offer: GaslessOffer,
+        prices: Option<PriceView>,
+        now_ms: u64,
+    ) -> Result<GaslessSubmitStep, GaslessFeeError> {
         self.core()?;
         let mut stage = self.stage();
         let Stage::Offered(offers) = &*stage else {
@@ -292,9 +338,7 @@ impl GaslessFee {
         self.submit_step(step, now_ms)
     }
 
-    /// After a `Wait`: the execute posted again, or `Locked` (and the submission over) when the
-    /// wallet locked during the pause.
-    pub fn resume(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
+    fn resume_step(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
         let mut stage = self.stage();
         if !matches!(*stage, Stage::Paused(..)) {
             return Err(GaslessFeeError::NotFound);
@@ -313,10 +357,7 @@ impl GaslessFee {
         })
     }
 
-    /// Judges the outcome of the submission's last `Post`, at `now_ms`. A checked build is
-    /// signed here, in the plan's session, and its execute returned; a submitted one files its
-    /// row. Every refusal ends the submission.
-    pub fn accept_submit_reply(
+    fn accept_submit_step(
         &self,
         outcome: HttpOutcome,
         now_ms: u64,
@@ -401,6 +442,8 @@ impl GaslessFee {
                     }
                 }
                 SubmitStep::Submitted(submission) => {
+                    self.plan
+                        .set_gasless_run(GaslessRun::Submitted(submission.transaction_hash));
                     // Settled even if the wallet locked meanwhile: the relay has it either way.
                     if let Some(core) = self.plan.core.upgrade() {
                         self.settle(&core, &submission);

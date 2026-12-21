@@ -18,6 +18,7 @@ use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
 
+use super::gasless_sign::GaslessRun;
 use super::types::{
     ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure,
     SendFailureCode, SendStep, StepReply, TransferReview,
@@ -77,6 +78,8 @@ pub struct TransferPlan {
     ranking: Ranking,
     maturity: Option<MaturityAccess>,
     pub(crate) dapp_origin: Option<String>,
+    /// Where a gasless send taken from this plan stands (`gasless_sign.rs`).
+    pub(super) gasless_run: Mutex<GaslessRun>,
 }
 
 impl TransferPlan {
@@ -120,6 +123,7 @@ impl TransferPlan {
             ranking,
             maturity,
             dapp_origin: None,
+            gasless_run: Mutex::new(GaslessRun::Idle),
         })
     }
 
@@ -158,14 +162,20 @@ impl TransferPlan {
         self.lock_plan().deployment_basis()
     }
 
-    /// The reviewed transfer the gasless path may take (`Plan::gasless_basis`).
+    /// The reviewed send the gasless path may take (`Plan::gasless_basis`).
     pub(crate) fn gasless_basis(&self) -> Option<GaslessBasis> {
-        self.lock_plan().gasless_basis()
+        let strk = super::gasless::strk_address(self.network)?;
+        self.lock_plan().gasless_basis(&strk)
     }
 
-    /// Hands the reviewed transfer to the gasless path, closing this plan (`Plan::take_for_gasless`).
+    /// Hands the reviewed send to the gasless path, closing this plan (`Plan::take_for_gasless`).
     pub(crate) fn take_for_gasless(&self) -> Option<GaslessBasis> {
-        self.lock_plan().take_for_gasless()
+        let strk = super::gasless::strk_address(self.network)?;
+        let taken = self.lock_plan().take_for_gasless(&strk);
+        if taken.is_some() {
+            self.set_gasless_run(GaslessRun::Running);
+        }
+        taken
     }
 
     /// Whether the account signs on a device, its relay too (`Plan::signs_on_device`).
@@ -215,9 +225,10 @@ impl TransferPlan {
         self.lock_plan().signatures_made()
     }
 
-    /// Closes the plan for internal cleanup.
+    /// Closes the plan for internal cleanup, ending a gasless send still running from it.
     pub fn close(&self) {
         self.lock_plan().close();
+        self.set_gasless_run(GaslessRun::Ended);
     }
 }
 
