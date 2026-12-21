@@ -20,9 +20,8 @@ padded address labels of #884 (`accounts-parity-rules.json`, `portfolio-parity.j
 (`extension-call-review.jsonl`, `extension-swap.jsonl`), the no-pool privacy copy
 (`extension-privacy-rules.json`), the receipt fee's `throughProvider`
 (`extension-activity-detail.jsonl`) and the review copy (`extension-transactions-copy.json`).
-One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `4c1e12245f0eca25a3dc574b8bf959d8d10bb093`
-(`fixtures/a10-switch-chain`, Bramble #1229 on `main`, not yet merged: refresh this citation to its merge commit
-when it lands), which adds nine `wallet_switchStarknetChain` lines to the `connect` block
+One file is from another commit: `extension-dapp.jsonl` (P16's generator), Bramble `a13f314af972135cd2a21e96d19d39bd0ecc2e7c`
+(`main`, merging #1229), which adds nine `wallet_switchStarknetChain` lines to the `connect` block
 (`scripts/mobile-parity-dapp/connect.ts`, audit A10). Against the previous copy (Bramble `47b5aaff2`, #1078) one other
 line changed: `outside`'s "a spender mimicking a contact" now refuses at signing, as Bramble #1038 made the extension
 do. The next full copy brings every file to one commit again. Every file is byte-identical to its copy at that commit; privacy SDK
@@ -347,8 +346,8 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 ## Where Bramble's copy has moved on
 
 Checked against Bramble `main` at `cb33b7230` (2026-12-17): every file here is byte-identical to
-Bramble's copy of the same name but `extension-dapp.jsonl`, which is ahead of it: it comes from
-#1229's head (above) and matches Bramble's again once #1229 merges. `extension-strk20-sponsored-shield.jsonl` has no Bramble
+Bramble's copy of the same name but `extension-dapp.jsonl`, which comes from #1229's later merge
+(above) and is byte-identical there. `extension-strk20-sponsored-shield.jsonl` has no Bramble
 copy (its row names how it was recorded); Bramble keeps eight older mobile fixtures this table
 leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
 `migration-v1-to-v5.golden.json`, `argent-multisig-0.2.0.casm`, `ui-coordination.json`,
