@@ -141,7 +141,12 @@ fn the_extensions_protected_vault_keeps_the_accounts_its_maps_name() {
     for protected in &named {
         let kept = unusable.iter().find(|a| &a.id == protected).unwrap();
         assert_eq!(kept.reason, UnusableReason::QuantumProtected, "{protected}");
-        assert!(core.select_account(protected.clone()).is_err());
+        // A kept record is no account to the core: selecting it is refused as unknown, not as a
+        // storage failure (there is no protected-specific error).
+        assert!(matches!(
+            core.select_account(protected.clone()),
+            Err(CoreError::InvalidInput { reason }) if reason == "unknown account"
+        ));
     }
 }
 

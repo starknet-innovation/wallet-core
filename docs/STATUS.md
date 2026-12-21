@@ -213,6 +213,8 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P4 Custom RPC, P5 Stark names, P6 Hidden accounts: done; `settings_parity.rs`,
   `stark_name_parity.rs`.
 - P7 Vault: v13 (G7b Bramble #1033), v14 #92, raised to 14 on unlock #116 (`v0.8.0`); A15.
+  G7b at 15 (Bramble `29ab4afcd`, `asV14` retired): `vault-v15.json`, `vault-v13-to-v15.json`
+  and P18's `vault-v15-pq.json` replace the v14 pair; mobile still raises v13 to 14.
 - P8 Ledger: `v0.9.0` (#101, #123, #126, #132, #135, #138), OS gate #199 (`v0.11.0`), golden
   transcripts #162 (Bramble #1061), multisig co-signing #163, gasless on device #164, Braavos
   Ledger (Bramble #1079); screens Bramble #1072, #1101.
