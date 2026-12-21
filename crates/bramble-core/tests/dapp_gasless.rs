@@ -143,6 +143,31 @@ fn a_build_that_is_not_the_reviewed_batch_is_refused_and_never_paid_in_strk() {
 }
 
 #[test]
+fn a_grant_revoked_after_the_choice_signs_nothing_and_is_not_paid_in_strk() {
+    // `executeInvokeApproval` resolves the site's grant before the gasless lane signs: a
+    // revoked one is "origin not connected", which the page reads as UNKNOWN_ERROR.
+    let (_dir, core, dapp) = connected(NetworkId::Mainnet);
+    let mut node = Node::new(NetworkId::Mainnet, true);
+    let (card, plan) = approved(&core, &dapp, eth_transfer(), "0", &mut node);
+    let (fee, offer) = offered(&plan);
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    dapp.revoke_origin(SITE.into(), None).unwrap();
+    let refused = fee.accept_submit_reply(built(&typed_data(AMOUNT, "0x3e8")), NOW);
+    let Err(GaslessFeeError::Refused { reason, .. }) = refused else {
+        panic!("not refused: {refused:?}");
+    };
+    assert_eq!(reason, "origin not connected");
+    assert_eq!(plan.advance(StepReply::Confirm), Err(SendError::PlanClosed));
+    assert!(core.relay_signatures(account_id(&core)).is_empty());
+    assert!(core.activity(account_id(&core)).unwrap().is_empty());
+    let settled = dapp.settle_invoke(card);
+    let DappReply::Error { code, .. } = &settled[0].reply else {
+        panic!("not an error: {settled:?}");
+    };
+    assert_eq!(*code, 163);
+}
+
+#[test]
 fn no_choice_when_strk_covers_it_the_account_is_undeployed_or_the_batch_is_the_pools() {
     let (_dir, core, dapp) = connected(NetworkId::Mainnet);
     let offers = |plan: &Arc<TransferPlan>| {

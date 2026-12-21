@@ -1,5 +1,5 @@
 //! Signing a gasless transfer's checked outside execution (`gasless.rs`): with the account's key
-//! (`WalletCore::plan_sign`), or, for a Ledger account, on its device inside its plan
+//! (`WalletCore::plan_sign_scoped`), or, for a Ledger account, on its device inside its plan
 //! (`Plan::sign_relay`, over `plan_device`'s exchange: app version, the stored key, the
 //! signature verified on it, a lock stopping the APDUs). Either way the signature is over the hash
 //! of the build the core checked against the reviewed call, and the transfer's row is journaled
@@ -83,8 +83,16 @@ impl GaslessFee {
         core: &WalletCore,
         hash: &Felt,
     ) -> Result<Vec<Felt>, GaslessFeeError> {
+        // Under the same session hold as the signature: a site's grant still names the account.
         let signature = core
-            .plan_sign(self.plan.generation, &self.plan.account_id, hash, true)
+            .plan_sign_scoped(
+                self.plan.generation,
+                &self.plan.signer_id,
+                &self.plan.account_id,
+                hash,
+                true,
+                self.basis.origin.as_deref(),
+            )
             .map_err(|_| GaslessFeeError::Locked)?;
         let (r, s) = (felt::parse(&signature.r), felt::parse(&signature.s));
         let (Some(r), Some(s)) = (r, s) else {

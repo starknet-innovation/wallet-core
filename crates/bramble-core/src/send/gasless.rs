@@ -38,6 +38,9 @@ use crate::wallet::WalletCore;
 
 pub(super) static POLICY: GaslessPolicy = GASLESS_POLICY;
 
+/// `resolveOriginAccount`'s refusal once a site's grant is gone; the page reads UNKNOWN_ERROR.
+const ORIGIN_NOT_CONNECTED: &str = "origin not connected";
+
 /// Why a gasless step was refused. Each is a fixed sentence (the extension's); none carries an
 /// address, an amount or reply text.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -231,9 +234,28 @@ impl GaslessFee {
         }
         let core = self.plan.core.upgrade().ok_or(GaslessFeeError::Locked)?;
         match core.session_generation() {
-            Some(generation) if generation == self.plan.generation => Ok(core),
-            _ => Err(GaslessFeeError::Locked),
+            Some(generation) if generation == self.plan.generation => {}
+            _ => return Err(GaslessFeeError::Locked),
         }
+        // A site's batch: its grant must still hold (`resolveOriginAccount` before the gasless
+        // lane signs), checked as the multisig's dapp plan checks it (`still_granted`).
+        let granted = core
+            .with_session(false, |session| {
+                Ok(crate::dapp_multisig::still_granted(
+                    core.data_dir(),
+                    session,
+                    &self.plan.account_id,
+                    self.basis.origin.as_deref(),
+                ))
+            })
+            .unwrap_or(false);
+        if !granted {
+            return Err(GaslessFeeError::Refused {
+                reason: ORIGIN_NOT_CONNECTED.into(),
+                retryable: false,
+            });
+        }
+        Ok(core)
     }
 }
 
@@ -418,9 +440,13 @@ impl GaslessFee {
                 // A Ledger account signs on its device, inside its plan (`gasless_sign.rs`),
                 // never through the key path; a plan cancelled since `choose` refuses there.
                 SubmitStep::Sign { .. } if self.plan.signs_on_device() => {
-                    let started = round
-                        .checked()
-                        .ok_or(GaslessFeeError::NotFound)
+                    // A site's grant is checked before the device is asked (`core`).
+                    let site = match self.basis.origin {
+                        Some(_) => self.core().map(drop),
+                        None => Ok(()),
+                    };
+                    let started = site
+                        .and_then(|()| round.checked().ok_or(GaslessFeeError::NotFound))
                         .and_then(|quote| self.relay(self.plan.sign_relay(quote)));
                     let next = started.and_then(|started| match started {
                         Ok(signature) => {

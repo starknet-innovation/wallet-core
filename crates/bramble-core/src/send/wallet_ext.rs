@@ -241,21 +241,12 @@ impl WalletCore {
     }
 
     /// Signs a hash for a plan, only while the session generation is still `generation` and the
-    /// record still passes the signing gate. `Err(CoreError::Locked)` when the wallet was locked,
+    /// record still passes the signing gate (and `origin`, when named, still holds the account).
+    /// `Err(CoreError::Locked)` when the wallet was locked,
     /// idle-locked, or re-unlocked since the plan was prepared (every lock and every new session
     /// advances `lock_epoch`, both under the session mutex held here). The key is derived from
     /// the record's index, used, and wiped inside this call. Renews the idle window only when
     /// `renew`: a review's signature (Braavos's deployment estimate) is passive, as reads are.
-    pub(crate) fn plan_sign(
-        &self,
-        generation: u64,
-        account_id: &str,
-        hash: &Felt,
-        renew: bool,
-    ) -> Result<kms::Signature, CoreError> {
-        self.plan_sign_bound(generation, account_id, hash, renew, None)
-    }
-
     pub(crate) fn plan_sign_bound(
         &self,
         generation: u64,
