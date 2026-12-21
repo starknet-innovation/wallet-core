@@ -322,9 +322,10 @@ receipt reply through starknet.js; `wants`, `summary` and `read` the background'
 (a backfilled gasless row also taking the relayer's receipt fee) is asserted as a departure. Every
 address, amount and hash is made up but the tracked tokens and the pinned mainnet forwarder.
 
-A twenty-fifth exception: `extension-pq-signing.jsonl` (P18, post-quantum account signing) comes
-from Bramble `a5a08753f` (`fixtures/p18-pq-signing`, cut from `main` at `a13f314af`, not yet merged),
-which adds `scripts/mobile-parity-pq-signing.ts` and its drift test and changes no other code. Its
+A twenty-sixth exception: `extension-pq-signing.jsonl` (P18, post-quantum account signing) comes
+from Bramble `94f919387` (`fixtures/p18-pq-signing`, on `main` at `a13f314af`, not yet merged),
+which adds `scripts/mobile-parity-pq-signing.ts` and its drift test and registers it in
+`generate-mobile-parity-vectors.ts`. Its
 `send` lines run the extension's `estimateInvokeFee` and `submitErc20Transfer` against the canned
 node of `mobile-transactions-capture.ts` (the same replies as `plan_support::node::Node`), signed
 by the vault's `signAccountHash` over Krusty WASM 4.1.0 on the published phrase: SLH-DSA and
@@ -425,7 +426,7 @@ Generators are under `scripts/` in Bramble; each fixture's is reached from
 | `extension-nfts.jsonl` | `mobile-parity-nfts/` | `64d78a451ba193fbabd603e149fa6a89ad0009bb29ea2ab5fb047287d67c3591` |
 | `extension-ledger.jsonl` | `mobile-ledger-speculos.ts` (`bun run mobile:ledger`) | `cf6200ca373c4d476a1e02f205a6f265032baaffff8ca32d47b4138d4f5d6aa0` |
 | `extension-gasless-charged.jsonl` | `mobile-parity-gasless-charged/` | `6f39274991996485cda34fa4ca317c49aa7146ebe96f346ca870655ab9c53373` |
-| `extension-pq-signing.jsonl` | `mobile-parity-pq-signing.ts` | `53a677c1c42707e6608014cf5fdd16a3fe21b0bcf064733c5b2556f68d73523f` |
+| `extension-pq-signing.jsonl` | `mobile-parity-pq-signing.ts` | `f47971b3cc897ff2ff033234bee9b66d97a8324833b37646c6879873d764d0e1` |
 
 Read today: `extension-parity.json` (`parity.rs`, `vault_parity.rs`),
 `accounts-parity-families-sepolia.json` and `nostr-multisig-parity.json` (`parity.rs`;

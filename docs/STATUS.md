@@ -99,8 +99,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     `__validate__` refusal; restore with the signer; turn on, create and deploy. Falcon-512
     waits on a Krusty release whose `pq-falcon` builds from crates.io (4.2.0's needs Krusty's
     patched `fn-dsa-sign`). Bramble's `mobile-parity-pq-signing.ts` covers P18 signing
-    (`extension-pq-signing.jsonl`, `pq_signing_parity.rs`): Sepolia's Stark-only and SLH-DSA
-    hybrid sends match the extension on the wire; every case's bounds, fee and composition match.
+    (`extension-pq-signing.jsonl`, `pq_signing_parity.rs`, Bramble `94f919387`): Sepolia's
+    Stark-only and SLH-DSA hybrid and post-quantum-only sends match the extension on the wire; every case's bounds, fee and composition match.
     One known difference: the extension signs for a record whose key the phrase does not derive
     (its vault only refuses to record one); the core refuses before any write.
   - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other

@@ -5,7 +5,7 @@
 //! `plan_support::node::Node`, signed by the vault's `signAccountHash` (`[1, scheme, (r, s)?, ...pq]`)
 //! with `withPqValidationGas` on the bounds; `refusal` lines are the vault's own checks.
 //!
-//! Sepolia sends the core can sign (Stark-only, SLH-DSA) are replayed through the plan and must
+//! Sepolia sends the core can sign (Stark-only, SLH-DSA hybrid and post-quantum-only) are replayed through the plan and must
 //! put the extension's exact hash, bounds and signature on the wire. The rest are checked at the
 //! fee and signature level (`fees::quote_raised`, `pq::account_signature`, Krusty's verifier).
 
@@ -197,7 +197,7 @@ fn sepolia_sends_put_the_extensions_transaction_on_the_wire() {
         .filter(|row| row["networkId"] == "SN_SEPOLIA")
         .filter(|row| row["scheme"].is_null() || row["scheme"] == 1)
         .collect();
-    assert_eq!(replayed.len(), 2);
+    assert_eq!(replayed.len(), 3);
     for row in replayed {
         let name = row["name"].as_str().unwrap();
         let host = Host::new();
@@ -212,11 +212,26 @@ fn sepolia_sends_put_the_extensions_transaction_on_the_wire() {
             felts(&row["signature"]),
             "{name}"
         );
+        // The hash the plan signed: through `sign` for a Stark pair, `sign_pq` for the rest.
+        let hash = Some(f(row["transactionHash"].as_str().unwrap()));
+        if row["scheme"].is_null() {
+            assert_eq!(host.signed.borrow().last().copied(), hash, "{name}: hash");
+            continue;
+        }
         assert_eq!(
-            host.signed.borrow().last().copied(),
-            Some(f(row["transactionHash"].as_str().unwrap())),
+            host.pq_signed.borrow().last().copied(),
+            hash,
             "{name}: hash"
         );
+        if row["mode"] == 2 {
+            assert!(host.signed.borrow().is_empty(), "{name}: no Stark pair");
+        } else {
+            assert_eq!(
+                host.signed.borrow().last().copied(),
+                hash,
+                "{name}: Stark hash"
+            );
+        }
     }
 }
 
