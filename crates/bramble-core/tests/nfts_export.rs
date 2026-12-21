@@ -265,7 +265,6 @@ fn an_nft_send_is_planned_and_reviewed_as_the_extension_does() {
             "{name}"
         );
         let expected = &case["review"]["reply"]["review"];
-        // The extension's line names the recipient in decimal (it reviews compiled calldata).
         assert_eq!(
             plan.current_review().unwrap().summary,
             expected["summaries"][0].as_str().unwrap(),

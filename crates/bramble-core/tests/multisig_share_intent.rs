@@ -211,7 +211,7 @@ fn refusals_in_the_extensions_order_and_words() {
     assert_eq!(plan.event_frames().len(), 1);
 
     // Only cards that each fail one rule: another network, this wallet's own Nostr key, and a
-    // Stark key outside the signer set.
+    // Stark key outside the signer set. Each at its own address: a re-save may not swap keys.
     for contact in wallet.core.contacts(wallet.network).unwrap() {
         wallet.core.remove_contact(contact.id).unwrap();
     }
@@ -220,14 +220,21 @@ fn refusals_in_the_extensions_order_and_words() {
         _ => bramble_core::NetworkId::Sepolia,
     };
     let own = wallet.core.nostr_public_key().unwrap();
-    for (network, key_x, nostr) in [
+    for (digit, network, key_x, nostr) in [
         (
+            '7',
             other,
             cosigner.public_key_x.clone(),
             cosigner.nostr_public_key.clone(),
         ),
-        (wallet.network, cosigner.public_key_x.clone(), Some(own)),
         (
+            '4',
+            wallet.network,
+            cosigner.public_key_x.clone(),
+            Some(own),
+        ),
+        (
+            '5',
             wallet.network,
             Some("0x1234".into()),
             cosigner.nostr_public_key.clone(),
@@ -238,7 +245,7 @@ fn refusals_in_the_extensions_order_and_words() {
             .save_contact(
                 network,
                 "Not a recipient".into(),
-                format!("0x{}", "7".repeat(63)),
+                format!("0x{}", digit.to_string().repeat(63)),
                 key_x,
                 nostr,
             )

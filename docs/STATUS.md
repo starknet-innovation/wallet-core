@@ -5,7 +5,8 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113427e0`).
+Written 2026-12-08, last updated 2026-12-17 (last extension sweep: Bramble `cb33b7230`; nothing in
+`7113427e0..cb33b7230` changes the extension's behaviour, only mobile, its tests and fixtures).
 
 ## Status
 
@@ -17,7 +18,7 @@ Written 2026-12-08, last updated 2026-12-16 (last extension sweep: Bramble `7113
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
-| P17 NFTs | done and exported | debug preview (#1100) until legal clears 3.1.1 |
+| P17 NFTs | done and exported | release builds while pre-launch (#1245); launch waits on legal (3.1.1) |
 | P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357), the Stark signer's refusal (#371) and SLH-DSA composite signing for invoke and transfer in; shipping behind `pq.accounts` (decided 2026-12-16) | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
@@ -28,16 +29,18 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.20.0` (2026-12-15,
-#351–#368: the vault v15 reader, P18's recovery refusal, A21–A22's gasless charged fee, the STRK20
-capability gate, the Shadow accounts reads and sweep, shadow-invoke review facts and the multisig
-STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.21.0` (2026-12-16,
+#370–#372, #375–#377, #379, #380, #394: P18's Stark-signer refusal, A8's `SignerLinked` replay,
+A5's pool-key cache, fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
+(2026-12-15) carried #351–#368 (the vault v15 reader, P18's recovery refusal, A21–A22's gasless
+charged fee, the STRK20 capability gate, the Shadow accounts reads and sweep, shadow-invoke review
+facts and the multisig STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
 verification, 4c's typed-data relay, A3's multisig submit, A6's STRK20 shares and A12's estimate
 code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.19.0` (Bramble #1199).
+change when they bump to it. Mobile pins `v0.20.0` (Bramble #1226).
 
 crates.io holds `0.2.2` and `0.19.0` of both crates (`0.19.0` published 2026-12-14 through
 trusted publishing). The runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on
@@ -56,24 +59,29 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile's screens for `v0.16.0` to `v0.19.0`** (Bramble): mobile pins `v0.19.0` and took every
-  shape change (Bramble #1172, #1199). Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9
-  (#1197), A11a (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17
-  with a live Sepolia run (#1205) and A18 (#1203). Left: A11c's private held tokens (no Bramble PR
-  found), and the multisig STRK20 share APIs and 4c's relay invites, which wait for mobile's
-  multisig STRK20 screen (#1220 open).
+- **Mobile's screens for `v0.16.0` to `v0.20.0`** (Bramble): mobile pins `v0.20.0` and took every
+  shape change (Bramble #1172, #1199, #1226), gating STRK20 writes on `strk20Capabilities()`. Done:
+  A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a (#1194), A11b (#1204), A14
+  (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live Sepolia run (#1205), A18
+  (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's relay invites (#1225), and
+  the Shadow accounts balance and sweep (#1226). Left: A11c's private held tokens (no Bramble PR
+  found).
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
   refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
   prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
   stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
-  `extension-multisig-transactions-refusals.json`. Port into `refresh_multisig` once it merges.
-- **Mobile adopts `v0.20.0`** (Bramble): `DappCard` gains `strk20Notice { kind }` (offer only
-  Close) and `strk20Invoke` gains `shadow`; `UnusableReason` gains `quantumProtected` (list the
-  account, never select it); `ActivityEntry` gains `chargedFeeRead`. STRK20 writes now refuse while
-  their `strk20Capabilities()` field is off: gate screens on it, and route the DEBUG writes switch
-  through `debugSetPrivacyCapabilities`. New: `prepareStrk20ShadowBalances`,
-  `prepareStrk20ShadowSweep`, `discardMultisigStrk20Callset`, and `Strk20CallSetReview`'s
-  `proposedIntentId` and `change`.
+  `extension-multisig-transactions-refusals.json`. Ported as draft #374; once #1227 merges,
+  recopy the fixtures from its merge commit and mark #374 ready.
+- **Mobile adopts `v0.21.0`** (Bramble): `CoreError` gains `Strk20PriorWriteUnresolved` (offer
+  "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
+  the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
+  with them and add describe arms in the same PR, or both fall through to the generic error.
+- **Mobile adopts multisig removal's guards** (breaking FFI): `remove_multisig(id,
+  confirm_history_removal)` now refuses with `InvalidInput` "Argent multisig has a pending or
+  unresolved operation" (open intent, submission under way, live STRK20 relay), and with the new
+  `CoreError::MultisigRemovalUnconfirmed` ("confirm removal of an undeployed Argent multisig",
+  then "... of terminal Argent multisig history"). On the latter, ask the person and call again
+  with `true`; add a describe arm in the same PR. Mirrors the extension's `removeMultisig`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -100,9 +108,20 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     waits on a Krusty release whose `pq-falcon` builds from crates.io (4.2.0's needs Krusty's
     patched `fn-dsa-sign`). No Bramble generator covers P18 signing yet: the rules rest on the
     extension's own tests and Krusty's verifier.
-  - Seven fixtures differ from Bramble's `mobile/core/tests/fixtures` copies in all; the other
-    four (`extension-dapp`, `-gasless`, `-nfts`, `-settings-parity`) changed there before
-    2026-12-04 and are not from this sweep; confirm the README's pinned commits explain them.
+  - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
+    byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
+    explains (it predates #1038's regeneration; #378 recopies it).
+  - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
+    `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
+    relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
+    remove-then-add, since a re-save can no longer update a key.
+  - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
+    newest 50 distinct counterparties of wallet-origin activity rows on the network
+    (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.
+- **Account class check** (the extension's `wallet.verifyClassHash`, PLAN.md, Parity): new
+  export `WalletCore::verify_account_class(account_id)` → `AccountClassVerify` (`next_calls`,
+  `accept`, `restart` on the next endpoint, `finish` → `ClassVerification`). Mobile owes the
+  receive screen's alert on `Mismatch` (Bramble).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -143,7 +162,6 @@ Smaller follow-ups here:
 
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
-- A5: no pool-key cache (an optimisation).
 - P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
   `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
   `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
@@ -170,7 +188,8 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283 (replayed by
   `multisig_signers_read_parity.rs`).
 - A9 Connected sites: #282.
-- A10 Switching to the current network: #279; generator in progress (Bramble `connect.ts`).
+- A10 Switching to the current network: #279; the replay is draft #378, held for its generator
+  (Bramble #1229).
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
 - A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
@@ -210,8 +229,9 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P15 STRK20: below.
 - P16 Dapp: below.
 - P17 NFTs: G-NFT (Bramble #1077); fixtures #213, core #214–#217, export #218; gallery
-  (`WalletCore::nft_gallery`); screens Bramble #1100 as a debug preview. **M-NFT waits on legal
-  (3.1.1).** Not yet ported: discovery for a watched multisig.
+  (`WalletCore::nft_gallery`); screens Bramble #1100, shown in release builds while pre-launch
+  (#1245). **Launch waits on legal (3.1.1).** A saved multisig's gallery is
+  `nft_gallery` under its id.
 - P18 Post-quantum accounts: found 2026-12-11; v15 reader #353, fixtures #354; the account
   model, scan and restore refusal #355–#357; the Stark signer's refusal #371.
 
@@ -261,7 +281,7 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   run through the dapp private invoke's relay path as the wallet's own invoke: every `sweep` line
   replays (read and batch exactly; review facts, scopes, bound batch, execute and activity row
   end to end), gated as a private send (`Strk20Write::SendPrivately`). Mobile lists the
-  Shadow accounts (Bramble #1221); the balance and sweep screens are draft #1226.
+  Shadow accounts (Bramble #1221) and shows their balances and sweep (#1226).
 - **Left, outside the core's journeys**: a Sepolia smoke needs its own pool, discovery and prover
   routing, and the extension ships none (`DEFAULT_STRK20_NETWORKS` is `SN_MAIN` only; #951 made
   Sepolia's no-pool state quiet on purpose). Never pin hand-written Sepolia values here.

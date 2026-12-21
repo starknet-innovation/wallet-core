@@ -153,24 +153,32 @@ fn a_stale_intent_short_of_its_threshold_is_not_submitted() {
     );
 }
 
+/// An open intent blocks removing its multisig, confirmed or not (`removeMultisig`); once the
+/// person deletes the intent, the multisig goes.
 #[test]
-fn removing_a_multisig_drops_its_intents() {
+fn an_open_intent_blocks_removing_its_multisig() {
     let wallet = sepolia();
     wallet.propose();
+    let intents = wallet.core.multisig_intents(wallet.multisig_id()).unwrap();
+    assert_eq!(intents.len(), 1);
     assert_eq!(
-        wallet
-            .core
-            .multisig_intents(wallet.multisig_id())
-            .unwrap()
-            .len(),
-        1
+        reason(
+            wallet
+                .core
+                .remove_multisig(wallet.multisig_id(), true)
+                .unwrap_err()
+        ),
+        "Argent multisig has a pending or unresolved operation"
     );
-    wallet.core.remove_multisig(wallet.multisig_id()).unwrap();
-    assert!(wallet
+    wallet
         .core
-        .multisig_intents(wallet.multisig_id())
-        .unwrap()
-        .is_empty());
+        .remove_multisig_intent(intents[0].id.clone())
+        .unwrap();
+    wallet
+        .core
+        .remove_multisig(wallet.multisig_id(), true)
+        .unwrap();
+    assert!(wallet.core.multisigs(wallet.network).unwrap().is_empty());
 }
 
 #[test]

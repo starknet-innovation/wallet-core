@@ -19,9 +19,10 @@ use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
 
+use super::gasless_sign::GaslessRun;
 use super::types::{
-    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure,
-    SendFailureCode, SendStep, StepReply, TransferReview,
+    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
+    StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
 use wallet_core::activity::store::{kind_text, Entry};
@@ -81,6 +82,8 @@ pub struct TransferPlan {
     /// The signer a protected account's plan was prepared with (P18): its signatures are the
     /// composite, each half asked under that signer (`plan_sign_protected`, `plan_sign_pq`).
     pub(crate) pq: Option<PqSigner>,
+    /// Where a gasless send taken from this plan stands (`gasless_sign.rs`).
+    pub(super) gasless_run: Mutex<GaslessRun>,
 }
 
 impl TransferPlan {
@@ -129,6 +132,7 @@ impl TransferPlan {
             ranking,
             maturity,
             dapp_origin: None,
+            gasless_run: Mutex::new(GaslessRun::Idle),
         })
     }
 
@@ -167,14 +171,23 @@ impl TransferPlan {
         self.lock_plan().deployment_basis()
     }
 
-    /// The reviewed transfer the gasless path may take (`Plan::gasless_basis`).
+    /// The reviewed send the gasless path may take (`Plan::gasless_basis`).
     pub(crate) fn gasless_basis(&self) -> Option<GaslessBasis> {
-        self.lock_plan().gasless_basis()
+        let strk = super::gasless::strk_address(self.network)?;
+        self.lock_plan().gasless_basis(&strk)
     }
 
-    /// Hands the reviewed transfer to the gasless path, closing this plan (`Plan::take_for_gasless`).
+    /// Hands the reviewed send to the gasless path, closing this plan (`Plan::take_for_gasless`).
     pub(crate) fn take_for_gasless(&self) -> Option<GaslessBasis> {
-        self.lock_plan().take_for_gasless()
+        let strk = super::gasless::strk_address(self.network)?;
+        // Running is set under the plan's lock (order: plan, then run), so no reader sees the
+        // plan closed by the take without the gasless send it was taken for (`end_state`).
+        let mut plan = self.lock_plan();
+        let taken = plan.take_for_gasless(&strk);
+        if taken.is_some() {
+            self.set_gasless_run(GaslessRun::Running);
+        }
+        taken
     }
 
     /// Whether the account signs on a device, its relay too (`Plan::signs_on_device`).
@@ -202,31 +215,17 @@ impl TransferPlan {
         self.lock_plan().accepted_invoke()
     }
 
-    /// Whether a multisig's plan ended on the chain's refusal of one signature
-    /// (`Plan::multisig_changed`).
-    pub(crate) fn multisig_changed(&self) -> bool {
-        self.lock_plan().multisig_changed()
-    }
-
-    /// The code of the `Failed` step a closed plan stopped on (`Plan::failure`).
-    pub(crate) fn failure(&self) -> Option<SendFailureCode> {
-        self.lock_plan().failure()
-    }
-
-    /// Whether the plan ended with nothing to follow (`Plan::is_closed`).
-    pub(crate) fn is_closed(&self) -> bool {
-        self.lock_plan().is_closed()
-    }
-
     /// How many hashes this plan has signed; for tests that prove a refusal reached no signer.
     #[doc(hidden)]
     pub fn signatures_made(&self) -> u32 {
         self.lock_plan().signatures_made()
     }
 
-    /// Closes the plan for internal cleanup.
+    /// Closes the plan for internal cleanup, ending a gasless send still running from it.
     pub fn close(&self) {
-        self.lock_plan().close();
+        let mut plan = self.lock_plan();
+        plan.close();
+        self.set_gasless_run(GaslessRun::Ended);
     }
 }
 

@@ -9,11 +9,12 @@
 //! generation it was prepared in, and the plan's `PrivacyHost` (`impl PrivacyHost for
 //! PrivacyReadPlan` below), which derives the key through `WalletCore::plan_viewing_key`.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use wallet_core::js::felt::same_felt;
 use wallet_core::privacy::plan::{PrivacyHost, PrivacyReadPlan as Plan};
-use wallet_core::SecretFelt;
+use wallet_core::{Felt, SecretFelt};
 
 use super::multisig_key::KeyBinding;
 use super::types::{PrivacyError, PrivacyReply, PrivacyStep};
@@ -76,6 +77,37 @@ impl TokenUpkeep {
         let is_tracked = |address: &str| tracked.iter().any(|t| same_felt(t, address));
         state.balances.retain(|b| is_tracked(&b.token_address));
     }
+}
+
+/// Pool keys that matched this wallet's own, by `"<chain_id>:<pool>:<address>"` (the extension's
+/// `poolKeyCache`, which also keeps another wallet's; this keeps only a match). In memory for the
+/// core's life: a pool's key is write-once, and every read still compares it with the own key.
+#[derive(Default)]
+pub(crate) struct PoolKeys(Mutex<BTreeMap<String, Felt>>);
+
+impl PoolKeys {
+    fn get(&self, chain_id: &str, pool_address: &str, address: &Felt) -> Option<Felt> {
+        let keys = crate::wallet::guard(&self.0);
+        keys.get(&pool_key_id(chain_id, pool_address, address))
+            .copied()
+    }
+
+    fn insert(&self, chain_id: &str, pool_address: &str, address: &Felt, key: Felt) {
+        let id = pool_key_id(chain_id, pool_address, address);
+        crate::wallet::guard(&self.0).insert(id, key);
+    }
+}
+
+/// The pool and address are spelled canonically, so padding cannot split or merge an entry.
+fn pool_key_id(chain_id: &str, pool_address: &str, address: &Felt) -> String {
+    let pool = wallet_core::felt::parse(pool_address).map_or_else(
+        || pool_address.to_owned(),
+        |p| wallet_core::felt::canonical(&p),
+    );
+    format!(
+        "{chain_id}:{pool}:{}",
+        wallet_core::felt::canonical(address)
+    )
 }
 
 enum Account {
@@ -202,5 +234,48 @@ impl PrivacyHost for PrivacyReadPlan {
             }
             Account::Multisig(_) => None,
         }
+    }
+
+    fn remembered_pool_key(
+        &self,
+        chain_id: &str,
+        pool_address: &str,
+        address: &Felt,
+    ) -> Option<Felt> {
+        let core = self.core.upgrade()?;
+        core.privacy.pool_keys.get(chain_id, pool_address, address)
+    }
+
+    fn remember_pool_key(&self, chain_id: &str, pool_address: &str, address: &Felt, key: Felt) {
+        if let Some(core) = self.core.upgrade() {
+            core.privacy
+                .pool_keys
+                .insert(chain_id, pool_address, address, key);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remembered_pool_key_is_scoped_to_its_chain_pool_and_address() {
+        let keys = PoolKeys::default();
+        let (address, key) = (Felt::from(0xabc_u64), Felt::from(0x999_u64));
+        keys.insert("SN_MAIN", "0x5", &address, key);
+        let get =
+            |chain: &str, pool: &str, address: u64| keys.get(chain, pool, &Felt::from(address));
+        assert_eq!(get("SN_SEPOLIA", "0x5", 0xabc), None);
+        assert_eq!(get("SN_MAIN", "0x6", 0xabc), None);
+        assert_eq!(get("SN_MAIN", "0x5", 0xabd), None);
+        assert_eq!(get("SN_MAIN", "0x5", 0xabc), Some(key));
+        let padded_pool = format!("0x{:0>64}", "5");
+        assert_eq!(get("SN_MAIN", &padded_pool, 0xabc), Some(key));
+        let padded_address = wallet_core::felt::parse("0x0000000abc");
+        assert_eq!(
+            padded_address.and_then(|a| keys.get("SN_MAIN", "0x05", &a)),
+            Some(key)
+        );
     }
 }

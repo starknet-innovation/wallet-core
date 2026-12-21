@@ -327,6 +327,15 @@ it on a refusal); the Ledger fixes (#1154, #1161, #1177, #1185) are WebHID and s
 nothing to port, though #1185's first-run batch is worth checking against mobile's Ledger
 picker. Open items are in STATUS.md.
 
+The receive screen's class check (`verifyAccountClassHash`, `wallet.verifyClassHash`) is
+`accounts::class_verify`, exported as `WalletCore::verify_account_class(account_id)`: one
+`starknet_getClassHashAt` at `latest` for a vault record's address against the record's own class,
+driven as every failover read (`next_calls`, `accept`, `restart`). Its verdicts are the
+extension's (`Verified`, `Mismatch`, `Undeployed`, and `Unreachable` once every endpoint failed or
+answered a non-felt); a node's other refusal is an error. As in the extension, an account upgraded
+in place reads as `Mismatch`, since the record keeps the class it was created with. *Departure*:
+the refusal's error carries fixed text, never the node's.
+
 Departures from the extension recorded here are decisions. Where the extension has a bug the
 core does not copy, the entry says so, and the extension owes the fix.
 
@@ -388,7 +397,19 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   is refused with `VaultPayload::phrase`'s text. Renaming (A7): `is_name` (UTF-16 length,
   JavaScript `trim`), and setup refuses an empty or untrimmed name rather than trimming (the apps
   trim); the extension's "switch to the multisig network first" is not ported, since the core has
-  no active network and the id names its network. Refresh (A8, A20) runs the reconcile, the
+  no active network and the id names its network. Removal (`WalletCore::remove_multisig`) is the
+  extension's `removeMultisig`: an open intent, a submission under way or a live STRK20 relay
+  (`callsets::has_live_relay`) refuses it; then, unless `confirm_history_removal`, an undeployed
+  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`. *Departures*:
+  no chain read, so a record with a deployment commitment counts as deployed only once a refresh
+  stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
+  mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
+  claims live in-process, so there is no hashless claim to settle (Sherlock 197): a live
+  submission claim blocks until its submission ends, and history is the stored intents only. A
+  deployment under way does not block (the extension's `deploy` claim does): mobile's is the
+  deployer's own plan, writing nothing back to the record, and the undeployed confirmation
+  already asks. An intent stored after the check refuses the removal instead of being deleted.
+  Refresh (A8, A20) runs the reconcile, the
   enrich, stale-intent recovery, `settle` and stale marking in the extension's order; the
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a
   reply) and any failure finds nothing; no key crosses the FFI. *Departures (A20)*: a rejected
@@ -587,7 +608,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `refuse_poisoned` and probes each concrete felt of a flat `invoke` as a payee; a placeholder is
   not probed (the pool and note id are not the site's to choose). A5: another wallet's pool key
   ends a read `OtherWallet` before any body carries the viewing key; an unreadable key ends
-  `RegistrationUnchecked`.
+  `RegistrationUnchecked`. In the read plan only, a key that matched is kept in memory and not
+  re-read (the extension's `poolKeyCache`; `accounts::advisory` and the shield and proof
+  preparation still read it each time); unlike the extension, another wallet's key is not kept.
 - **P16 Dapp connect, approvals and anti-phishing.** See "P16 spike findings" below; the core's
   half is `dapp::*` in `wallet-core` and `DappSession` in `bramble-core`, the host contract
   `docs/dapp-host.md`. Decided 2026-11-26: `wallet_addDeclareTransaction` stays refused (163) on
@@ -620,10 +643,12 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   re-proofs at once). A watch or a send needs the core's own ownership read; the watched-list
   exports refuse while locked; a metadata fetch is `https` only. Images only: no
   animation crosses to mobile, which has no sandbox to run an HTML document in. Matched by
-  decision (2026-11-27): the send names its recipient in decimal, and art URLs are read and shown
-  as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
+  decision: the send names its recipient by its short label (the extension's spelling since
+  Bramble #1037; decimal before, which the core mirrored from 2026-11-27), and art URLs are read
+  and shown as `new URL` reads them. *Departures, all failing closed*: an NFT whose only art is an HTML
   animation shows "art unavailable"; an IDNA-only host is dropped; a metadata URI normalising to an
-  image `data:` URI is no metadata. Not yet ported: discovery for a watched multisig.
+  image `data:` URI is no metadata. A saved multisig's gallery is `nft_gallery` under its id (the
+  extension's `multisigId`).
 - **P18 Post-quantum accounts** ("Quantum protection", Bramble #1140; found by the 2026-12-11
   sweep; the v15 reader is in, #353). The extension ships it behind `pq.accounts`, bundled off
   with a remote `toggle` (#1200); the flag gates only the Settings screen and the create switch, never signing
@@ -1088,8 +1113,10 @@ Questions this plan once held open, now settled.
   plan neither waits for the transaction nor re-reads the escape after it.
 - **`pq.accounts` on mobile** (P18, 2026-12-14). Mirrored in `BUNDLED_FLAGS` as the extension
   bundles it, off with a remote `toggle`, so one publisher document drives both. A flag gates no
-  signing or restore, so the core refuses nothing by it. *Decided 2026-12-16:* mobile ships
-  Quantum protection behind it as the extension does (the flag gates the Settings screen and the
-  create switch only). Mobile signs for a protected account a vault records (SLH-DSA); restore,
-  turn on and create follow in P18's order, and an app reads the flag as "on" only once it ships
-  the screen.
+  signing or restore, so the core refuses nothing by it, and an app reads the flag as "on" only
+  once it ships the screen.
+- **Post-quantum accounts on mobile** (P18, 2026-12-16). Mobile ships Quantum protection behind
+  `pq.accounts`, as the extension does; the flag gates only the entry (the Settings screen and the
+  create switch), never signing or restore. Mobile signs for a protected account a vault records
+  (SLH-DSA; Falcon-512 waits on a Krusty release that signs it from crates.io); recovery recording
+  the signer, then turn on, create and deploy follow in P18's order.
