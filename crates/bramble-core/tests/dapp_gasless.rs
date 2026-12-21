@@ -168,6 +168,24 @@ fn a_grant_revoked_after_the_choice_signs_nothing_and_is_not_paid_in_strk() {
 }
 
 #[test]
+fn a_lock_after_the_choice_is_locked_not_the_grants_refusal() {
+    let (_dir, core, dapp) = connected(NetworkId::Mainnet);
+    let mut node = Node::new(NetworkId::Mainnet, true);
+    let (card, plan) = approved(&core, &dapp, eth_transfer(), "0", &mut node);
+    let (fee, offer) = offered(&plan);
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    core.lock();
+    let refused = fee.accept_submit_reply(built(&typed_data(AMOUNT, "0x3e8")), NOW);
+    assert_eq!(refused, Err(GaslessFeeError::Locked));
+    assert_eq!(plan.signatures_made(), 0);
+    let settled = dapp.settle_invoke(card);
+    let DappReply::Error { code, .. } = &settled[0].reply else {
+        panic!("not an error: {settled:?}");
+    };
+    assert_eq!(*code, 163);
+}
+
+#[test]
 fn no_choice_when_strk_covers_it_the_account_is_undeployed_or_the_batch_is_the_pools() {
     let (_dir, core, dapp) = connected(NetworkId::Mainnet);
     let offers = |plan: &Arc<TransferPlan>| {

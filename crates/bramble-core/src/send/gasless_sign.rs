@@ -48,8 +48,34 @@ pub(crate) enum GaslessRun {
     Ended,
 }
 
+/// How a plan has ended, read under one hold of its lock: what a site's page is answered from.
+pub(crate) struct PlanEnd {
+    pub(crate) run: GaslessRun,
+    pub(crate) accepted: Option<Felt>,
+    pub(crate) closed: bool,
+    pub(crate) multisig_changed: bool,
+    /// The node refused it (`SendFailureCode::NodeError`).
+    pub(crate) node_refused: bool,
+    pub(crate) signatures: u32,
+}
+
 impl TransferPlan {
-    /// Where a gasless send taken from this plan stands.
+    /// The plan's end and its gasless run together, so a take for gasless (which closes the
+    /// plan and starts the run under the same lock) is never read half done.
+    pub(crate) fn end_state(&self) -> PlanEnd {
+        let plan = self.lock_plan();
+        PlanEnd {
+            run: self.gasless_run(),
+            accepted: plan.accepted_invoke(),
+            closed: plan.is_closed(),
+            multisig_changed: plan.multisig_changed(),
+            node_refused: plan.failure() == Some(SendFailureCode::NodeError),
+            signatures: plan.signatures_made(),
+        }
+    }
+
+    /// Where a gasless send taken from this plan stands. Locks the run alone; a caller holding
+    /// the plan's lock may call it (order: plan, then run), never the reverse.
     pub(crate) fn gasless_run(&self) -> GaslessRun {
         *self
             .gasless_run
@@ -93,7 +119,8 @@ impl GaslessFee {
                 true,
                 self.basis.origin.as_deref(),
             )
-            .map_err(|_| GaslessFeeError::Locked)?;
+            // A refusal names its cause: a site's grant gone, or the lock.
+            .map_err(|_| self.core().err().unwrap_or(GaslessFeeError::Locked))?;
         let (r, s) = (felt::parse(&signature.r), felt::parse(&signature.s));
         let (Some(r), Some(s)) = (r, s) else {
             return Err(GaslessFeeError::Locked);

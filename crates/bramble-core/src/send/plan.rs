@@ -20,8 +20,8 @@ use wallet_core::Felt;
 
 use super::gasless_sign::GaslessRun;
 use super::types::{
-    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure,
-    SendFailureCode, SendStep, StepReply, TransferReview,
+    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
+    StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
 use wallet_core::activity::store::{kind_text, Entry};
@@ -171,7 +171,10 @@ impl TransferPlan {
     /// Hands the reviewed send to the gasless path, closing this plan (`Plan::take_for_gasless`).
     pub(crate) fn take_for_gasless(&self) -> Option<GaslessBasis> {
         let strk = super::gasless::strk_address(self.network)?;
-        let taken = self.lock_plan().take_for_gasless(&strk);
+        // Running is set under the plan's lock (order: plan, then run), so no reader sees the
+        // plan closed by the take without the gasless send it was taken for (`end_state`).
+        let mut plan = self.lock_plan();
+        let taken = plan.take_for_gasless(&strk);
         if taken.is_some() {
             self.set_gasless_run(GaslessRun::Running);
         }
@@ -203,22 +206,6 @@ impl TransferPlan {
         self.lock_plan().accepted_invoke()
     }
 
-    /// Whether a multisig's plan ended on the chain's refusal of one signature
-    /// (`Plan::multisig_changed`).
-    pub(crate) fn multisig_changed(&self) -> bool {
-        self.lock_plan().multisig_changed()
-    }
-
-    /// The code of the `Failed` step a closed plan stopped on (`Plan::failure`).
-    pub(crate) fn failure(&self) -> Option<SendFailureCode> {
-        self.lock_plan().failure()
-    }
-
-    /// Whether the plan ended with nothing to follow (`Plan::is_closed`).
-    pub(crate) fn is_closed(&self) -> bool {
-        self.lock_plan().is_closed()
-    }
-
     /// How many hashes this plan has signed; for tests that prove a refusal reached no signer.
     #[doc(hidden)]
     pub fn signatures_made(&self) -> u32 {
@@ -227,7 +214,8 @@ impl TransferPlan {
 
     /// Closes the plan for internal cleanup, ending a gasless send still running from it.
     pub fn close(&self) {
-        self.lock_plan().close();
+        let mut plan = self.lock_plan();
+        plan.close();
         self.set_gasless_run(GaslessRun::Ended);
     }
 }

@@ -238,17 +238,21 @@ impl GaslessFee {
             _ => return Err(GaslessFeeError::Locked),
         }
         // A site's batch: its grant must still hold (`resolveOriginAccount` before the gasless
-        // lane signs), checked as the multisig's dapp plan checks it (`still_granted`).
+        // lane signs), checked as the multisig's dapp plan checks it (`still_granted`). The
+        // wallet's own transfer has no grant; a lock here is `Locked`, never the grant's refusal.
+        let Some(origin) = self.basis.origin.as_deref() else {
+            return Ok(core);
+        };
         let granted = core
             .with_session(false, |session| {
                 Ok(crate::dapp_multisig::still_granted(
                     core.data_dir(),
                     session,
                     &self.plan.account_id,
-                    self.basis.origin.as_deref(),
+                    Some(origin),
                 ))
             })
-            .unwrap_or(false);
+            .map_err(|_| GaslessFeeError::Locked)?;
         if !granted {
             return Err(GaslessFeeError::Refused {
                 reason: ORIGIN_NOT_CONNECTED.into(),
@@ -422,8 +426,10 @@ impl GaslessFee {
                     delay_ms,
                     executes,
                 } => {
-                    if executes && self.core().is_err() {
-                        break Err(GaslessFeeError::Locked);
+                    if executes {
+                        if let Err(error) = self.core() {
+                            break Err(error);
+                        }
                     }
                     if executes && delay_ms > 0 {
                         if let Stage::Submitting(round, chosen) =

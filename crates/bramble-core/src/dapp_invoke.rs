@@ -45,7 +45,7 @@ use crate::multisig_tx::MultisigProposal;
 use crate::networks::NetworkId;
 use crate::send::gasless_sign::GaslessRun;
 use crate::send::plan::{TransferPlan, SEND_POLICY};
-use crate::send::types::{RiskFlag, SendFailureCode};
+use crate::send::types::RiskFlag;
 use crate::send::wallet_ext::{PlanAccount, Use};
 use crate::wallet::guard;
 use crate::{felt, CoreError};
@@ -303,23 +303,28 @@ impl DappSession {
             return Vec::new();
         };
         let reply = match &flight.work {
-            Work::Plan(plan) => match plan.gasless_run() {
-                GaslessRun::Submitted(hash) => result(&invoke_result(&hash)),
-                GaslessRun::Running => return Vec::new(),
-                // Refused, lost or cancelled: never paid in STRK instead (`applyGaslessInvoke`).
-                GaslessRun::Ended => refused(),
-                GaslessRun::Idle => match plan.accepted_invoke() {
-                    Some(hash) => result(&invoke_result(&hash)),
-                    None if !plan.is_closed() => return Vec::new(),
-                    None if plan.multisig_changed() => {
-                        error(WalletRpcError::unknown_saying(CHANGED))
-                    }
-                    // The node refused it (its estimate at submit, say): not the person's cancel.
-                    None if plan.failure() == Some(SendFailureCode::NodeError) => refused(),
-                    None if plan.signatures_made() == 0 => error(WalletRpcError::user_refused_op()),
-                    None => refused(),
-                },
-            },
+            // One read of the plan and its gasless run (`end_state`): a choice taken meanwhile is
+            // never mistaken for the person's cancel.
+            Work::Plan(plan) => {
+                let end = plan.end_state();
+                match end.run {
+                    GaslessRun::Submitted(hash) => result(&invoke_result(&hash)),
+                    GaslessRun::Running => return Vec::new(),
+                    // Refused, lost or cancelled: never paid in STRK (`applyGaslessInvoke`).
+                    GaslessRun::Ended => refused(),
+                    GaslessRun::Idle => match end.accepted {
+                        Some(hash) => result(&invoke_result(&hash)),
+                        None if !end.closed => return Vec::new(),
+                        None if end.multisig_changed => {
+                            error(WalletRpcError::unknown_saying(CHANGED))
+                        }
+                        // The node refused it (its estimate at submit, say): not a cancel.
+                        None if end.node_refused => refused(),
+                        None if end.signatures == 0 => error(WalletRpcError::user_refused_op()),
+                        None => refused(),
+                    },
+                }
+            }
             Work::Read { .. } => return Vec::new(),
             Work::Proposal(proposal) => match proposal.intent() {
                 Some(_) => error(WalletRpcError::unknown_saying(PROPOSAL_SAVED)),
