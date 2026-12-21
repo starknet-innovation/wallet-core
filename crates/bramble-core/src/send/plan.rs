@@ -109,9 +109,23 @@ impl TransferPlan {
         plan: Plan,
         ranking: Ranking,
     ) -> Arc<Self> {
+        let account_id = acting.account_id.clone();
+        Self::build(core, acting, plan, ranking, account_id, None)
+    }
+
+    /// The one constructor: `signer` signs, `account_id` is what activity and `dapp_origin`'s
+    /// grant are scoped to.
+    fn build(
+        core: &Arc<WalletCore>,
+        signer: PlanAccount,
+        plan: Plan,
+        ranking: Ranking,
+        account_id: String,
+        dapp_origin: Option<String>,
+    ) -> Arc<Self> {
         // A Ledger account signs on its device, never through `sign_for_plan`, whoever built the
         // plan (a multisig deployment's deployer too).
-        let plan = match acting.device {
+        let plan = match signer.device {
             Some((device, index)) => plan.with_device(device, index),
             None => plan,
         };
@@ -121,18 +135,32 @@ impl TransferPlan {
             .map(|_| MaturityAccess::new(core));
         Arc::new(Self {
             core: Arc::downgrade(core),
-            signer_id: acting.account_id.clone(),
-            account_id: acting.account_id,
-            network: acting.network,
-            generation: acting.generation,
+            signer_id: signer.account_id,
+            account_id,
+            network: signer.network,
+            generation: signer.generation,
             plan: Mutex::new(plan),
             prices: Mutex::new(None),
             ranking,
             maturity,
-            dapp_origin: None,
+            dapp_origin,
             gasless_run: Mutex::new(GaslessRun::Idle),
             grant_lost: AtomicBool::new(false),
         })
+    }
+
+    /// A site's invoke from a vault account (`DappSession::approve_invoke`): its grant is checked
+    /// again before every signature, as the multisig's is.
+    pub(crate) fn for_site(
+        core: &Arc<WalletCore>,
+        acting: PlanAccount,
+        kind: Kind,
+        origin: &str,
+        ranking: Ranking,
+    ) -> Arc<Self> {
+        let plan = Plan::new(acting.account.clone(), kind, SEND_POLICY);
+        let account_id = acting.account_id.clone();
+        Self::build(core, acting, plan, ranking, account_id, Some(origin.into()))
     }
 
     /// A threshold-1 multisig's dapp invoke (`dapp_multisig_invoke`): signed by `member`, its
@@ -145,15 +173,14 @@ impl TransferPlan {
         origin: &str,
         ranking: Ranking,
     ) -> Arc<Self> {
-        let mut built = Self::with_plan(core, member, plan, ranking);
-        // Just built: nothing else holds it yet.
-        if let Some(inner) = Arc::get_mut(&mut built) {
-            inner.account_id = multisig_id;
-            inner.dapp_origin = Some(origin.into());
-        } else {
-            built.close();
-        }
-        built
+        Self::build(
+            core,
+            member,
+            plan,
+            ranking,
+            multisig_id,
+            Some(origin.into()),
+        )
     }
 
     pub(super) fn lock_plan(&self) -> MutexGuard<'_, Plan> {

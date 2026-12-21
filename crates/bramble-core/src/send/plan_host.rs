@@ -9,17 +9,11 @@ use wallet_core::send::receipt_events::ReceiptEvent;
 use wallet_core::{Felt, StarkSignature};
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
-
-use wallet_core::allowances::retention::Ranking;
-use wallet_core::send::plan::Kind;
 
 use super::TransferPlan;
 use crate::activity::with_log;
 use crate::allowances::with_allowance_log;
 use crate::privacy::maturity::MaturityAccess;
-use crate::send::wallet_ext::PlanAccount;
-use crate::wallet::WalletCore;
 use crate::{felt, CoreError};
 
 /// The wallet behind the plan. Every call re-reads the wallet through the weak reference; a
@@ -55,7 +49,7 @@ impl PlanHost for TransferPlan {
             return core.session_generation() == Some(self.generation);
         };
         core.with_session(false, |session| {
-            if core.lock_epoch.load(std::sync::atomic::Ordering::SeqCst) != self.generation {
+            if core.lock_epoch.load(Ordering::SeqCst) != self.generation {
                 return Ok(false);
             }
             let granted = crate::dapp_multisig::still_granted(
@@ -65,8 +59,7 @@ impl PlanHost for TransferPlan {
                 Some(origin),
             );
             if !granted {
-                self.grant_lost
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                self.grant_lost.store(true, Ordering::SeqCst);
             }
             Ok(granted)
         })
@@ -175,27 +168,7 @@ impl PlanHost for TransferPlan {
     }
 }
 
-/// A site's plan: built with its origin, and whether its grant went (`session_current`).
 impl TransferPlan {
-    /// A site's invoke from a vault account (`DappSession::approve_invoke`): its grant is checked
-    /// again before every signature, as the multisig's is.
-    pub(crate) fn for_site(
-        core: &Arc<WalletCore>,
-        acting: PlanAccount,
-        kind: Kind,
-        origin: &str,
-        ranking: Ranking,
-    ) -> Arc<Self> {
-        let mut built = Self::new(core, acting, kind, ranking);
-        // Just built: nothing else holds it yet.
-        if let Some(inner) = Arc::get_mut(&mut built) {
-            inner.dapp_origin = Some(origin.into());
-        } else {
-            built.close();
-        }
-        built
-    }
-
     /// Whether a session check found the site's grant gone (`for_site`, `for_multisig`).
     pub(crate) fn grant_lost(&self) -> bool {
         self.grant_lost.load(Ordering::SeqCst)
