@@ -182,3 +182,30 @@ fn a_refusal_settles_a_short_set_and_leaves_a_full_one_to_recovery() {
         None
     );
 }
+
+/// Bramble `61268404e`: a short stale intent recorded `RejectedNonceUnused` claims nothing else was
+/// sent at its nonce; once the nonce moves it is read again, and a rejection records `Rejected`.
+#[test]
+fn a_partial_rejection_recorded_at_an_unused_nonce_becomes_rejected_once_it_moves() {
+    let unused = SigningIntent {
+        state: IntentState::Stale,
+        stale_reason: Some(StaleReason::Fee),
+        stale_outcome: Some(StaleOutcome::RejectedNonceUnused),
+        ..short_open()
+    };
+    assert!(consumed(&unused, &Felt::from(8u8)));
+    assert!(
+        !consumed(&unused, &Felt::from(5u8)),
+        "the nonce is still unused"
+    );
+    let settled = settle_consumed(&unused, seen(TxStatus::Rejected), never);
+    let stored = settled.store.unwrap();
+    assert_eq!(
+        (stored.state, stored.stale_reason, stored.stale_outcome),
+        (
+            IntentState::Stale,
+            Some(StaleReason::Nonce),
+            Some(StaleOutcome::Rejected)
+        )
+    );
+}

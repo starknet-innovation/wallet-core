@@ -33,12 +33,19 @@ pub struct Consumed {
     pub journal: bool,
 }
 
-/// `awaitsConsumedNonce`: open intents, and stale ones still short of the threshold with no
-/// settled outcome, which a later sighting can still record.
+/// `awaitsConsumedNonce`: open intents, and stale ones still short of the threshold whose
+/// outcome a later sighting can still settle: none yet, or `RejectedNonceUnused`, which claims
+/// nothing else was sent at the nonce and so no longer holds once it moves (full sets are
+/// `recover_stale`'s, which skips short ones).
 pub fn awaits_consumed_nonce(intent: &SigningIntent) -> bool {
     match intent.state {
         IntentState::Collecting | IntentState::Ready => true,
-        IntentState::Stale => intent.stale_outcome.is_none() && !fully_signed(intent),
+        IntentState::Stale => {
+            matches!(
+                intent.stale_outcome,
+                None | Some(StaleOutcome::RejectedNonceUnused)
+            ) && !fully_signed(intent)
+        }
         _ => false,
     }
 }
