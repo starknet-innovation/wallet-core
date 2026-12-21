@@ -41,9 +41,11 @@ the multisig's own, so the vault account behind it is never served in its place.
 `remove_multisig` drops its grants and the selection.
 
 The selection and the multisig's grants live in one file sealed under the vault's key. If that
-file exists but cannot be opened, sites see no account at all until the person clears the
-selection (`set_selected_multisig(None)`) or removes the multisig. Either of those replaces the
-file; the vault account behind the multisig is never shown in the meantime. Like the vault (and
+file exists but cannot be opened or does not validate (a newer `schemaVersion` after a
+downgrade, a damaged body), `selected_multisig()` returns `Storage` and sites see no account at
+all until the person clears the selection (`set_selected_multisig(None)`) or removes the
+multisig. Either of those replaces the file; selecting a multisig or connecting a site is refused
+until then, and the vault account behind the multisig is never shown in the meantime. Like the vault (and
 the extension's ledger), the file has no anti-rollback: someone who can write the app's storage
 can restore an older sealed copy for the same vault and bring back grants removed since. This is
 an accepted property.
@@ -87,8 +89,8 @@ account with its name (`account_display_name`, or the multisig's name) and
 `account_label(address)`, with a Disconnect button. When a site has two or more accounts, also
 show Disconnect all. `revoke_origin(origin, Some(id))` disconnects one account, and
 `revoke_origin(origin, None)` disconnects the site. Each returns the new list. Both need the
-wallet unlocked. A multisig side file that cannot be opened lists vault accounts only, and a
-revoke then removes the vault grant and refuses (`Storage`); re-read the list.
+wallet unlocked. A multisig side file that cannot be opened or validated lists vault accounts
+only, and a revoke then removes the vault grant and refuses (`Storage`); re-read the list.
 
 ## accountsChanged
 

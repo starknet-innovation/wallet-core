@@ -313,8 +313,9 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   feed and warnings #141, wired #152; typed data and its signing #156, #158, #160, #161; `withdraw`
   #166; `is_blocked_site` #170; chain methods #176; `wallet_watchAsset` #179; invoke #181; sign
   rows #183 (for #180; golden rows Bramble #1078); live class read #188; Ledger typed data #200;
-  the full export #202; a presented Argent multisig (`dapp_multisig*.rs`). Audit A4, A9, A10,
-  A18, A19.
+  the full export #202; a presented Argent multisig (`dapp_multisig*.rs`), whose side file is one
+  `Storage` state whether it cannot be opened or does not validate (Bramble #1254's review). Audit
+  A4, A9, A10, A18, A19.
 - Bramble: in-app browser and connect #1064, dapp generator #1066, sign card and blocked-site
   check #1069, #1070, invoke, switch-chain and watch-asset cards #1091.
 - **Owed outside this repo**: P16's generator coverage (above); a `provider` key on the app's
