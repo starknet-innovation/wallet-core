@@ -5,9 +5,10 @@
 //! `plan_support::node::Node`, signed by the vault's `signAccountHash` (`[1, scheme, (r, s)?, ...pq]`)
 //! with `withPqValidationGas` on the bounds; `refusal` lines are the vault's own checks.
 //!
-//! Sepolia sends the core can sign (Stark-only, SLH-DSA hybrid and post-quantum-only) are replayed through the plan and must
-//! put the extension's exact hash, bounds and signature on the wire. The rest are checked at the
-//! fee and signature level (`fees::quote_raised`, `pq::account_signature`, Krusty's verifier).
+//! Sepolia sends the core can sign (Stark-only, SLH-DSA hybrid and post-quantum-only) are replayed
+//! through the plan and must put the extension's exact hash, bounds and signature on the wire. The
+//! rest are checked at the fee and signature level (`fees::quote_raised`, `pq::account_signature`,
+//! Krusty's verifier).
 
 use crate::plan_support;
 
@@ -19,14 +20,6 @@ use starknet_wallet_core::send::fees::{self, Bounds};
 use starknet_wallet_core::send::plan::{Account, Authorization, Kind, Plan};
 use starknet_wallet_core::send::types::{SendFailureCode as Code, SendStep, StepReply};
 use starknet_wallet_core::{felt, Felt};
-
-/// Where the extension and #381 knowingly differ; each is asserted as it stands.
-///
-/// - "sign": the extension's `signAccountHash` never compares the recorded key with the one the
-///   phrase derives (it relies on `recordPqSigner` refusing a mismatched key), so a record that
-///   names another key still gets a signature, which the contract would refuse. #381's plan
-///   verifies the post-quantum half against the recorded key and refuses before any write.
-const KNOWN_DIFFERENCES: [&str; 1] = ["sign"];
 
 fn rows(case: &str) -> Vec<Value> {
     include_str!("fixtures/extension-pq-signing.jsonl")
@@ -74,7 +67,7 @@ fn mode(row: &Value) -> PqMode {
     PqMode::from_id(row["mode"].as_u64().unwrap()).unwrap()
 }
 
-/// The signer #381 builds from a record (`vault_pq`: the legacy floor wherever the network is
+/// The signer the wallet builds from a record (`vault_pq`: the legacy floor wherever the network is
 /// Sepolia, as `estimateExactInvokeFee` decides it).
 fn signer(row: &Value) -> PqSigner {
     PqSigner {
@@ -148,7 +141,7 @@ fn the_composite_signature_is_the_extensions() {
                 let core = pq::sign_pq_hash(&phrase(), scheme, 0, &hash).unwrap();
                 assert_eq!(core, pq_part, "{name}: SLH-DSA half");
             }
-            // Krusty 4.2.0 from crates.io neither derives nor signs Falcon-512 (#381 holds such
+            // Krusty 4.2.0 from crates.io neither derives nor signs Falcon-512 (the vault holds such
             // accounts); only the verifier and the composition are checked.
             PqScheme::Falcon => assert!(pq::pq_public_key(&phrase(), None, scheme, 0).is_err()),
         }
@@ -235,6 +228,11 @@ fn sepolia_sends_put_the_extensions_transaction_on_the_wire() {
     }
 }
 
+/// The one known difference, asserted as it stands: the extension's `signAccountHash` never compares
+/// the recorded key with the one the phrase derives (it relies on `recordPqSigner` refusing a
+/// mismatched key), so a record that names another key still gets a signature, which the contract
+/// would refuse. The core's plan checks the post-quantum half against the recorded key and refuses
+/// before any write.
 #[test]
 fn a_key_the_phrase_does_not_derive_is_refused() {
     let [record, sign] = &rows("refusal")[..] else {
@@ -249,7 +247,7 @@ fn a_key_the_phrase_does_not_derive_is_refused() {
 
     // The extension signs regardless; the core's verifier reads its signature as the extension's
     // Krusty does.
-    assert!(KNOWN_DIFFERENCES.contains(&sign["name"].as_str().unwrap()));
+    assert_eq!(sign["name"], "sign");
     let hash = f(sign["messageHash"].as_str().unwrap());
     let signature = felts(&sign["signature"]);
     let pq_part = &signature[4..];
@@ -264,7 +262,7 @@ fn a_key_the_phrase_does_not_derive_is_refused() {
     );
     assert!(!verifies(&recorded));
 
-    // #381 refuses that record's send before anything is written.
+    // The plan refuses that record's send before anything is written.
     let row = serde_json::json!({
         "networkId": "SN_SEPOLIA", "scheme": 1, "mode": record["signer"]["mode"],
         "publicKey": record["signer"]["publicKey"],
