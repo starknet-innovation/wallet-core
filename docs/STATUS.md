@@ -116,8 +116,12 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     SNIP-9 and gasless with the raised cap; settling a pending turn-on and the reconcile on a
     `__validate__` refusal; restore with the signer; turn on, create and deploy. Falcon-512
     waits on a Krusty release whose `pq-falcon` builds from crates.io (4.2.0's needs Krusty's
-    patched `fn-dsa-sign`). No Bramble generator covers P18 signing yet: the rules rest on the
-    extension's own tests and Krusty's verifier.
+    patched `fn-dsa-sign`). Bramble's `mobile-parity-pq-signing.ts` covers P18 signing
+    (`extension-pq-signing.jsonl`, `pq_signing_parity.rs`, Bramble `94f919387`): Sepolia's
+    Stark-only and SLH-DSA hybrid and post-quantum-only sends match the extension on the wire;
+    every case's bounds, fee and composition match. One known difference: the extension signs for
+    a record whose key the phrase does not derive (its vault only refuses to record one); the core
+    refuses before any write.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
     explains (now copied from #1229's merge, later than that check).

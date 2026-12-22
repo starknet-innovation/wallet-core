@@ -345,6 +345,18 @@ indexes 0 to 2: an upgraded SLH-DSA signer on 0, a pending SLH-DSA turn-on on 1 
 and time, nothing broadcast), a created SLH-DSA account, and 2 active and unprotected
 (`vault_v15.rs`: the two signers' accounts operated, the pending one kept as `QuantumProtected`).
 
+A twenty-sixth exception: `extension-pq-signing.jsonl` (P18, post-quantum account signing) comes
+from Bramble `94f919387` (`fixtures/p18-pq-signing`, on `main` at `a13f314af`, not yet merged),
+which adds `scripts/mobile-parity-pq-signing.ts` and its drift test and registers it in
+`generate-mobile-parity-vectors.ts`. Its
+`send` lines run the extension's `estimateInvokeFee` and `submitErc20Transfer` against the canned
+node of `mobile-transactions-capture.ts` (the same replies as `plan_support::node::Node`), signed
+by the vault's `signAccountHash` over Krusty WASM 4.1.0 on the published phrase: SLH-DSA and
+Falcon-512, hybrid and post-quantum-only, Sepolia and Mainnet, plus two Stark-only sends.
+`refusal` is the vault's `recordPqSigner` refusing a key the phrase does not derive, and
+`signAccountHash` after that record was written underneath it, which still signs; that line is
+asserted as a known difference in `pq_signing_parity.rs`.
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -448,6 +460,7 @@ leaves out (`vault-v1.json`, `vault-v2-*.json`, `vault-v3-container.json`,
 | `extension-nfts.jsonl` | `mobile-parity-nfts/` | `673e7ce15a760dec337c511a21507aac8201669cb239939c4b63a9faf47291fa` |
 | `extension-ledger.jsonl` | `mobile-ledger-speculos.ts` (`bun run mobile:ledger`) | `cf6200ca373c4d476a1e02f205a6f265032baaffff8ca32d47b4138d4f5d6aa0` |
 | `extension-gasless-charged.jsonl` | `mobile-parity-gasless-charged/` | `6f39274991996485cda34fa4ca317c49aa7146ebe96f346ca870655ab9c53373` |
+| `extension-pq-signing.jsonl` | `mobile-parity-pq-signing.ts` | `f47971b3cc897ff2ff033234bee9b66d97a8324833b37646c6879873d764d0e1` |
 
 Read today: `extension-parity.json` (`parity.rs`, `vault_parity.rs`),
 `accounts-parity-families-sepolia.json` and `nostr-multisig-parity.json` (`parity.rs`;
