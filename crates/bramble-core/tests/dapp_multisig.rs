@@ -10,7 +10,9 @@ use std::path::Path;
 use crate::common;
 use crate::multisig_support::class;
 
-use bramble_core::{DappCard, DappReply, DappSession, NetworkId, TokenPreferences, WalletCore};
+use bramble_core::{
+    CoreError, DappCard, DappReply, DappSession, NetworkId, TokenPreferences, WalletCore,
+};
 use common::dapp::*;
 use common::{account_id, imported};
 use serde_json::json;
@@ -357,10 +359,10 @@ fn a_presented_multisig_is_not_shown_to_a_site_it_was_never_granted_to() {
     assert!(dapp.pending_approvals(NOW).is_empty());
 }
 
-/// A site granted the vault account, then moved to the presented multisig; then `bytes` replaces
+/// A site granted the vault account, then moved to the presented multisig; then `side` replaces
 /// the sealed side file.
-fn moved_then_corrupted(
-    bytes: &str,
+fn moved_then_broken(
+    side: &Unusable,
 ) -> (tempfile::TempDir, std::sync::Arc<WalletCore>, DappSession) {
     let (dir, core, dapp) = presenting(1);
     core.set_selected_multisig(None).unwrap();
@@ -368,22 +370,66 @@ fn moved_then_corrupted(
     dapp.approve_connect(card, account_id(&core), NOW);
     core.set_selected_multisig(Some(multisig_id())).unwrap();
     connect(&dapp);
-    std::fs::write(dir.path().join("multisig-dapp.json"), bytes).unwrap();
+    side.write(dir.path(), &core);
     (dir, core, dapp)
 }
 
-/// A file that is not a sealed payload, and one sealed for something else.
-pub(crate) const CORRUPT: [&str; 2] = [
-    "not json",
-    r#"{"scope":"bramble.mobile.multisig-dapp.v1","iv":"AAAAAAAAAAAAAAAA","commit":"AAAAAAAAAAAAAAAAAAAAAA==","data":"AAAA"}"#,
+/// A side file that exists but cannot be used: bytes that do not open, or a sealed document that
+/// opens and does not validate.
+#[derive(Debug)]
+pub(crate) enum Unusable {
+    Raw(&'static str),
+    Sealed(&'static str),
+}
+
+impl Unusable {
+    pub(crate) fn write(&self, dir: &Path, core: &WalletCore) {
+        match self {
+            Unusable::Raw(bytes) => std::fs::write(dir.join("multisig-dapp.json"), bytes).unwrap(),
+            Unusable::Sealed(plain) => {
+                bramble_core::testing::seal_multisig_dapp(core, plain).unwrap()
+            }
+        }
+    }
+}
+
+/// Not a sealed payload; sealed for something else; a newer schema (as after a downgrade); a
+/// grant naming no multisig.
+pub(crate) const UNUSABLE: [Unusable; 4] = [
+    Unusable::Raw("not json"),
+    Unusable::Raw(
+        r#"{"scope":"bramble.mobile.multisig-dapp.v1","iv":"AAAAAAAAAAAAAAAA","commit":"AAAAAAAAAAAAAAAAAAAAAA==","data":"AAAA"}"#,
+    ),
+    Unusable::Sealed(
+        r#"{"grants":[],"schemaVersion":2,"selectedMultisigId":"SN_SEPOLIA:0x4d0c4c2d0a1fd2bbb47aeea0d4a2d5e8a3ab0f4fbb5a3b2f6f4e9b7c3a2d1e0"}"#,
+    ),
+    Unusable::Sealed(
+        r#"{"grants":[{"multisigIds":[],"origin":"https://app.example"}],"schemaVersion":1}"#,
+    ),
 ];
+
+fn is_storage<T>(result: Result<T, CoreError>) -> bool {
+    matches!(result, Err(CoreError::Storage { .. }))
+}
+
+#[test]
+fn the_selection_reads_none_without_a_file_and_the_id_from_a_valid_one() {
+    let (dir, _clock, core) = imported();
+    save(dir.path(), &[&own_key(&core)], 1);
+    assert!(!dir.path().join("multisig-dapp.json").exists());
+    assert_eq!(core.selected_multisig().unwrap(), None);
+    core.set_selected_multisig(Some(multisig_id())).unwrap();
+    assert_eq!(core.selected_multisig().unwrap(), Some(multisig_id()));
+}
 
 #[test]
 fn a_side_file_that_cannot_be_used_never_serves_the_vault_account() {
-    for bytes in CORRUPT {
-        let (_dir, core, dapp) = moved_then_corrupted(bytes);
+    for side in &UNUSABLE {
+        let (_dir, core, dapp) = moved_then_broken(side);
+        // The host sees the same thing sites do: no account, and a selection it cannot read.
+        assert!(is_storage(core.selected_multisig()), "{side:?}");
         let permissions = ask(&dapp, "wallet_getPermissions", None, 2);
-        assert_eq!(signature(&permissions), Vec::<String>::new(), "{bytes}");
+        assert_eq!(signature(&permissions), Vec::<String>::new(), "{side:?}");
         let accounts = ask(
             &dapp,
             "wallet_requestAccounts",
@@ -391,29 +437,36 @@ fn a_side_file_that_cannot_be_used_never_serves_the_vault_account() {
             3,
         );
         let vault = core.active_account().unwrap().unwrap().address;
-        assert!(!format!("{accounts:?}").contains(&vault[2..]), "{bytes}");
+        assert!(!format!("{accounts:?}").contains(&vault[2..]), "{side:?}");
         assert_eq!(code(&sign_request(&dapp, SITE, &sepolia_mail(), 4)), 163);
         assert_eq!(
             code(&ask(&dapp, "wallet_addInvokeTransaction", invoke(1), 5)),
             163
         );
-        assert!(dapp.pending_approvals(NOW).is_empty(), "{bytes}");
+        assert!(dapp.pending_approvals(NOW).is_empty(), "{side:?}");
     }
 }
 
 #[test]
 fn clearing_the_selection_or_removing_the_multisig_replaces_an_unusable_side_file() {
-    for bytes in CORRUPT {
+    for side in &UNUSABLE {
         // A grant or a new selection still refuses rather than build on what it cannot read.
-        let (_dir, core, dapp) = moved_then_corrupted(bytes);
-        assert!(core.set_selected_multisig(Some(multisig_id())).is_err());
+        let (dir, core, dapp) = moved_then_broken(side);
+        let file = dir.path().join("multisig-dapp.json");
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            is_storage(core.set_selected_multisig(Some(multisig_id()))),
+            "{side:?}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before, "{side:?}");
+        assert!(is_storage(core.selected_multisig()), "{side:?}");
         core.set_selected_multisig(None).unwrap();
         assert_eq!(core.selected_multisig().unwrap(), None);
         // The active account is served again under its own vault grant.
         let permissions = ask(&dapp, "wallet_getPermissions", None, 2);
-        assert_eq!(signature(&permissions).len(), 1, "{bytes}");
+        assert_eq!(signature(&permissions).len(), 1, "{side:?}");
 
-        let (_dir, core, _dapp) = moved_then_corrupted(bytes);
+        let (_dir, core, _dapp) = moved_then_broken(side);
         core.remove_multisig(multisig_id(), true).unwrap();
         assert_eq!(core.selected_multisig().unwrap(), None);
     }

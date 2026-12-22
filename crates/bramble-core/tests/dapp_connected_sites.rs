@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::common;
-use crate::dapp_multisig::{own_key, CORRUPT, MULTISIG};
+use crate::dapp_multisig::{own_key, MULTISIG, UNUSABLE};
 
 use bramble_core::{
     ConnectedAccount, ConnectedSite, CoreError, DappReply, DappSession, NetworkId,
@@ -316,26 +316,27 @@ fn locked_lists_and_revokes_nothing() {
 // revoke. The vault half is written first, as `origins-ops.ts` does, so a broken side file never
 // keeps a vault grant live.
 #[test]
-fn a_side_file_that_cannot_be_opened_still_revokes_the_vault_grant() {
-    for bytes in CORRUPT {
+fn a_side_file_that_cannot_be_used_still_revokes_the_vault_grant() {
+    for side in &UNUSABLE {
         let w = wallet();
-        std::fs::write(w.dir.path().join("multisig-dapp.json"), bytes).unwrap();
+        side.write(w.dir.path(), &w.core);
+        let bytes = std::fs::read(w.dir.path().join("multisig-dapp.json")).unwrap();
         let vault_only = vec![
             site(ALPHA, vec![vault(&w.first), vault(&w.second)]),
             site(BETA, vec![vault(&w.first)]),
         ];
-        assert_eq!(w.dapp.connected_sites().unwrap(), vault_only, "{bytes}");
+        assert_eq!(w.dapp.connected_sites().unwrap(), vault_only, "{side:?}");
         let refused = w.dapp.revoke_origin(ALPHA.into(), None);
         assert_eq!(
             reason(refused.unwrap_err()),
             "Couldn't read your connected sites. Try again."
         );
-        let side = std::fs::read(w.dir.path().join("multisig-dapp.json")).unwrap();
-        assert_eq!(side, bytes.as_bytes(), "{bytes}");
+        let after = std::fs::read(w.dir.path().join("multisig-dapp.json")).unwrap();
+        assert_eq!(after, bytes, "{side:?}");
         assert_eq!(
             w.dapp.connected_sites().unwrap(),
             [site(BETA, vec![vault(&w.first)])],
-            "{bytes}"
+            "{side:?}"
         );
         assert_eq!(
             silent_accounts(&w, ALPHA),
