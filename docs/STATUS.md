@@ -120,7 +120,7 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     extension's own tests and Krusty's verifier.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
-    explains (it predates #1038's regeneration; #378 recopies it).
+    explains (now copied from #1229's merge, later than that check).
   - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
     `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
     relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
@@ -164,9 +164,8 @@ generator (a fixture is never written by hand):
 - P16: every PR here rests on unit tests ported from the extension's own.
 - Multisig class check: Bramble's catalog to carry `ARGENT_MULTISIG_CONTRACT.compiledClassHash`;
   until then `class_declared.rs`'s literal is the pin.
-- A10: the Bramble `connect` line (a switch to the active network answers `true`, to another
-  queues a card) is being added in `scripts/mobile-parity-dapp/connect.ts`; routing it through
-  `chain::switch_chain` in `dapp_connect_parity.rs` follows.
+- A10: done. The generator is Bramble #1229 (merged as `a13f314af`; the `connect` block's switch
+  lines); `dapp_connect_parity.rs` replays them through `chain::switch_chain`.
 
 Smaller follow-ups here:
 
@@ -198,8 +197,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283 (replayed by
   `multisig_signers_read_parity.rs`).
 - A9 Connected sites: #282.
-- A10 Switching to the current network: #279; the replay is draft #378, held for its generator
-  (Bramble #1229).
+- A10 Switching to the current network: #279; generator Bramble #1229, replayed by `dapp_connect_parity.rs`.
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
 - A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
