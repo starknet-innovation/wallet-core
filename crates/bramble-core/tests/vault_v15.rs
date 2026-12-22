@@ -6,6 +6,7 @@
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
+use crate::vault_migration::{fixture, unsealed};
 use crate::vault_v13_support as support;
 
 use std::sync::Arc;
@@ -102,6 +103,40 @@ fn a_protected_account_is_kept_and_the_vault_stays_at_15() {
     let mut expected = payload;
     expected["activeAccountId"] = id(5).into();
     assert_eq!(on_disk(&dir), expected);
+}
+
+/// `vault-v15-pq.json`: the extension's own service wrote an upgraded and a created SLH-DSA signer
+/// and a pending turn-on. It opens and stays at 15 (unlock rewrites nothing); the three accounts
+/// the maps name are kept as quantum protected, and the unprotected active one is operated.
+#[test]
+fn the_extensions_protected_vault_keeps_the_accounts_its_maps_name() {
+    let payload = unsealed(&fixture("vault-v15-pq.json"));
+    assert_eq!(payload["schemaVersion"], 15);
+    let keys =
+        |map: &str| -> Vec<String> { payload[map].as_object().unwrap().keys().cloned().collect() };
+    let named: Vec<String> = [keys("pqSigners"), keys("pqPending")].concat();
+    assert_eq!(named.len(), 3);
+    let (dir, core) = unlocked(15, &payload);
+    assert_eq!(on_disk(&dir), payload);
+    let listed: Vec<String> = core
+        .all_account_records()
+        .unwrap()
+        .into_iter()
+        .map(|record| record.id)
+        .collect();
+    assert_eq!(listed, vec![text(&payload["activeAccountId"])]);
+    let unusable = core.unusable_accounts().unwrap();
+    assert_eq!(unusable.len(), named.len());
+    for protected in &named {
+        let kept = unusable.iter().find(|a| &a.id == protected).unwrap();
+        assert_eq!(kept.reason, UnusableReason::QuantumProtected, "{protected}");
+        // A kept record is no account to the core: selecting it is refused as unknown, not as a
+        // storage failure (there is no protected-specific error).
+        assert!(matches!(
+            core.select_account(protected.clone()),
+            Err(CoreError::InvalidInput { reason }) if reason == "unknown account"
+        ));
+    }
 }
 
 /// A named change to a payload.
