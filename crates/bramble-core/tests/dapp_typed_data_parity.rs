@@ -35,46 +35,20 @@ const SEPOLIA: &str = "0x534e5f5345504f4c4941";
 const STRK: &str = "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 
 /// Where Krusty refuses what starknet.js hashes: the extension would sign, the core fails closed.
-const DEVIATIONS: &[(&str, &str)] = &[
-    (
-        "a message with an undeclared key",
-        "Krusty refuses an undeclared message key; starknet.js hashes past it",
-    ),
-    (
-        "domain fields in another order",
-        "Krusty hashes only its own domain order; starknet.js follows the declaration",
-    ),
-    (
-        "an enum, the unit variant",
-        "both accept and bind it, but for a selected `()` variant Krusty's hash is not \
-         starknet.js's (the payload variant agrees): the core would sign a different message \
-         hash than the extension for the same card",
-    ),
-];
+const DEVIATIONS: &[(&str, &str)] = &[(
+    "a message with an undeclared key",
+    "Krusty refuses an undeclared message key; starknet.js hashes past it",
+)];
 
 /// Where the core's outside-execution review parts from the extension's. None since Bramble
 /// #1038: both refuse a grant whose spender mimics a trusted address at signing.
 const OUTSIDE_DEVIATIONS: &[(&str, &str)] = &[];
 
 /// Where the core's sign card parts from the side panel's.
-const CARD_DEVIATIONS: &[(&str, &str)] = &[
-    (
-        "a message with an undeclared key",
-        "Krusty refuses the document, so the core shows no card; the extension shows one",
-    ),
-    (
-        "domain fields in another order",
-        "Krusty refuses the document, so the core shows no card; the extension shows one",
-    ),
-    (
-        "revision 1, a string",
-        "no ByteArray felt in the row: only Krusty's encoder computes it (krusty-kms #280)",
-    ),
-    (
-        "a merkletree of three struct leaves",
-        "no `root ⟨merkle root⟩` row: only Krusty's encoder computes it (krusty-kms #280)",
-    ),
-];
+const CARD_DEVIATIONS: &[(&str, &str)] = &[(
+    "a message with an undeclared key",
+    "Krusty refuses the document, so the core shows no card; the extension shows one",
+)];
 
 fn refusal(refused: TypedDataRefusal) -> &'static str {
     match refused {

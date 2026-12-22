@@ -92,10 +92,9 @@ const P_REV1_ATTACKER: &str = r#"{"domain":{"chainId":"SN_MAIN","name":"Bramble 
 // and the forged one is refused".
 #[test]
 fn revision_1_delimiter_injection_is_refused() {
-    // starknet.js hashes the two alike. Krusty's encoder does not: it hashes the forged half to
-    // another value, so the gate is the only defence in starknet.js and a second one here.
-    assert!(raw_hash(P_REV1_ATTACKER).is_some());
-    assert_ne!(raw_hash(P_REV1_ATTACKER), raw_hash(P_REV1_VICTIM));
+    // starknet.js hashes the two alike. Krusty refuses the forged half, so the gate is the only
+    // defence in starknet.js and the first of two here.
+    assert_eq!(raw_hash(P_REV1_ATTACKER), None);
     assert_eq!(hash(P_REV1_VICTIM), Ok(felt(H_REV1_VICTIM)));
     assert_eq!(hash(P_REV1_ATTACKER), Err(TypedDataRefusal::Invalid));
 }
@@ -209,9 +208,8 @@ const H_WITHOUT_LEGACY: &str = "0x60e9a763f427418a815ac3cb180e69fd86e0d18b564706
 #[test]
 fn the_legacy_domain_name_is_an_ordinary_struct() {
     assert!(accepts(P_WITH_LEGACY));
-    // starknet.js hashes it as `P_WITHOUT_LEGACY`; Krusty reads the domain type from
-    // `StarkNetDomain` whenever it is declared, and refuses.
-    assert_eq!(hash(P_WITH_LEGACY), Err(TypedDataRefusal::Unhashable));
+    // An unused declaration never reaches the hash.
+    assert_eq!(hash(P_WITH_LEGACY), Ok(felt(H_WITHOUT_LEGACY)));
     assert_eq!(hash(P_WITHOUT_LEGACY), Ok(felt(H_WITHOUT_LEGACY)));
 }
 

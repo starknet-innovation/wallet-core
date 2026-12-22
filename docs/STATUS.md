@@ -117,8 +117,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     signing time would catch it locally).
   - **P18 Post-quantum accounts**: the rest, in PLAN.md's order; mobile ships it behind
     `pq.accounts` (PLAN Decisions, 2026-12-16). Composite signing and the validation gas floor are
-    draft #381, held until a Krusty release signs Falcon-512 from crates.io (4.2.0's `pq-falcon`
-    needs Krusty's own `fn-dsa-sign` patch); then recovery records the signer, then turn on and
+    draft #381, held until a Krusty release signs Falcon-512 from crates.io (`pq-falcon`
+    still needs Krusty's own `fn-dsa-sign` patch in 4.3.0, whose `pq-falcon-keys` derives the
+    public keys alone); then recovery records the signer, then turn on and
     create.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
@@ -170,10 +171,9 @@ Smaller follow-ups here:
 
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
-- P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
-  `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
-  `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
-  starknet.js signs (fails closed).
+- P16 typed data: the card reads at most 16 merkle roots a document and refuses more, because each
+  asks Krusty to encode the whole document again. An undeclared message key is still refused where
+  starknet.js signs (fails closed, on purpose).
 - P8: when the extension defines its Ledger viewing-key ceremony (`ledger-strk20-typed-data-v1`),
   port it, Krusty deriving the key, before P15 runs on a Ledger account. Android USB later.
 - Process: the key-custody second review of #13, #19, #20, #22, #25 and #31 (`envelope.rs`,
