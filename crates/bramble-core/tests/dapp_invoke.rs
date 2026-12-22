@@ -171,6 +171,56 @@ fn a_refused_estimate_at_submit_is_not_the_persons_refusal() {
     );
 }
 
+/// The extension resolves the site's grant right before the invoke signs (`executeInvokeApproval`'s
+/// `resolveOriginAccount`): a grant revoked after the card was approved, while its review waits
+/// for Confirm, signs nothing and is the extension's execution error ("origin not connected"),
+/// not the person's refusal.
+#[test]
+fn a_grant_revoked_before_confirm_signs_nothing() {
+    let (_dir, core, dapp) = connected();
+    let card = pending(ask(
+        &dapp,
+        "wallet_addInvokeTransaction",
+        Some(&transfer(RECIPIENT)),
+        1,
+    ));
+    let plan = plan(dapp.approve_invoke(card.clone(), None, NOW));
+    let mut node = sepolia(true);
+    let first = plan.advance(StepReply::Start).unwrap();
+    assert_eq!(
+        run_until(&plan, &core, &mut node, first, never),
+        SendStep::Review
+    );
+    dapp.revoke_origin(SITE.into(), None).unwrap();
+    let step = plan.advance(StepReply::Confirm).unwrap();
+    assert_eq!(failure(step).code, bramble_core::SendFailureCode::Locked);
+    assert_eq!(plan.signatures_made(), 0);
+    assert_eq!(code(&dapp.settle_invoke(card)[0].reply), 163);
+}
+
+/// The same once Confirm's own check has passed: a grant revoked during the reads before the
+/// signature is caught by the signature's hold, and still answers UNKNOWN_ERROR.
+#[test]
+fn a_grant_revoked_after_confirm_before_the_signature_signs_nothing() {
+    let (_dir, core, dapp) = connected();
+    let card = pending(ask(
+        &dapp,
+        "wallet_addInvokeTransaction",
+        Some(&transfer(RECIPIENT)),
+        1,
+    ));
+    let plan = plan(dapp.approve_invoke(card.clone(), None, NOW));
+    let mut node = sepolia(true);
+    let first = plan.advance(StepReply::Start).unwrap();
+    run_until(&plan, &core, &mut node, first, never);
+    let step = plan.advance(StepReply::Confirm).unwrap();
+    dapp.revoke_origin(SITE.into(), None).unwrap();
+    let end = run_until(&plan, &core, &mut node, step, never);
+    assert_eq!(failure(end).code, bramble_core::SendFailureCode::Locked);
+    assert_eq!(plan.signatures_made(), 0);
+    assert_eq!(code(&dapp.settle_invoke(card)[0].reply), 163);
+}
+
 #[test]
 fn the_gates_refuse_before_any_card() {
     let (_dir, core, dapp) = connected();

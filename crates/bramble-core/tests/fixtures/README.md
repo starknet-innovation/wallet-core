@@ -10,7 +10,8 @@ every file must be listed, and its sha256 must match.
 
 All files: Bramble commit `caea553003905ee5a947fcde1772a125d93c620f` (`feature/mobile-wallet`, 2026-11-25, merging
 #1034). Against `aa9d9d1df` (the merge of `main` at v0.10.11) no file changed; four are new: G7i's
-`vault-v13-full.json`, `vault-v14.json` and `vault-v13-to-v14.json` (#1033) and G7h's
+`vault-v13-full.json`, `vault-v14.json` and `vault-v13-to-v14.json` (#1033; the last two since
+replaced, see the twenty-fifth exception) and G7h's
 `extension-gasless.jsonl` (#1034). Against the copy before that (`1771d951`) twelve files changed: the
 padded address labels of #884 (`accounts-parity-rules.json`, `portfolio-parity.jsonl`,
 `extension-transactions-presentation.json`, `extension-multisig-transactions.json`,
@@ -330,6 +331,19 @@ receipt reply through starknet.js; `wants`, `summary` and `read` the background'
 (a backfilled gasless row also taking the relayer's receipt fee) is asserted as a departure. Every
 address, amount and hash is made up but the tracked tokens and the pinned mainnet forwarder.
 
+A twenty-fifth exception: `vault-v15.json`, `vault-v15-pq.json` and `vault-v13-to-v15.json` (P7 and
+P18 at the extension's schema 15) come from Bramble `29ab4afcdcf8a86e2daf95dab76ad91311ebef0d`
+(`fixtures/vault-v15`, cut from `main` at `a13f314af`), which retires the generator's reduction of
+the service's v15 vault to v14 (`asV14`) and changes no other code; `vault-v13.json`,
+`vault-v13-imported.json` and `vault-v13-full.json` are byte-identical there. `vault-v15.json`
+replaces `vault-v14.json`: the same full wallet as the service writes it, with a turn-on that
+reverted, so both post-quantum maps are present and empty. `vault-v13-to-v15.json` replaces
+`vault-v13-to-v14.json`: the extension's unlock now writes 15, and mobile's writes 14
+(`vault_migration.rs` compares at 14). `vault-v15-pq.json` is a phrase wallet with OpenZeppelin
+indexes 0 to 2: an upgraded SLH-DSA signer on 0, a pending SLH-DSA turn-on on 1 (placeholder hash
+and time, nothing broadcast), a created SLH-DSA account, and 2 active and unprotected
+(`vault_v15.rs`: the two signers' accounts operated, the pending one kept as `QuantumProtected`).
+
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
 `c5b655ac5f84537d5e0042094141cf1dff10de62`). Its generator, `scripts/mobile-strk20-activity.ts`,
@@ -430,8 +444,9 @@ it.
 | `extension-address-import.jsonl` | `mobile-parity-address-import/` | `072244839e15dea14e0cdf6f87388fd0d1165fd33e68a6c35eda56d74dda9d3a` |
 | `extension-strk20-shadow-ops.jsonl` | `generate-mobile-privacy-vectors.ts` (`mobile-strk20-shadow-ops.ts`) | `9522fbe456b0a42ca1d3cd96179be4f2643dc99affde8a913426ce236c9b8704` |
 | `vault-v13-full.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `fc436cfa55d752a8782112a42b5d08632bcef69f736310823fd8e0f1d8434834` |
-| `vault-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `97a437888e92569c45b810d757633506bb971fd9f9f91199ec8bfe05f4e01a5b` |
-| `vault-v13-to-v14.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `58e4671a1ebe15bef6159df851211390de48c11b42537c8d6fb2e70290067565` |
+| `vault-v15.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `7876de5105e9444b0c0fb67290d13a447294456fca2e71fbb1e1d0398e724d2f` |
+| `vault-v15-pq.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `6cb0cca5d060039f2013b8785b0e2cce023b1f54e14650c1d619c6be36da19c5` |
+| `vault-v13-to-v15.json` | `generate-mobile-parity-vectors.ts` (`mobile-parity-vault-full.ts`) | `768b8a8caf26a1fdba6b01f0a0952cc098e676cd6f34d78962909bb8027af895` |
 | `extension-gasless.jsonl` | `mobile-parity-gasless/` | `132ec025a3cb27938f69e610f20eff25a241795f784da924f99a86002e5f48df` |
 | `extension-dapp.jsonl` | `mobile-parity-dapp/` | `6dca21b487b810693936b581fd49fc869865f8d9daa1795e9e66f6c54411839d` |
 | `extension-nfts.jsonl` | `mobile-parity-nfts/` | `673e7ce15a760dec337c511a21507aac8201669cb239939c4b63a9faf47291fa` |
@@ -489,9 +504,10 @@ front),
 `allowances_log_parity.rs`, its `scan` and `tracked` transcripts `allowances_scan_parity.rs`),
 `extension-swap.jsonl` (`swap_parity.rs`; an accepted build's `executed` reply is the extension's
 submit, which no test reads), `extension-staking.jsonl` (`staking_parity.rs`, and its `action`
-block `staking_action_parity.rs`), `vault-v13-full.json`, `vault-v14.json` and
-`vault-v13-to-v14.json` (`vault_migration.rs`: each payload against its sealed copy, the first two
-written back unchanged, and unlocking the migration's input writing back its output), and `extension-ledger.jsonl`
+block `staking_action_parity.rs`), `vault-v13-full.json`, `vault-v15.json` and
+`vault-v13-to-v15.json` (`vault_migration.rs`: each payload against its sealed copy, the first two
+written back unchanged, and unlocking the migration's input writing back its output at 14),
+`vault-v15-pq.json` (`vault_v15.rs`: opened at 15, its signers' accounts operated and its pending one kept), and `extension-ledger.jsonl`
 (`ledger_parity.rs`: the readers, `DeviceSigning`, `KeyEnumeration`, `Plan::with_device` and,
 under `mobile`, `LedgerKeyReader` with `ledger_account_candidates`), and
 `extension-gasless.jsonl` (every line: `gasless_parity.rs` its `hash`, `review` and `offers`

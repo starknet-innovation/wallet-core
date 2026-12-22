@@ -6,6 +6,7 @@
 //! generation it was prepared in. Its `PlanHost` (`plan_host.rs`) connects session checks,
 //! signing, activity observation and explorer links to Bramble.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use wallet_core::accounts::pq::PqSigner;
@@ -14,11 +15,12 @@ use wallet_core::allowances::retention::Ranking;
 use wallet_core::gasless::CheckedQuote;
 use wallet_core::history::activity::{RelayExecution, UserFee};
 use wallet_core::history::activity_rules::{price_json, relay_json, user_fee_json};
-use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, Plan, PlanHost};
+use wallet_core::send::plan::{Kind, PendingRecord, Plan, PlanHost};
 use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
 
+use self::plan_row::row;
 use super::gasless_sign::GaslessRun;
 use super::types::{
     ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
@@ -78,12 +80,18 @@ pub struct TransferPlan {
     /// What a batch's allowance changes are evicted by (`allowances::ranking`).
     ranking: Ranking,
     maturity: Option<MaturityAccess>,
+    /// The site whose grant must still name `account_id` whenever the plan checks its session
+    /// and signs (`resolveOriginAccount` before the extension's invoke signs); `None` for the
+    /// wallet's own sends.
     pub(crate) dapp_origin: Option<String>,
     /// The signer a protected account's plan was prepared with (P18): its signatures are the
     /// composite, each half asked under that signer (`plan_sign_protected`, `plan_sign_pq`).
     pub(crate) pq: Option<PqSigner>,
     /// Where a gasless send taken from this plan stands (`gasless_sign.rs`).
     pub(super) gasless_run: Mutex<GaslessRun>,
+    /// Set when a session check found the session current but the site's grant gone, so the
+    /// page is answered as the extension answers "origin not connected".
+    pub(super) grant_lost: AtomicBool,
 }
 
 impl TransferPlan {
@@ -106,9 +114,23 @@ impl TransferPlan {
         plan: Plan,
         ranking: Ranking,
     ) -> Arc<Self> {
+        let account_id = acting.account_id.clone();
+        Self::build(core, acting, plan, ranking, account_id, None)
+    }
+
+    /// The one constructor: `signer` signs, `account_id` is what activity and `dapp_origin`'s
+    /// grant are scoped to.
+    fn build(
+        core: &Arc<WalletCore>,
+        signer: PlanAccount,
+        plan: Plan,
+        ranking: Ranking,
+        account_id: String,
+        dapp_origin: Option<String>,
+    ) -> Arc<Self> {
         // A Ledger account signs on its device, never through `sign_for_plan`, whoever built the
         // plan (a multisig deployment's deployer too).
-        let plan = match acting.device {
+        let plan = match signer.device {
             Some((device, index)) => plan.with_device(device, index),
             None => plan,
         };
@@ -123,17 +145,32 @@ impl TransferPlan {
         Arc::new(Self {
             pq,
             core: Arc::downgrade(core),
-            signer_id: acting.account_id.clone(),
-            account_id: acting.account_id,
-            network: acting.network,
-            generation: acting.generation,
+            signer_id: signer.account_id,
+            account_id,
+            network: signer.network,
+            generation: signer.generation,
             plan: Mutex::new(plan),
             prices: Mutex::new(None),
             ranking,
             maturity,
-            dapp_origin: None,
+            dapp_origin,
             gasless_run: Mutex::new(GaslessRun::Idle),
+            grant_lost: AtomicBool::new(false),
         })
+    }
+
+    /// A site's invoke from a vault account (`DappSession::approve_invoke`): its grant is checked
+    /// again before every signature, as the multisig's is.
+    pub(crate) fn for_site(
+        core: &Arc<WalletCore>,
+        acting: PlanAccount,
+        kind: Kind,
+        origin: &str,
+        ranking: Ranking,
+    ) -> Arc<Self> {
+        let plan = Plan::new(acting.account.clone(), kind, SEND_POLICY);
+        let account_id = acting.account_id.clone();
+        Self::build(core, acting, plan, ranking, account_id, Some(origin.into()))
     }
 
     /// A threshold-1 multisig's dapp invoke (`dapp_multisig_invoke`): signed by `member`, its
@@ -146,15 +183,14 @@ impl TransferPlan {
         origin: &str,
         ranking: Ranking,
     ) -> Arc<Self> {
-        let mut built = Self::with_plan(core, member, plan, ranking);
-        // Just built: nothing else holds it yet.
-        if let Some(inner) = Arc::get_mut(&mut built) {
-            inner.account_id = multisig_id;
-            inner.dapp_origin = Some(origin.into());
-        } else {
-            built.close();
-        }
-        built
+        Self::build(
+            core,
+            member,
+            plan,
+            ranking,
+            multisig_id,
+            Some(origin.into()),
+        )
     }
 
     pub(super) fn lock_plan(&self) -> MutexGuard<'_, Plan> {
@@ -362,112 +398,7 @@ impl TransferPlan {
     }
 }
 
-/// What a pending record's row names: its kind, amount, counterparty, token symbol, token
-/// address, and whether it moves value out. Only a public send does (`transfer-ops.ts`); a
-/// batch's row names a token without a direction, as the extension's swap and staking rows do,
-/// and a payee only when its builder named one (an NFT send's, `nft-transfer-submit.ts`).
-fn row(kind: PendingKind) -> (ActivityKind, Text, Text, Text, Text, bool) {
-    match kind {
-        PendingKind::Transfer {
-            amount,
-            recipient,
-            symbol,
-            token_address,
-        } => (
-            ActivityKind::Transfer,
-            Some(amount),
-            Some(felt::canonical(&recipient)),
-            Some(symbol),
-            Some(felt::canonical(&token_address)),
-            true,
-        ),
-        PendingKind::Invoke {
-            asset,
-            counterparty,
-        } => {
-            let counterparty = counterparty.map(|payee| felt::canonical(&payee));
-            match asset {
-                Some(asset) => (
-                    ActivityKind::Invoke,
-                    asset.amount,
-                    counterparty,
-                    Some(asset.symbol),
-                    Some(felt::canonical(&asset.token_address)),
-                    false,
-                ),
-                None => (ActivityKind::Invoke, None, counterparty, None, None, false),
-            }
-        }
-        PendingKind::Deployment => (ActivityKind::Deploy, None, None, None, None, false),
-    }
-}
-
-type Text = Option<String>;
-
 #[path = "plan_host.rs"]
 mod plan_host;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wallet_core::send::plan::ActivityAsset;
-
-    #[test]
-    fn a_batchs_row_names_its_token_without_a_direction_and_a_send_moves_value_out() {
-        let token = Felt::from(0x51u8);
-        let swap = PendingKind::Invoke {
-            asset: Some(ActivityAsset {
-                amount: Some("0.01".into()),
-                symbol: "ETH".into(),
-                token_address: token,
-            }),
-            counterparty: None,
-        };
-        let address = Some(felt::canonical(&token));
-        assert_eq!(
-            row(swap),
-            (
-                ActivityKind::Invoke,
-                Some("0.01".into()),
-                None,
-                Some("ETH".into()),
-                address.clone(),
-                false
-            )
-        );
-        let send = PendingKind::Transfer {
-            amount: "1.5".into(),
-            recipient: Felt::from(0x7u8),
-            symbol: "STRK".into(),
-            token_address: token,
-        };
-        let (kind, .., sent_token, outgoing) = row(send);
-        assert_eq!(
-            (kind, sent_token, outgoing),
-            (ActivityKind::Transfer, address, true)
-        );
-        let bare = PendingKind::Invoke {
-            asset: None,
-            counterparty: None,
-        };
-        assert_eq!(
-            row(bare),
-            (ActivityKind::Invoke, None, None, None, None, false)
-        );
-        let nft = PendingKind::Invoke {
-            asset: None,
-            counterparty: Some(Felt::from(0x7u8)),
-        };
-        assert_eq!(
-            row(nft),
-            (
-                ActivityKind::Invoke,
-                None,
-                Some("0x7".into()),
-                None,
-                None,
-                false
-            )
-        );
-    }
-}
+#[path = "plan_row.rs"]
+mod plan_row;
