@@ -27,7 +27,7 @@ Decisions (2026-11-09 unless dated):
 - UniFFI for every binding, including JavaScript through `uniffi-bindgen-react-native`'s `wasm2`
   flavour. That tool is pre-production; the Rust surface does not depend on it, so the JS layer can
   move to wasm-bindgen directly (or whatever UniFFI's own JS backend becomes) without touching Rust.
-- Krusty KMS is compiled in (`krusty-kms =4.2.0`, bumped for `verify_nostr_event`, #337). The extension drops
+- Krusty KMS is compiled in (`krusty-kms =4.3.0`, bumped for `encode_typed_data_value`). The extension drops
   `@starknetfoundation/krusty-kms-wasm`; one Krusty, one pin, checked by `core_info()`.
 - `starknet-types-core` stays at `=0.2.4`, the version Krusty builds on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It
@@ -656,7 +656,7 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   (`0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754` on Mainnet and Sepolia; `LEGACY_SEPOLIA_PQ_CLASS` still discovered and signed
   for), schemes 1 SLH-DSA-BLAKE2s-128s and 2 Falcon-512, modes hybrid and PQ-only; a signature is
   `[1, scheme, (r, s if hybrid), ...pq]` at fixed per-scheme lengths. Krusty already has the
-  signers (`pq_account`, `krusty-kms =4.2.0`; Falcon needs its `pq-falcon` feature, whose `fn-dsa`
+  signers (`pq_account`, `krusty-kms =4.3.0`; Falcon signing needs its `pq-falcon` feature, whose `fn-dsa`
   crates are new dependencies to justify). Proposed split, in landing order:
   - *Vault v15, first and on its own (done, #353).* The extension now writes `schemaVersion` 15 (optional
     `pqSigners` and `pqPending` maps keyed by account id, public data only, accepted only on the
