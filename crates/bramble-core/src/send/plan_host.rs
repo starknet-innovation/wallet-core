@@ -67,7 +67,7 @@ impl PlanHost for TransferPlan {
         .unwrap_or(false)
     }
 
-    /// `plan_sign` checks the generation under the session mutex on every call, so a lock after
+    /// `plan_sign_scoped` checks the generation under the session mutex on every call, so a lock after
     /// Confirm refuses the deployment, the invoke after a deployment wait, and Braavos's review
     /// estimate alike, not only Confirm.
     /// A protected account's plan (P18) asks for its composite's Stark half here.

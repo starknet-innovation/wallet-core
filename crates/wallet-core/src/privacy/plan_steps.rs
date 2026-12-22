@@ -88,11 +88,21 @@ impl PrivacyReadPlan {
         body: &str,
         now_ms: u64,
     ) -> PrivacyStep {
-        let unchecked = PrivacyFailure::RegistrationUnchecked;
         let registered = match call_felts(answer(body, id)).as_deref() {
             Ok([registered]) => *registered,
-            _ => return self.retry_or(Read::PoolKey, unchecked),
+            _ => return self.retry_or(Read::PoolKey, PrivacyFailure::RegistrationUnchecked),
         };
+        self.check_registration(host, registered, now_ms)
+    }
+
+    /// Compares a read (or remembered) pool key with this wallet's own; only a match is
+    /// remembered, so another wallet's key is read and refused afresh every time.
+    pub(crate) fn check_registration(
+        &mut self,
+        host: &dyn PrivacyHost,
+        registered: Felt,
+        now_ms: u64,
+    ) -> PrivacyStep {
         if registered != Felt::ZERO {
             let Some(key) = self.viewing_key(host) else {
                 return self.fail(PrivacyFailure::Locked);
@@ -105,11 +115,19 @@ impl PrivacyReadPlan {
                 Some(own) if foreign_registration(&registered, &own) => {
                     return self.fail(PrivacyFailure::OtherWallet)
                 }
-                Some(_) => {}
-                None => return self.retry_or(Read::PoolKey, unchecked),
+                Some(_) => {
+                    let pool = felt::canonical(&self.route.pool);
+                    host.remember_pool_key(&self.chain_id, &pool, &self.address, registered);
+                }
+                None => return self.retry_or(Read::PoolKey, PrivacyFailure::RegistrationUnchecked),
             }
         }
         self.begin(host, Read::Preflight, now_ms)
+    }
+
+    pub(crate) fn remembered_pool_key(&self, host: &dyn PrivacyHost) -> Option<Felt> {
+        let pool = felt::canonical(&self.route.pool);
+        host.remembered_pool_key(&self.chain_id, &pool, &self.address)
     }
 
     /// Asks the wallet for the key, scoped to this plan's chain and pool; `None` once locked.

@@ -161,7 +161,12 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   steps. After each step the host handles, call `settle_invoke(approval_id)`. It returns
   nothing while the plan runs, then the page's answer: `{ transaction_hash }` once the node
   accepted it, USER_REFUSED_OP if the plan closed with nothing signed, UNKNOWN_ERROR if it
-  closed after.
+  closed after. At the review, `plan.gasless_offers(...)` offers paying the fee in another
+  token exactly as for a transfer (Mainnet, deployed, STRK short of the fee plus the STRK the
+  calls spend; never a pool batch). Once the person chooses one, the plan is closed and the
+  `GaslessFee` runs the submission; `settle_invoke` waits for it, then answers the relay's
+  `{ transaction_hash }`, or UNKNOWN_ERROR if it was refused or lost (it never falls back to
+  STRK).
 - **STRK20 approvals.** Show the origin and the reviewed account. On a
   registration card, disclose that registration publicly links the account and its viewing
   public key. On a balances card, show the requested tokens or that an empty list means all

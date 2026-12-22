@@ -414,23 +414,8 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
             panic!("expected a proof submit request, got {step:?}");
         };
         if is_write {
-            let journal = sender
-                .data_dir()
-                .join(wallet_core::send::maturity_store::MATURITY_FILE);
-            assert!(journal.exists());
-            let request: Value = serde_json::from_str(&body).unwrap();
-            assert_eq!(request["params"]["invoke_transaction"]["proof"], "cHJvb2Y=");
-            assert!(matches!(
-                submit
-                    .advance(StepReply::TransportFailure {
-                        id: rpc_id,
-                        now_ms: NOW
-                    })
-                    .unwrap(),
-                Step::Failed {
-                    failure: crate::MultisigTxFailure::SubmissionIndeterminate
-                }
-            ));
+            use super::callsets_lifecycle_tests::a_lost_write_holds_the_scope as lost;
+            lost(pair, sender, &id, (&submit, rpc_id, &body));
             break;
         }
         let result = match purpose {
@@ -443,7 +428,6 @@ fn account_approval(pair: &Pair, sender: &Arc<WalletCore>, callset: &str) {
         };
         step = submit.advance(tx_reply(rpc_id, result)).unwrap();
     }
-
     super::callsets_refresh_tests::a_refresh_journals_a_proof_found_on_chain(pair, &id);
     let restarted = new_core(&pair.dirs[0]);
     restarted.unlock(PASSWORD.into()).unwrap();

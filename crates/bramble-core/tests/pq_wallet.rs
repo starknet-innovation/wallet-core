@@ -12,7 +12,11 @@ use crate::vault_v13_support::{fixture, full, text};
 use std::sync::Arc;
 
 use bramble_core::testing::seal_container_vault;
-use bramble_core::{NetworkId, SendStep, StepReply, TransferRequest, UnusableReason, WalletCore};
+use bramble_core::{
+    DappReply, DappSession, NetworkId, SendStep, StepReply, TokenPreferences, TransferRequest,
+    UnusableReason, WalletCore,
+};
+use common::dapp::{code, typed_data, SITE};
 use common::{core, PASSWORD};
 use serde_json::{json, Value};
 use starknet_wallet_core::accounts::pq::{self, PqScheme};
@@ -75,6 +79,34 @@ fn a_signer_the_phrase_derives_is_operated_and_signs_nothing_stark_only() {
     assert!(core
         .sign_hash_for_account(account_0(), "0x1".into())
         .is_err());
+}
+
+/// A typed-data request for account 0 from `SITE`, which the vault already grants it.
+fn sign_request(core: &Arc<WalletCore>) -> DappReply {
+    core.select_account(account_0()).unwrap();
+    let document = typed_data("SN_MAIN", "Mail");
+    DappSession::new(core.clone(), TokenPreferences::new(None))
+        .request(
+            SITE.into(),
+            "wallet_signTypedData".into(),
+            Some(format!(r#"{{"typed_data":{document}}}"#)),
+            NetworkId::Mainnet,
+            1,
+        )
+        .unwrap()
+}
+
+/// SNIP-12 with the composite is not ported: the site is refused at once, not after a card whose
+/// approval could sign nothing.
+#[test]
+fn a_protected_accounts_typed_data_is_refused_before_a_card() {
+    let (_dir, core) = unlocked(&with_signer(slh_signer(1, 0)));
+    assert_eq!(code(&sign_request(&core)), 163);
+    // The same account unprotected gets its card.
+    let mut plain = full();
+    plain["schemaVersion"] = 15.into();
+    let (_dir, core) = unlocked(&plain);
+    assert!(matches!(sign_request(&core), DappReply::Pending { .. }));
 }
 
 #[test]

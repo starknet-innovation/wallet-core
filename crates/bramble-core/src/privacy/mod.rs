@@ -296,11 +296,26 @@ impl From<spend_types::Strk20SpendKind> for Strk20Write {
     }
 }
 
+/// What a core keeps for STRK20 privacy across plans, in memory only.
+pub(crate) struct CoreState {
+    pub capabilities: std::sync::Mutex<PrivacyCapabilities>,
+    pub pool_keys: plan::PoolKeys,
+}
+
+impl Default for CoreState {
+    fn default() -> Self {
+        Self {
+            capabilities: std::sync::Mutex::new(wallet_core::privacy::CAPABILITIES),
+            pool_keys: plan::PoolKeys::default(),
+        }
+    }
+}
+
 impl crate::WalletCore {
-    /// Whether this core accepts `write`: its `privacy_capabilities`, the shared core's
+    /// Whether this core accepts `write`: its `privacy.capabilities`, the shared core's
     /// `CAPABILITIES` unless a test hook (`testing::set_capabilities`) replaced them.
     pub(crate) fn strk20_allows(&self, write: Strk20Write) -> bool {
-        write.allowed(*crate::wallet::guard(&self.privacy_capabilities))
+        write.allowed(*crate::wallet::guard(&self.privacy.capabilities))
     }
 
     /// Sets the capabilities when `debug`; refuses, changing nothing, otherwise.
@@ -314,7 +329,7 @@ impl crate::WalletCore {
                 reason: "privacy capability overrides are debug-only".into(),
             });
         }
-        *crate::wallet::guard(&self.privacy_capabilities) = capabilities;
+        *crate::wallet::guard(&self.privacy.capabilities) = capabilities;
         Ok(())
     }
 
@@ -335,7 +350,7 @@ impl WalletCore {
     /// `debug_set_privacy_capabilities` replaced them. Hosts gate write screens on this, so app
     /// and core agree.
     pub fn strk20_capabilities(&self) -> PrivacyCapabilities {
-        *crate::wallet::guard(&self.privacy_capabilities)
+        *crate::wallet::guard(&self.privacy.capabilities)
     }
 
     /// DEBUG builds of the core only (`debug_assertions`): replaces the STRK20 writes this core
@@ -362,7 +377,7 @@ pub mod testing {
     /// Replaces the STRK20 writes `core` accepts, which production takes from the shared core's
     /// `CAPABILITIES` (all off until a mainnet smoke passes), so tests can drive the writes.
     pub fn set_capabilities(core: &crate::WalletCore, capabilities: super::PrivacyCapabilities) {
-        *crate::wallet::guard(&core.privacy_capabilities) = capabilities;
+        *crate::wallet::guard(&core.privacy.capabilities) = capabilities;
     }
 
     /// Every STRK20 write on.

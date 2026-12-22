@@ -18,6 +18,8 @@ use crate::{contacts, coordination, felt, CoreError, NetworkId, WalletCore};
 
 pub(crate) mod account_intent;
 mod prepare;
+mod prior;
+use prior::{check_prior, prior_in_flight};
 pub(crate) mod proof_record;
 pub(crate) mod relay_invite;
 mod relay_round;
@@ -35,7 +37,7 @@ mod wire;
 mod wire_parity_tests;
 pub(crate) use prepare::RelayTerms;
 pub use prepare::Strk20CallSetPreparation;
-pub(crate) use store::FILE;
+pub(crate) use store::{has_live_relay, FILE};
 use store::{Row, Store};
 pub(crate) use wire::Authorization;
 pub use wire::Strk20CallSetKind;

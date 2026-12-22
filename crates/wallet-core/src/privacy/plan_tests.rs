@@ -1,6 +1,8 @@
 //! The read's pool-key step (`resolvePrivacyContext` → `strk20RegistrationBlock`): another
 //! wallet's key ends the read before any key-bearing body; zero and this wallet's key continue.
 
+use std::cell::Cell;
+
 use super::*;
 use crate::catalog::testing::networks;
 use crate::felt;
@@ -27,6 +29,22 @@ fn plan() -> PrivacyReadPlan {
     PrivacyReadPlan::new(&network, "acct".into(), ADDRESS, mainnet(false), limits()).unwrap()
 }
 
+/// A host that remembers a matched pool key, as `bramble-core`'s `WalletCore` does.
+#[derive(Default)]
+struct Remembering(Cell<Option<Felt>>);
+
+impl PrivacyHost for Remembering {
+    fn viewing_key(&self, _: &str, _: &str) -> Option<SecretFelt> {
+        Some(SecretFelt::new(VIEWING_KEY))
+    }
+    fn remembered_pool_key(&self, _: &str, _: &str, address: &Felt) -> Option<Felt> {
+        self.0.get().filter(|_| *address == ADDRESS)
+    }
+    fn remember_pool_key(&self, _: &str, _: &str, _: &Felt, key: Felt) {
+        self.0.set(Some(key));
+    }
+}
+
 fn rpc(id: u64, result: &str) -> PrivacyReply {
     PrivacyReply::Rpc {
         id,
@@ -35,18 +53,21 @@ fn rpc(id: u64, result: &str) -> PrivacyReply {
     }
 }
 
-/// Drives the chain read and returns the pool-key request.
-fn pool_key_step(plan: &mut PrivacyReadPlan) -> (u64, String) {
+/// Starts a read and answers the chain id: the step that follows it.
+fn after_chain(plan: &mut PrivacyReadPlan, host: &dyn PrivacyHost) -> PrivacyStep {
     let PrivacyStep::Rpc { id, .. } = plan
-        .advance(&Host, PrivacyReply::Start { now_ms: 0 })
+        .advance(host, PrivacyReply::Start { now_ms: 0 })
         .unwrap()
     else {
         panic!("expected the chain read");
     };
-    match plan
-        .advance(&Host, rpc(id, r#""0x534e5f4d41494e""#))
+    plan.advance(host, rpc(id, r#""0x534e5f4d41494e""#))
         .unwrap()
-    {
+}
+
+/// Drives the chain read and returns the pool-key request.
+fn pool_key_step(plan: &mut PrivacyReadPlan) -> (u64, String) {
+    match after_chain(plan, &Host) {
         PrivacyStep::Rpc {
             id,
             body,
@@ -54,6 +75,61 @@ fn pool_key_step(plan: &mut PrivacyReadPlan) -> (u64, String) {
         } => (id, body),
         other => panic!("expected the pool-key read, got {other:?}"),
     }
+}
+
+fn is_preflight(step: &PrivacyStep) -> bool {
+    matches!(
+        step,
+        PrivacyStep::Post {
+            purpose: PrivacyPurpose::PreflightCheck,
+            ..
+        }
+    )
+}
+
+/// Answers the pool-key read of a fresh plan with `registered`.
+fn read_with(host: &Remembering, registered: &str) -> PrivacyStep {
+    let mut plan = plan();
+    let PrivacyStep::Rpc {
+        id,
+        purpose: PrivacyPurpose::PoolKey,
+        ..
+    } = after_chain(&mut plan, host)
+    else {
+        panic!("expected the pool-key read");
+    };
+    plan.advance(host, rpc(id, &format!(r#"["{registered}"]"#)))
+        .unwrap()
+}
+
+#[test]
+fn a_remembered_own_key_skips_the_next_reads_pool_key_fetch() {
+    let host = Remembering::default();
+    assert!(is_preflight(&read_with(&host, &own_key())));
+    assert_eq!(host.0.get(), felt::parse(&own_key()));
+    // The next read goes from the chain id straight to the preflight.
+    assert!(is_preflight(&after_chain(&mut plan(), &host)));
+}
+
+#[test]
+fn another_wallets_or_a_zero_key_is_not_remembered() {
+    let host = Remembering::default();
+    assert_eq!(
+        read_with(&host, "0x999"),
+        PrivacyStep::Failed {
+            failure: PrivacyFailure::OtherWallet
+        }
+    );
+    assert!(is_preflight(&read_with(&host, "0x0")));
+    assert_eq!(host.0.get(), None);
+    // A remembered key that no longer matches the wallet's own is still refused.
+    host.0.set(Some(Felt::from(0x999_u64)));
+    assert_eq!(
+        after_chain(&mut plan(), &host),
+        PrivacyStep::Failed {
+            failure: PrivacyFailure::OtherWallet
+        }
+    );
 }
 
 #[test]
@@ -85,16 +161,7 @@ fn a_zero_or_own_key_continues_to_the_preflight() {
         let step = plan
             .advance(&Host, rpc(id, &format!(r#"["{registered}"]"#)))
             .unwrap();
-        assert!(
-            matches!(
-                step,
-                PrivacyStep::Post {
-                    purpose: PrivacyPurpose::PreflightCheck,
-                    ..
-                }
-            ),
-            "{registered}: {step:?}"
-        );
+        assert!(is_preflight(&step), "{registered}: {step:?}");
     }
 }
 

@@ -68,6 +68,8 @@ pub struct Invoke {
     pub(crate) activity_summary: Option<String>,
     pub(crate) activity_asset: Option<ActivityAsset>,
     pub(crate) activity_counterparty: Option<Felt>,
+    /// The site that asked for the batch (`with_dapp_origin`); `None` for the wallet's own.
+    pub(crate) dapp_origin: Option<String>,
     pub(crate) allowances: Vec<AllowanceChange>,
     pub(crate) fee_balance: Option<U256>,
     pub(crate) proof: Option<ProofSubmission>,
@@ -272,6 +274,7 @@ impl Invoke {
             activity_summary: None,
             activity_asset: None,
             activity_counterparty: None,
+            dapp_origin: None,
             allowances,
             fee_balance: None,
             proof: None,
@@ -323,22 +326,6 @@ impl Invoke {
         self
     }
 
-    /// Respells the first call's review line, for the crate's own builders whose extension
-    /// counterpart reviewed calldata it had already compiled (an NFT send). The batch line follows.
-    #[must_use]
-    pub(crate) fn with_first_call_summary(mut self, summary: String) -> Self {
-        if let Some(call) = self.reviewed.first_mut() {
-            call.summary = summary;
-        }
-        let summaries: Vec<&str> = self
-            .reviewed
-            .iter()
-            .map(|call| call.summary.as_str())
-            .collect();
-        self.summary = batch_line(&summaries, MAX_SUMMARY_LENGTH, "");
-        self
-    }
-
     /// Names the payee of the activity row, for the wallet's own builders (an NFT send, a STRK20
     /// shield to someone else): a dapp's batch names none.
     #[must_use]
@@ -376,13 +363,15 @@ impl Invoke {
     }
 
     /// The activity text of a dapp's batch: `<origin> submitted N call(s)`, N this batch's own
-    /// count and the origin as `activityOrigin` cuts it. `origin` is the one the wallet saw the
+    /// count and the origin as `activityOrigin` cuts it; the origin is kept whole, for the relay
+    /// row a gasless fee files (`plan_gasless`). `origin` is the one the wallet saw the
     /// request come from, never a name the dapp gave itself.
     #[must_use]
-    pub fn with_dapp_origin(self, origin: &str) -> Self {
+    pub fn with_dapp_origin(mut self, origin: &str) -> Self {
         let count = self.calls.len();
         let plural = if count == 1 { "" } else { "s" };
         let text = format!("{} submitted {count} call{plural}", activity_origin(origin));
+        self.dapp_origin = Some(origin.into());
         self.with_activity_summary(&text)
     }
 

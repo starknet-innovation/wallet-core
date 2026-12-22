@@ -3,7 +3,8 @@
 //! `refreshMultisigStrk20` → `retireIntent`). Driven from `account_approval`, on the proposer's
 //! restarted core, right after the registration's intent `intent` was proposed from `callset`.
 
-use super::callsets_tests::{estimates, hold, tx_reply};
+use super::callsets_tests::{estimates, finish_state, hold, tx_reply};
+use super::multisig_relay_tests::{in_flight, unresolved};
 use super::*;
 use crate::{MultisigTxStep as Step, RpcPurpose, StepReply};
 use crate::{PrivacyReply, Strk20ProofError, Strk20ProofPurpose, Strk20ProofStep};
@@ -247,4 +248,40 @@ pub(super) fn a_sent_intent_keeps_its_callset(pair: &Pair, callset: &str, intent
         .is_err());
     let card = card(pair, &core, callset).unwrap();
     assert_eq!(card.proposed_intent_id.as_deref(), Some(intent));
+}
+
+/// The proof's write, sent from `submit` as `body`, is lost: the journal and the proof were
+/// written first. Submitting `intent` again is refused as in flight while the write is live, and
+/// once its outcome is unknown, as an earlier write the person may unlock.
+pub(super) fn a_lost_write_holds_the_scope(
+    pair: &Pair,
+    sender: &Arc<WalletCore>,
+    intent: &str,
+    (submit, id, body): (&crate::MultisigSubmission, u64, &str),
+) {
+    let journal = sender
+        .data_dir()
+        .join(wallet_core::send::maturity_store::MATURITY_FILE);
+    assert!(journal.exists());
+    let request: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(request["params"]["invoke_transaction"]["proof"], "cHJvb2Y=");
+    let again = || {
+        let read = sender.multisig_intent_read(intent.into(), NOW).unwrap();
+        finish_state(&read, &pair.guids, "0x0");
+        sender
+            .clone()
+            .submit_multisig_intent(intent.into(), read)
+            .map(drop)
+    };
+    let live = again();
+    assert!(in_flight(&live), "{live:?}");
+    let lost = submit.advance(StepReply::TransportFailure { id, now_ms: NOW });
+    assert!(matches!(
+        lost.unwrap(),
+        Step::Failed {
+            failure: crate::MultisigTxFailure::SubmissionIndeterminate
+        }
+    ));
+    let held = again();
+    assert!(unresolved(&held), "{held:?}");
 }
