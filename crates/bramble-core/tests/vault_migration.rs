@@ -1,9 +1,11 @@
 //! P7 migrate, against G7b: the full wallet the extension's own vault service wrote at 13
-//! (`vault-v13-full.json`) and at 14 (`vault-v14.json`), and the 13→14 migration its unlock runs
-//! (`vault-v13-to-v14.json`: the v13 input and what `readMigratedVault` wrote back). The
-//! extension's step is the version alone (`schema/migrations.ts`, `fromVersion: 13`); every
-//! collection, a kept one's included, survives as it was. Payloads are compared as JSON values:
-//! the ciphertexts differ by design (each seal draws its own IV and salt).
+//! (`vault-v13-full.json`) and at 15 (`vault-v15.json`), and the migration its unlock runs
+//! (`vault-v13-to-v15.json`: the v13 input and what `readMigratedVault` wrote back). The
+//! extension's steps are the version alone (`schema/migrations.ts`, `fromVersion: 13` and `14`);
+//! every collection, a kept one's included, survives as it was. Mobile raises a v13 vault to 14,
+//! not 15 (`NEW_VAULT_SCHEMA`, PLAN.md P7), so its write-back is the extension's output at 14.
+//! Payloads are compared as JSON values: the ciphertexts differ by design (each seal draws its own
+//! IV and salt).
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -16,13 +18,13 @@ use common::{core, PASSWORD};
 use serde_json::Value;
 use starknet_wallet_core::envelope::{open, Envelope};
 
-fn fixture(name: &str) -> Value {
+pub(crate) fn fixture(name: &str) -> Value {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// The payload the extension sealed in `case`, checked against the one it records beside it.
-fn unsealed(case: &Value) -> Value {
+pub(crate) fn unsealed(case: &Value) -> Value {
     let envelope: Envelope = serde_json::from_value(case["sealed"].clone()).unwrap();
     let text = |value: &Value| value.as_str().unwrap().to_string();
     let (plaintext, _) = open(&envelope, &text(&case["password"]), &text(&case["scope"])).unwrap();
@@ -61,13 +63,15 @@ fn the_full_v13_vault_opens_and_writes_back_unchanged() {
     assert_eq!(serde_json::from_str::<Value>(&written).unwrap(), payload);
 }
 
-/// The same wallet at 14 with its `accountProvenance` opens, round-trips, and unlocking it
-/// rewrites nothing: a v14 vault is not migrated again.
+/// The same wallet at 15, as the extension writes it (`accountProvenance`, and both post-quantum
+/// maps empty), opens, round-trips, and unlocking it rewrites nothing: it stays at 15.
 #[test]
-fn the_v14_vault_opens_round_trips_and_is_not_migrated() {
-    let payload = unsealed(&fixture("vault-v14.json"));
-    assert_eq!(payload["schemaVersion"], 14);
+fn the_v15_vault_opens_round_trips_and_stays_at_15() {
+    let payload = unsealed(&fixture("vault-v15.json"));
+    assert_eq!(payload["schemaVersion"], 15);
     assert!(payload["accountProvenance"].is_object());
+    assert_eq!(payload["pqSigners"], serde_json::json!({}));
+    assert_eq!(payload["pqPending"], serde_json::json!({}));
     let written = v13_round_trip(&payload.to_string()).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&written).unwrap(), payload);
 
@@ -77,19 +81,24 @@ fn the_v14_vault_opens_round_trips_and_is_not_migrated() {
     assert_eq!(file(&dir), before);
 }
 
-/// Unlocking the extension's v13 input writes back the extension's output: 14 in payload and
-/// container, nothing else changed, no provenance inferred. A second unlock rewrites nothing.
+/// Unlocking the extension's v13 input writes back the extension's output at 14 (the extension
+/// writes 15): 14 in payload and container, nothing else changed, no provenance or post-quantum
+/// map inferred. A second unlock rewrites nothing.
 #[test]
-fn unlock_raises_a_v13_vault_to_14_as_the_extension_does() {
-    let case = fixture("vault-v13-to-v14.json");
+fn unlock_raises_a_v13_vault_to_14_as_the_extension_does_to_15() {
+    let case = fixture("vault-v13-to-v15.json");
     let input = unsealed(&case["input"]);
-    let output = unsealed(&case["output"]);
+    let mut output = unsealed(&case["output"]);
     assert_eq!(input, unsealed(&fixture("vault-v13-full.json")));
+    assert_eq!(output["schemaVersion"], 15);
+    output["schemaVersion"] = 14.into();
 
     let (dir, core) = sealed(&input);
     core.unlock(PASSWORD.into()).unwrap();
     assert_eq!(on_disk(&dir), output);
-    assert!(on_disk(&dir).get("accountProvenance").is_none());
+    for key in ["accountProvenance", "pqSigners", "pqPending"] {
+        assert!(on_disk(&dir).get(key).is_none(), "{key}");
+    }
     assert_eq!(container_version(&dir), 14);
 
     let migrated = file(&dir);
@@ -102,7 +111,7 @@ fn unlock_raises_a_v13_vault_to_14_as_the_extension_does() {
 /// extension's does (its primary is untouched before commit); the next unlock migrates.
 #[test]
 fn a_failed_migration_leaves_the_v13_vault_intact() {
-    let input = unsealed(&fixture("vault-v13-to-v14.json")["input"]);
+    let input = unsealed(&fixture("vault-v13-to-v15.json")["input"]);
     let (dir, core) = sealed(&input);
     let before = file(&dir);
     // The atomic write's temporary path, taken by a directory: the write fails before rename.
