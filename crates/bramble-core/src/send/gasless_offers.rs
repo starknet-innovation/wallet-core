@@ -34,7 +34,7 @@ impl TransferPlan {
     /// STRK and its curated tokens (`PriceBook::plan`); `balances` the host's last read of those
     /// tokens (base units; a token missing or `None` is unread). The offers are curated tokens
     /// other than STRK, with Bramble's labels and decimals, never the paymaster's. `now_ms` is
-    /// the host's wall clock.
+    /// the host's wall clock. `None` for a quantum-protected account (P18).
     pub fn gasless_offers(
         self: Arc<Self>,
         prices: Option<PriceView>,
@@ -42,6 +42,11 @@ impl TransferPlan {
         now_ms: u64,
     ) -> Option<GaslessOffers> {
         let core = self.core.upgrade()?;
+        // A protected account's relay signature needs the raised fee cap (`gasless-pq-cap.ts`),
+        // not ported yet: no gasless choice rather than one its signature would refuse.
+        if self.pq.is_some() {
+            return None;
+        }
         let basis = self
             .gasless_basis()
             .filter(|b| !pool_shaped(&b.calls, self.network))?;

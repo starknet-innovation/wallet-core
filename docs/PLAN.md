@@ -499,9 +499,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   for discovery (both kept by the product owner, 2026-11-22). At v14, new vaults are written at
   `NEW_VAULT_SCHEMA` (14), a v13 vault is raised on unlock, and mobile records `created` and
   `imported` origins as the extension's service does. A v15 vault (Bramble #1143) opens and stays at
-  15, never raised to it: every account its post-quantum maps name is kept
-  (`UnusableReason::QuantumProtected`), since it refuses a Stark-only signature on chain and
-  mobile does not sign the post-quantum one yet (P18). *Stricter than the extension*: an origin is
+  15, never raised to it. An account its post-quantum maps name refuses a Stark-only signature
+  on chain: one with an SLH-DSA signer the phrase derives is operated and signs the composite;
+  every other one is kept (`UnusableReason::QuantumProtected`) (P18). *Stricter than the extension*: an origin is
   held to the shared endpoint grammar (letters, digits, `-`, `_`; at most 2,048 characters), a
   number to a plain integer literal, and serde refuses repeated keys and lone surrogates; one gap
   the other way, an `xn--` label that is not valid punycode passes. The provenance map is bounded
@@ -687,6 +687,18 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
     composite on the lanes that carry it (invoke, transfer, SNIP-12, SNIP-9, gasless with the
     raised cap) and is refused on the rest (declare, multisig co-signing). Estimates add the validation gas floor (36M SLH, 34M
     Falcon, #1181); only a node answer classified as `__validate__` refusing reconciles.
+    *Landed (invoke and transfer):* a record with an SLH-DSA signer the phrase derives is
+    operated (`vault_admit`; a created one at its post-quantum address, admitted with its
+    address free as A15c's are), and its send plan is `Authorization::PostQuantum`: review and
+    submit add the floor after the margin (`fees::quote_raised`), and each signature is the
+    composite, its post-quantum half (Krusty's `sign_pq_hash`) checked against the recorded key
+    before use (`account_signing`). `sign_for` still refuses it everywhere else, and it is
+    offered no gasless fee. *Left:* SNIP-12, SNIP-9 and gasless with the raised cap; the
+    reconcile on a `__validate__` refusal; a pending turn-on settled from the chain (held until
+    then). *Falcon-512 is not signed:* Krusty 4.2.0's `pq-falcon` needs its patched
+    `fn-dsa-sign`, which only Krusty's own workspace supplies (`[patch.crates-io]`), so the
+    feature does not build from crates.io; a Falcon-protected account stays kept until a Krusty
+    release signs Falcon from crates.io.
   - *Turn on, create, deploy.* `[upgrade, initialize_pq]` alone in its batch, its fee frozen
     and single-use, a per-account generation bumped; settled only on chain evidence. A created
     account deploys before its first send (the Braavos refusal), with the L1 data floor.
@@ -1101,11 +1113,10 @@ Questions this plan once held open, now settled.
   plan neither waits for the transaction nor re-reads the escape after it.
 - **`pq.accounts` on mobile** (P18, 2026-12-14). Mirrored in `BUNDLED_FLAGS` as the extension
   bundles it, off with a remote `toggle`, so one publisher document drives both. A flag gates no
-  signing or restore, so the core refuses nothing by it; mobile has no create or signing path
-  for a protected account yet (recovery refuses one), and an app reads the flag as "on" only once
-  it ships one.
+  signing or restore, so the core refuses nothing by it, and an app reads the flag as "on" only
+  once it ships the screen.
 - **Post-quantum accounts on mobile** (P18, 2026-12-16). Mobile ships Quantum protection behind
-  `pq.accounts`, as the extension does; the flag gates only the entry, never signing or restore.
-  The core ports the rest in P18's order: composite signing and the validation gas floor (#381,
-  held for a Krusty release that signs Falcon-512 from crates.io), recovery recording the signer,
-  then turn on, create and deploy.
+  `pq.accounts`, as the extension does; the flag gates only the entry (the Settings screen and the
+  create switch), never signing or restore. Mobile signs for a protected account a vault records
+  (SLH-DSA; Falcon-512 waits on a Krusty release that signs it from crates.io); recovery recording
+  the signer, then turn on, create and deploy follow in P18's order.

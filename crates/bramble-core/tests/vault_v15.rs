@@ -1,8 +1,9 @@
 //! P7 at the extension's schema 15 (Bramble #1143, issue 1140): v14 and the optional `pqSigners`
 //! and `pqPending` maps. No mobile-sealed v15 vault exists, so the vaults are built in test code
 //! over G4's payload (`vault_v13_support`); the cases are `isVaultV15`'s, `validPqState`'s,
-//! `isPqSignerRef`'s and `isPqPendingActivation`'s rules, one refusal per guard. Mobile does not
-//! sign for a protected account yet (PLAN.md, P18), so every account the maps name is kept.
+//! `isPqSignerRef`'s and `isPqPendingActivation`'s rules, one refusal per guard. The signer built
+//! here is not one the phrase derives, so every account its maps name is kept; an operated
+//! protected account is `pq_wallet.rs`'s, and the extension's own v15 vault holds both kinds.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common;
@@ -70,8 +71,9 @@ fn a_v15_vault_opens_and_writes_back_unchanged() {
     }
 }
 
-/// An account either map names is kept: listed as quantum protected, never listed as an account,
-/// selected or signed for. A write stays at 15 and puts both maps back.
+/// An account either map names, with no signer mobile signs, is kept: listed as quantum
+/// protected, never listed as an account, selected or signed for. A write stays at 15 and puts
+/// both maps back.
 #[test]
 fn a_protected_account_is_kept_and_the_vault_stays_at_15() {
     let payload = protected();
@@ -106,36 +108,43 @@ fn a_protected_account_is_kept_and_the_vault_stays_at_15() {
 }
 
 /// `vault-v15-pq.json`: the extension's own service wrote an upgraded and a created SLH-DSA signer
-/// and a pending turn-on. It opens and stays at 15 (unlock rewrites nothing); the three accounts
-/// the maps name are kept as quantum protected, and the unprotected active one is operated.
+/// and a pending turn-on. It opens and stays at 15 (unlock rewrites nothing). Both signers are the
+/// phrase's, so their accounts are operated beside the unprotected active one; the pending one is
+/// kept as quantum protected.
 #[test]
-fn the_extensions_protected_vault_keeps_the_accounts_its_maps_name() {
+fn the_extensions_protected_vault_operates_its_signers_and_keeps_the_pending_one() {
     let payload = unsealed(&fixture("vault-v15-pq.json"));
     assert_eq!(payload["schemaVersion"], 15);
     let keys =
         |map: &str| -> Vec<String> { payload[map].as_object().unwrap().keys().cloned().collect() };
-    let named: Vec<String> = [keys("pqSigners"), keys("pqPending")].concat();
-    assert_eq!(named.len(), 3);
+    let (signers, pending) = (keys("pqSigners"), keys("pqPending"));
+    assert_eq!((signers.len(), pending.len()), (2, 1));
     let (dir, core) = unlocked(15, &payload);
     assert_eq!(on_disk(&dir), payload);
-    let listed: Vec<String> = core
+    let mut listed: Vec<String> = core
         .all_account_records()
         .unwrap()
         .into_iter()
         .map(|record| record.id)
         .collect();
-    assert_eq!(listed, vec![text(&payload["activeAccountId"])]);
+    listed.sort();
+    let mut operated = [signers.clone(), vec![text(&payload["activeAccountId"])]].concat();
+    operated.sort();
+    assert_eq!(listed, operated);
     let unusable = core.unusable_accounts().unwrap();
-    assert_eq!(unusable.len(), named.len());
-    for protected in &named {
-        let kept = unusable.iter().find(|a| &a.id == protected).unwrap();
-        assert_eq!(kept.reason, UnusableReason::QuantumProtected, "{protected}");
-        // A kept record is no account to the core: selecting it is refused as unknown, not as a
-        // storage failure (there is no protected-specific error).
-        assert!(matches!(
-            core.select_account(protected.clone()),
-            Err(CoreError::InvalidInput { reason }) if reason == "unknown account"
-        ));
+    assert_eq!(unusable.len(), 1);
+    assert_eq!(unusable[0].id, pending[0]);
+    assert_eq!(unusable[0].reason, UnusableReason::QuantumProtected);
+    // A kept record is no account to the core: selecting it is refused as unknown, not as a
+    // storage failure (there is no protected-specific error).
+    assert!(matches!(
+        core.select_account(pending[0].clone()),
+        Err(CoreError::InvalidInput { reason }) if reason == "unknown account"
+    ));
+    // An operated one still signs nothing Stark-only.
+    for signer in signers {
+        core.select_account(signer.clone()).unwrap();
+        assert!(core.sign_hash_for_account(signer, "0x1".into()).is_err());
     }
 }
 

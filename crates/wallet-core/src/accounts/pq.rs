@@ -47,6 +47,33 @@ impl PqScheme {
             Self::Falcon => 29,
         }
     }
+
+    /// `PQ_SCHEME_SHAPES[scheme].signatureFelts`, as Krusty signs it.
+    pub fn signature_felts(self) -> usize {
+        match self {
+            Self::SlhDsa => pq_account::SLH_SIGNATURE_FELTS,
+            Self::Falcon => pq_account::FALCON_SIGNATURE_FELTS,
+        }
+    }
+
+    /// `PQ_VALIDATION_L2_GAS`, or `LEGACY_SEPOLIA_FALCON_VALIDATION_L2_GAS` for Falcon on
+    /// `LEGACY_SEPOLIA_PQ_CLASS` (`withPqValidationGas`): the L2 gas `__validate__` spends on the
+    /// signature, which an estimate with validation skipped leaves out. A floor added to the
+    /// estimate's amount, never the fee itself.
+    pub fn validation_l2_gas(self, legacy_class: bool) -> u128 {
+        match self {
+            Self::SlhDsa => 36_000_000,
+            Self::Falcon if legacy_class => 54_000_000,
+            Self::Falcon => 34_000_000,
+        }
+    }
+
+    fn krusty(self) -> pq_account::PqScheme {
+        match self {
+            Self::SlhDsa => pq_account::PqScheme::SlhDsaBlake2s128s,
+            Self::Falcon => pq_account::PqScheme::Falcon512,
+        }
+    }
 }
 
 /// Whether the account needs the Stark signature as well, by the id the contract stores.
@@ -73,6 +100,26 @@ impl PqMode {
             Self::Hybrid => 1,
             Self::PqOnly => 2,
         }
+    }
+}
+
+/// A protected account's signer as the wallet recorded it (`PqSignerRef`, public data): what
+/// each of its signatures carries after the Stark pair, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PqSigner {
+    pub scheme: PqScheme,
+    pub mode: PqMode,
+    /// The key the contract stores, `scheme`'s length.
+    pub public_key: Vec<Felt>,
+    /// Whether the account may run `LEGACY_SEPOLIA_PQ_CLASS`, which keeps Falcon's higher
+    /// validation floor.
+    pub legacy_class: bool,
+}
+
+impl PqSigner {
+    /// `withPqValidationGas`'s addition for this signer.
+    pub fn validation_l2_gas(&self) -> u128 {
+        self.scheme.validation_l2_gas(self.legacy_class)
     }
 }
 
@@ -134,14 +181,68 @@ pub fn pq_public_key(
     scheme: PqScheme,
     index: u32,
 ) -> Result<Vec<Felt>, Error> {
-    let scheme = match scheme {
-        PqScheme::SlhDsa => pq_account::PqScheme::SlhDsaBlake2s128s,
-        PqScheme::Falcon => pq_account::PqScheme::Falcon512,
-    };
     scrubbed(|| {
-        pq_account::pq_public_key(mnemonic, passphrase, scheme, index)
+        pq_account::pq_public_key(mnemonic, passphrase, scheme.krusty(), index)
             .map_err(|_| Error::kms("post-quantum public key"))
     })
+}
+
+/// `scheme`'s signature of `hash` with account `index`'s key of the phrase, through Krusty
+/// (`signPqHash`): the bare post-quantum felts, without the account's header. The key is derived,
+/// used and wiped inside Krusty.
+pub fn sign_pq_hash(
+    mnemonic: &str,
+    scheme: PqScheme,
+    index: u32,
+    hash: &Felt,
+) -> Result<Vec<Felt>, Error> {
+    scrubbed(|| {
+        pq_account::sign_pq_hash(mnemonic, None, scheme.krusty(), index, hash)
+            .map_err(|_| Error::kms("post-quantum signature"))
+    })
+}
+
+/// Whether `signature` is `scheme`'s signature of `hash` under `public_key`, as the contract
+/// verifies it (Krusty's `verify_pq_hash`). False for any malformed key or signature.
+pub fn signature_is_valid(
+    scheme: PqScheme,
+    public_key: &[Felt],
+    hash: &Felt,
+    signature: &[Felt],
+) -> bool {
+    pq_account::verify_pq_hash(scheme.krusty(), public_key, hash, signature).unwrap_or(false)
+}
+
+/// `PQ_SIGNATURE_FORMAT_VERSION`, the first felt of every account signature.
+pub const SIGNATURE_FORMAT_VERSION: Felt = Felt::ONE;
+
+/// `composePqAccountSignature`: `[1, scheme, r, s, ...pq]` in hybrid mode, `[1, scheme, ...pq]`
+/// in post-quantum-only mode. `stark` is required exactly in hybrid mode, and `pq` must be
+/// `scheme`'s length.
+pub fn account_signature(
+    scheme: PqScheme,
+    mode: PqMode,
+    stark: Option<(Felt, Felt)>,
+    pq: &[Felt],
+) -> Result<Vec<Felt>, Error> {
+    if pq.len() != scheme.signature_felts() {
+        return Err(Error::invalid("post-quantum signature has the wrong shape"));
+    }
+    let mut signature = vec![SIGNATURE_FORMAT_VERSION, Felt::from(scheme.id())];
+    match (mode, stark) {
+        (PqMode::Hybrid, Some((r, s))) => signature.extend([r, s]),
+        (PqMode::PqOnly, None) => {}
+        (PqMode::Hybrid, None) => {
+            return Err(Error::invalid("hybrid account needs a Stark signature"))
+        }
+        (PqMode::PqOnly, Some(_)) => {
+            return Err(Error::invalid(
+                "post-quantum-only account takes no Stark signature",
+            ))
+        }
+    }
+    signature.extend_from_slice(pq);
+    Ok(signature)
 }
 
 #[cfg(test)]

@@ -11,10 +11,11 @@
 //! (`address_import::proved`). The same checks serve the first-run restore and, after
 //! onboarding, `own_accounts.rs`.
 //!
-//! *Mobile divergence (P18, decided 2026-12-14):* mobile does not sign for a post-quantum
-//! protected account yet, so where the extension restores one with its signer
-//! (`resolvePqSelections`), mobile lists it as not selectable and refuses it at restore, and the
-//! vault never takes a signer. The check is scan-only: only an address the session's live scan
+//! *Mobile divergence (P18, decided 2026-12-14):* where the extension restores a post-quantum
+//! protected account with its signer (`resolvePqSelections`), mobile lists it as not selectable
+//! and refuses it at restore, and the vault never takes a signer from a restore. Mobile signs for
+//! a protected account the extension's vault records (`account_signing`); restoring one with its
+//! signer is P18's next step. The check is scan-only: only an address the session's live scan
 //! on that network read as protected is refused; a pick it never read, or an account protected
 //! after it, is the signing chokepoint's to refuse (PLAN.md, P18).
 
@@ -37,12 +38,7 @@ use crate::networks::NetworkId;
 use crate::recovery_scan::{self, ScanState};
 use crate::{felt, CoreError};
 
-/// Bramble's post-quantum account class (`pqAccountClassHash`, Mainnet and Sepolia) and
-/// `LEGACY_SEPOLIA_PQ_CLASS`, still discovered and signed for on Sepolia.
-const PQ_CLASSES: [Felt; 2] = [
-    Felt::from_hex_unchecked("0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754"),
-    Felt::from_hex_unchecked("0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908"),
-];
+use crate::account_catalog::PQ_CLASSES;
 
 const QUANTUM_PROTECTED_HINT: &str = "Quantum-protected · not available on this device yet";
 const QUANTUM_PROTECTED_REFUSAL: &str =

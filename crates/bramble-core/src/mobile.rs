@@ -22,6 +22,7 @@ mod account_class_verify;
 mod account_kept;
 mod account_names;
 mod account_signability;
+mod account_signing;
 mod account_store;
 mod account_validate;
 mod account_visibility;
