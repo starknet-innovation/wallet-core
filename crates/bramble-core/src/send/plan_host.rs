@@ -8,6 +8,8 @@ use wallet_core::send::plan::{PendingRecord, PlanHost, SignRefusal};
 use wallet_core::send::receipt_events::ReceiptEvent;
 use wallet_core::{Felt, StarkSignature};
 
+use std::sync::atomic::Ordering;
+
 use super::TransferPlan;
 use crate::activity::with_log;
 use crate::allowances::with_allowance_log;
@@ -47,15 +49,19 @@ impl PlanHost for TransferPlan {
             return core.session_generation() == Some(self.generation);
         };
         core.with_session(false, |session| {
-            Ok(
-                core.lock_epoch.load(std::sync::atomic::Ordering::SeqCst) == self.generation
-                    && crate::dapp_multisig::still_granted(
-                        core.data_dir(),
-                        session,
-                        &self.account_id,
-                        Some(origin),
-                    ),
-            )
+            if core.lock_epoch.load(Ordering::SeqCst) != self.generation {
+                return Ok(false);
+            }
+            let granted = crate::dapp_multisig::still_granted(
+                core.data_dir(),
+                session,
+                &self.account_id,
+                Some(origin),
+            );
+            if !granted {
+                self.grant_lost.store(true, Ordering::SeqCst);
+            }
+            Ok(granted)
         })
         .unwrap_or(false)
     }
@@ -74,7 +80,12 @@ impl PlanHost for TransferPlan {
             self.dapp_origin.as_deref(),
         )
         .map_err(|error| match error {
-            CoreError::Locked | CoreError::NoWallet => SignRefusal::Locked,
+            CoreError::Locked | CoreError::NoWallet => {
+                // A site's grant gone under the signature's own hold refuses as `Locked`;
+                // `session_current` tells it apart and records it for the page's answer.
+                let _ = self.session_current();
+                SignRefusal::Locked
+            }
             _ => SignRefusal::Failed,
         })
     }
@@ -154,5 +165,12 @@ impl PlanHost for TransferPlan {
 
     fn explorer_url(&self, hash: &str) -> Option<String> {
         crate::history::explorer::explorer_transaction_url(self.network, hash.into())
+    }
+}
+
+impl TransferPlan {
+    /// Whether a session check found the site's grant gone (`for_site`, `for_multisig`).
+    pub(crate) fn grant_lost(&self) -> bool {
+        self.grant_lost.load(Ordering::SeqCst)
     }
 }

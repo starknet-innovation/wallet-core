@@ -232,10 +232,11 @@ impl DappSession {
             invoke = invoke.with_fee_balance(balance);
         }
         let ranked = ranking(&trusted_tokens(&self.tokens, acting.network));
-        Some(TransferPlan::new(
+        Some(TransferPlan::for_site(
             &self.wallet,
             acting,
             Kind::Invoke(Box::new(invoke)),
+            origin,
             ranked,
         ))
     }
@@ -294,7 +295,8 @@ impl DappSession {
     /// hash once the node accepted it (or the gasless relay did, when the person chose to pay the
     /// fee in another token through `TransferPlan::gasless_offers`; a refused or lost gasless send
     /// is UNKNOWN_ERROR, never paid in STRK instead), UNKNOWN_ERROR if the node refused it (`NodeError`, as the
-    /// extension's execution error maps) or it closed after signing, USER_REFUSED_OP if it
+    /// extension's execution error maps), the site's grant went before it signed (`for_site`), or
+    /// it closed after signing, USER_REFUSED_OP if it
     /// closed with nothing signed otherwise (the person backed out of the review, or a lock
     /// voided it). Nothing while the plan is still running, or for an id with no plan.
     pub fn settle_invoke(&self, approval_id: String) -> Vec<DappSettled> {
@@ -318,6 +320,9 @@ impl DappSession {
                         None if end.multisig_changed => {
                             error(WalletRpcError::unknown_saying(CHANGED))
                         }
+                        // The site's grant went before the signature (`resolveOriginAccount`'s
+                        // "origin not connected"): an execution error, not the person's cancel.
+                        None if plan.grant_lost() => refused(),
                         // The node refused it (its estimate at submit, say): not a cancel.
                         None if end.node_refused => refused(),
                         None if end.signatures == 0 => error(WalletRpcError::user_refused_op()),
