@@ -115,7 +115,8 @@ impl WalletCore {
     }
 
     /// `setRpcOverride`: saves `rpc_url` as `network`'s endpoint, or, when it trims to empty,
-    /// clears it, restoring the defaults. Returns what is stored. A refusal changes nothing.
+    /// clears it, restoring the defaults. Returns what is stored. A refused URL changes nothing;
+    /// after a storage error `rpc_override` says what is stored (`commit`).
     pub fn set_rpc_override(
         &self,
         network: NetworkId,
