@@ -92,6 +92,8 @@ struct Probe {
 }
 
 struct Batch {
+    /// What the batch was started with, and so is judged with.
+    config: ScanConfig,
     end: u32,
     manual: bool,
     probes: Vec<Probe>,
@@ -262,6 +264,7 @@ impl Scan {
             ));
         }
         self.batch = Some(Batch {
+            config: config.clone(),
             end,
             manual: manual_index.is_some(),
             probes,
@@ -306,7 +309,8 @@ impl Scan {
 
     /// Judges the host's responses. Returns the second round's requests after the class-hash
     /// round, then the latest block when a Braavos verdict needs it, or the finished batch. The
-    /// phrase and config must be the ones the batch was started with.
+    /// phrase and config must be the ones the batch was started with; any other is refused and
+    /// leaves the batch in progress.
     pub fn submit(
         &mut self,
         phrase: &str,
@@ -315,7 +319,9 @@ impl Scan {
         responses: &[Response],
     ) -> Result<ScanStep, Error> {
         let fingerprint = account_public_key(phrase, passphrase, Ladder::Account, 0)?;
-        if self.key != Some((fingerprint, config.network)) {
+        if self.key != Some((fingerprint, config.network))
+            || self.batch.as_ref().map(|batch| &batch.config) != Some(config)
+        {
             return Err(no_scan());
         }
         let mut batch = self.batch.take().ok_or_else(no_scan)?;
