@@ -31,8 +31,8 @@ pub struct QueueLimits {
     pub max_waiters: usize,
 }
 
-/// An approval's id: 128 random bits in hex, never reused, so a decision made on a stale screen
-/// can never land on a newer approval.
+/// An approval's id: 128 bits from the OS CSPRNG in hex. A repeat is negligible, so none is checked
+/// for, and a decision made on a stale screen does not land on a newer approval.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ApprovalId(String);
 
