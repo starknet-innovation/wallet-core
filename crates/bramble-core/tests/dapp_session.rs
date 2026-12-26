@@ -331,3 +331,28 @@ fn a_withdrawn_page_leaves_a_shared_card_and_a_lone_card_is_withdrawn() {
     assert!(dapp.settle_expired().is_empty());
     assert_eq!(ask_other("wallet_getPermissions", 4), ok("[]"));
 }
+
+// A withdrawn request gives its place on a shared card back: one page keeps the site's connect
+// card open while another reloads and asks again, more often than a card has places.
+#[test]
+fn a_reloading_page_does_not_use_up_a_shared_cards_places() {
+    let (_dir, _clock, core) = imported();
+    let dapp = DappSession::new(core, TokenPreferences::new(None));
+    let card = pending(ask(&dapp, "wallet_requestAccounts", None, 1));
+    for reload in 1..=10 {
+        let request_id = 1 + reload;
+        let reply = ask(&dapp, "wallet_requestAccounts", None, request_id);
+        assert_eq!(
+            reply,
+            DappReply::Pending {
+                approval_id: card.clone()
+            },
+            "reload {reload}: only request 1 was still waiting"
+        );
+        dapp.withdraw(vec![request_id]);
+    }
+    // Only the page that stayed is answered.
+    let settled = dapp.deny(card, NOW);
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0].request_id, 1);
+}

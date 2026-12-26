@@ -4,7 +4,7 @@
 
 use starknet_wallet_core::dapp::{ApprovalId, WalletRpcError};
 
-use crate::dapp_session::{error, DappSession, DappSettled};
+use crate::dapp_session::{error, DappSession, DappSettled, State};
 use crate::wallet::guard;
 
 #[uniffi::export]
@@ -71,10 +71,15 @@ impl DappSession {
             !flight.waiters.is_empty()
         });
         let mut emptied = Vec::new();
-        for (id, waiters) in state.waiters.iter_mut() {
+        let State { queue, waiters, .. } = &mut *state;
+        for (id, waiters) in waiters.iter_mut() {
+            let held = waiters.len();
             waiters.retain(|waiter| !request_ids.contains(&waiter.request_id));
+            let left = held - waiters.len();
             if waiters.is_empty() {
                 emptied.push(id.clone());
+            } else if left > 0 {
+                queue.leave(&ApprovalId::from_echo(id), left, now);
             }
         }
         for id in emptied {
