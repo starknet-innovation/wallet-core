@@ -39,6 +39,7 @@ mod activity_feed_parity;
 mod activity_parity;
 mod activity_upkeep_parity;
 mod address_import_parity;
+mod address_lookup_rounds;
 mod address_write_parity;
 mod allowances;
 mod allowances_log_parity;
