@@ -306,6 +306,16 @@ impl<T> ApprovalQueue<T> {
         Some(self.entries.remove(at).approval)
     }
 
+    /// Gives back the places of `count` requests that no longer wait on a live approval, so others
+    /// may join it. The approval stays queued: one with no request left is the host's to claim.
+    pub fn leave(&mut self, id: &ApprovalId, count: usize, now: u64) {
+        self.sweep(now);
+        if let Some(at) = self.position(id) {
+            let entry = &mut self.entries[at];
+            entry.waiters = entry.waiters.saturating_sub(count);
+        }
+    }
+
     /// `beginFeeEstimate`: a newer estimate begins; any older one in flight is now stale.
     pub fn begin_fee_estimate(&mut self, id: &ApprovalId, now: u64) -> Option<FeeRevision> {
         self.sweep(now);
