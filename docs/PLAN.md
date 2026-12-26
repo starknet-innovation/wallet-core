@@ -169,7 +169,7 @@ Phases 0–2 are done; [STATUS.md](STATUS.md) has their PRs.
       | `rpc::Request` and `rpc::Response` | their UniFFI records, through `#[uniffi::remote]`; `RecoveryCandidate` and its wording, `derive_selections`, `account_store.rs` |
 
       The scan stores no secret: `submit` takes the phrase, passphrase and config again and
-      refuses another phrase or network. A Ready shape under a BIP-39 passphrase fails the batch
+      refuses another phrase or a changed config. A Ready shape under a BIP-39 passphrase fails the batch
       closed. The core places a Braavos class only if Krusty lists it as a deployment class, an
       Argent class only on a layout that agrees with Krusty's. *Departure*: a pool key spelled with
       more than 64 hex digits, which the extension reads (`BigInt`), counts as no answer here.
