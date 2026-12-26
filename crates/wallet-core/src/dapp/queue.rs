@@ -58,7 +58,8 @@ impl ApprovalId {
 pub enum Refusal {
     /// "Too many pending approvals for this site".
     SiteFull,
-    /// "Too many pending approvals".
+    /// "Too many pending approvals": the queue is at its cap, or the approval this request would
+    /// join already has `max_waiters` waiting on it. The extension gives both the same reason.
     QueueFull,
 }
 
