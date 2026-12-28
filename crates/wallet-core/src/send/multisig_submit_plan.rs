@@ -235,18 +235,9 @@ impl SubmitPlan {
     }
 
     fn judge_write(&self, answer: Option<Answer>) -> MultisigStep {
-        // Only a coded refusal can be a fee expiry: a code-less error is transport to the
-        // extension (`runRpcBroadcast`), so its text never reaches the fee check.
-        if let Some(Answer::Error {
-            code: Some(_),
-            text,
-            ..
-        }) = &answer
-        {
-            if fee_expired(text) {
-                return MultisigStep::Failed(MultisigFailure::FeeExpired);
-            }
-        }
+        // Only a refusal can be a fee expiry: the extension settles an unknown outcome first
+        // (`runRpcBroadcast`), so its text never reaches the fee check.
+        let expired = matches!(&answer, Some(Answer::Error { text, .. }) if fee_expired(text));
         MultisigStep::Failed(match judge::write(answer, &self.hash) {
             WriteAnswer::Accepted => {
                 return MultisigStep::Submitted {
@@ -255,6 +246,7 @@ impl SubmitPlan {
             }
             WriteAnswer::Mismatch => MultisigFailure::HashMismatch,
             WriteAnswer::Indeterminate => MultisigFailure::SubmissionIndeterminate,
+            WriteAnswer::NodeError if expired => MultisigFailure::FeeExpired,
             WriteAnswer::NodeError => MultisigFailure::NodeError,
         })
     }

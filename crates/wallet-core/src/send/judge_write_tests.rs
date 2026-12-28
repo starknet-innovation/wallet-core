@@ -1,4 +1,5 @@
-//! [`write`]: a JSON-RPC error is a refusal only with an integer `code` (`isTransportRpcError`).
+//! [`write`]: a JSON-RPC error is a refusal only with an integer `code` (`isTransportRpcError`)
+//! other than DUPLICATE_TX.
 
 use super::{answer, write, WriteAnswer};
 use starknet_types_core::felt::Felt;
@@ -27,5 +28,19 @@ fn a_write_error_is_a_refusal_only_with_a_numeric_code() {
         r#""upstream timed out""#,
     ] {
         assert_eq!(written(lost), WriteAnswer::Indeterminate, "{lost}");
+    }
+}
+
+#[test]
+fn only_the_duplicate_code_leaves_a_coded_error_open() {
+    // The node already holds a transaction with the signed hash: not a refusal of it.
+    assert_eq!(
+        written(r#"{"code":59,"message":"A transaction with the same hash already exists"}"#),
+        WriteAnswer::Indeterminate
+    );
+    for code in [-32_603, -32_005, 0, 52, 53, 54, 55, 56, 57, 58, 60, 61, 62] {
+        // The code decides, never the text.
+        let error = format!(r#"{{"code":{code},"message":"same hash already exists"}}"#);
+        assert_eq!(written(&error), WriteAnswer::NodeError, "{code}");
     }
 }

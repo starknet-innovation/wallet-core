@@ -1,6 +1,6 @@
-//! A proof-bearing write answered by a JSON-RPC error with no numeric code. The extension reads
-//! it as a transport failure (`isTransportRpcError`, `runRpcBroadcast`): the write may have gone,
-//! so the maturity journal stays for a later resolution, never restored as a refusal would be.
+//! A proof-bearing write answered by a JSON-RPC error that is no refusal: one with no numeric
+//! code, or DUPLICATE_TX (59). The extension reads both as an unknown outcome
+//! (`runRpcBroadcast`): the write may have gone, so the maturity journal stays for a later resolution, never restored as a refusal would be.
 
 use serde_json::json;
 use starknet_wallet_core::felt;
@@ -12,11 +12,12 @@ use crate::strk20_invoke_parity::reply;
 use crate::strk20_maturity_plan::{failure, line, reviewed, scope, signed_hash, store, to_write};
 
 #[test]
-fn a_write_error_without_a_numeric_code_keeps_the_journal() {
+fn a_write_error_that_is_no_refusal_keeps_the_journal() {
     let floor = MaturityRecord::Released { accepted_block: 5 };
     for error in [
         json!({"message": "upstream timed out"}),
         json!({"code": "55", "message": "Account validation failed"}),
+        json!({"code": 59, "message": "A transaction with the same hash already exists"}),
     ] {
         let (host, line) = (Host::new(), line());
         let scope = scope(&host, &line);
