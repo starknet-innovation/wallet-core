@@ -76,7 +76,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   apps were not run. Neither app has:
   - NFT management: watch by contract, remove, hide or unhide, "Show NFTs on Home", custom indexer.
     Nothing needed here: `watch_nft`, `remove_nft`, `set_nft_spam`, `set_nfts_shown` and
-    `set_nft_indexer_url` are exported and have no caller. Screens only; first in line.
+    `set_nft_indexer_url` are exported, but only the apps' host tests call any of them. Screens
+    only; first in line.
   - Settings backup (export and restore of settings and folders). Not exported here; whether it is
     in scope for launch is undecided.
   - Simplified Chinese. The core returns English sentences (PLAN.md, Open questions, "Localised
