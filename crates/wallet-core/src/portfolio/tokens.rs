@@ -263,7 +263,10 @@ impl<'a> TokenPreferences<'a> {
             .map(|t| t.id.clone())
             .collect();
         if replaced.iter().any(|id| prefs.hidden.contains(id)) {
-            prefs.hidden.retain(|id| !replaced.contains(id));
+            // Once: a list with a repeated id does not load (`carriedHiddenTokens`).
+            prefs
+                .hidden
+                .retain(|id| !replaced.contains(id) && *id != token.id);
             prefs.hidden.push(token.id.clone());
         }
         prefs.tokens.retain(|t| !replaced.contains(&t.id));
