@@ -13,7 +13,10 @@ use crate::Felt;
 
 impl ActivityLog<'_> {
     /// Turns the journal row for `message_hash` into the submitted transaction `transaction`:
-    /// one row, never two. False (nothing written) when the scope holds no such row.
+    /// one row, never two. A history read may have found the transaction before the relay's
+    /// answer: the legs it stored give way to this row, as the extension's `entriesAfterRecord`
+    /// drops them, and only a row this wallet recorded stays. False (nothing written) when the
+    /// scope holds no such journal row.
     pub fn settle_relay(
         &mut self,
         account_id: &str,
@@ -21,15 +24,21 @@ impl ActivityLog<'_> {
         transaction: &Felt,
     ) -> bool {
         let mut log = self.load_log();
-        let Some(entry) = log.scopes.get_mut(account_id).and_then(|entries| {
-            entries
-                .iter_mut()
-                .find(|e| e.relay.is_some() && felt::parse(&e.hash).as_ref() == Some(message_hash))
-        }) else {
+        let Some(entries) = log.scopes.get_mut(account_id) else {
+            return false;
+        };
+        let Some(entry) = entries
+            .iter_mut()
+            .find(|e| e.relay.is_some() && felt::parse(&e.hash).as_ref() == Some(message_hash))
+        else {
             return false;
         };
         entry.hash = felt::canonical(transaction);
         entry.relay = None;
+        entries.retain(|e| {
+            e.origin.as_deref() == Some("wallet")
+                || felt::parse(&e.hash).as_ref() != Some(transaction)
+        });
         self.save_log(&log)
     }
 

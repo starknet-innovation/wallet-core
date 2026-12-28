@@ -2,6 +2,7 @@
 //! deadline, settled into one transaction row.
 
 use super::*;
+use crate::activity::feed::typed;
 use crate::activity::store::Entry;
 use crate::host::testing::Memory;
 use crate::send::judge::{Observation, TxStatus};
@@ -78,6 +79,64 @@ fn the_relays_answer_settles_the_journal_into_one_transaction_row() {
         log.observe(SCOPE, &felt_of("0x7a1ce5"), found),
         Some(TxStatus::Accepted)
     );
+}
+
+/// A `Transfer` leg of the settled transaction, as a history read finds it on chain.
+fn on_chain_leg(token: &str, address: &str, to: &str) -> Entry {
+    serde_json::from_value(json!({
+        "accountId": SCOPE,
+        "amount": "1",
+        "counterparty": to,
+        "direction": "out",
+        "hash": "0x7a1ce5",
+        "kind": "transfer",
+        "networkId": "SN_MAIN",
+        "status": "accepted",
+        "submittedAt": 2,
+        "summary": format!("Sent 1 {token}"),
+        "token": token,
+        "tokenAddress": address,
+    }))
+    .unwrap()
+}
+
+/// The transaction can land, and a history read find it, before the relay's answer is read.
+#[test]
+fn settling_replaces_the_legs_history_found_first() {
+    let storage = Memory::default();
+    let mut log = ActivityLog::new(&storage);
+    assert!(log.record(live()));
+    let legs = [
+        on_chain_leg("ETH", "0x111", "0x333"),
+        on_chain_leg("USDC", "0x222", "0x444"),
+    ]
+    .map(|leg| typed(&leg).unwrap());
+    log.merge(SCOPE, &legs, 5);
+    assert_eq!(log.list(SCOPE).len(), 3);
+
+    assert!(log.settle_relay(SCOPE, &felt_of(MESSAGE), &felt_of("0x7a1ce5")));
+    let rows = log.list(SCOPE);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].hash.as_str(), rows[0].origin.as_deref()),
+        ("0x7a1ce5", Some("wallet"))
+    );
+    // The next read finds the legs again and adds none.
+    assert_eq!(log.merge(SCOPE, &legs, 6).len(), 1);
+}
+
+/// A relay naming the hash of a transaction this wallet already recorded erases nothing of it.
+#[test]
+fn settling_never_removes_a_row_this_wallet_recorded() {
+    let storage = Memory::default();
+    let mut log = ActivityLog::new(&storage);
+    let mut earlier = on_chain_leg("ETH", "0x111", "0x333");
+    earlier.origin = Some("wallet".into());
+    earlier.summary = "Send 1 ETH".into();
+    assert!(log.record(earlier.clone()));
+    assert!(log.record(live()));
+    assert!(log.settle_relay(SCOPE, &felt_of(MESSAGE), &felt_of("0x7a1ce5")));
+    assert!(log.list(SCOPE).contains(&earlier));
 }
 
 #[test]
