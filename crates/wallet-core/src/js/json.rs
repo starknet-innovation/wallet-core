@@ -7,6 +7,8 @@
 
 /// Nesting deeper than this is refused (JavaScript would recurse further; no real body nests).
 const MAX_DEPTH: usize = 128;
+/// An object up to this many keys is scanned for a duplicate; only a longer one builds an index.
+const MAX_SCANNED_KEYS: usize = 16;
 
 /// A parsed JSON value.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,33 +61,58 @@ impl JsValue {
 
     /// Serialises back to JSON text (numbers in JavaScript's own spelling).
     pub fn to_json(&self) -> String {
+        let mut out = String::new();
+        self.write_json(&mut out);
+        out
+    }
+
+    fn write_json(&self, out: &mut String) {
         match self {
-            Self::Null => "null".into(),
-            Self::Bool(value) => value.to_string(),
-            Self::Number(value) if value.is_finite() => super::num::number_to_string(*value),
-            Self::Number(_) => "null".into(),
-            Self::String(value) => serde_json::Value::String(value.clone()).to_string(),
-            Self::Array(items) => format!(
-                "[{}]",
-                items
-                    .iter()
-                    .map(Self::to_json)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
-            Self::Object(entries) => format!(
-                "{{{}}}",
-                entries
-                    .iter()
-                    .map(|(k, v)| format!(
-                        "{}:{}",
-                        serde_json::Value::String(k.clone()),
-                        v.to_json()
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+            Self::Null => out.push_str("null"),
+            Self::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+            Self::Number(value) if value.is_finite() => {
+                out.push_str(&super::num::number_to_string(*value));
+            }
+            Self::Number(_) => out.push_str("null"),
+            Self::String(value) => write_string(value, out),
+            Self::Array(items) => {
+                out.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    item.write_json(out);
+                }
+                out.push(']');
+            }
+            Self::Object(entries) => {
+                out.push('{');
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write_string(key, out);
+                    out.push(':');
+                    value.write_json(out);
+                }
+                out.push('}');
+            }
         }
+    }
+}
+
+/// A byte JSON escapes inside a string (serde_json's set): a control, `"` or `\`.
+fn is_escaped(byte: u8) -> bool {
+    byte < 0x20 || byte == b'"' || byte == b'\\'
+}
+
+fn write_string(text: &str, out: &mut String) {
+    if text.bytes().any(is_escaped) {
+        out.push_str(&serde_json::Value::String(text.to_owned()).to_string());
+    } else {
+        out.push('"');
+        out.push_str(text);
+        out.push('"');
     }
 }
 
@@ -172,10 +199,21 @@ impl Parser<'_> {
             self.pos += 1;
             self.skip_ws();
             let value = self.value(depth + 1)?;
-            match index.get(&key) {
-                Some(slot) => entries[*slot].1 = value,
+            let slot = if entries.len() <= MAX_SCANNED_KEYS {
+                entries.iter().position(|(known, _)| *known == key)
+            } else {
+                if index.is_empty() {
+                    let known = entries.iter().enumerate();
+                    index.extend(known.map(|(slot, (key, _))| (key.clone(), slot)));
+                }
+                index.get(&key).copied()
+            };
+            match slot {
+                Some(slot) => entries[slot].1 = value,
                 None => {
-                    index.insert(key.clone(), entries.len());
+                    if !index.is_empty() {
+                        index.insert(key.clone(), entries.len());
+                    }
                     entries.push((key, value));
                 }
             }
@@ -231,9 +269,12 @@ impl Parser<'_> {
             out.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
         };
         loop {
-            let byte = *self.chars.get(self.pos)?;
-            self.pos += 1;
-            match byte {
+            // Copy up to the next quote, escape or (refused) control at once.
+            let rest = self.chars.get(self.pos..)?;
+            let run = rest.iter().position(|byte| is_escaped(*byte))?;
+            out.extend_from_slice(&rest[..run]);
+            self.pos += run + 1;
+            match rest[run] {
                 b'"' => return String::from_utf8(out).ok(),
                 b'\\' => {
                     let escape = self.peek()?;
@@ -252,8 +293,7 @@ impl Parser<'_> {
                     };
                     push(&mut out, c);
                 }
-                byte if byte < 0x20 => return None,
-                byte => out.push(byte),
+                _ => return None,
             }
         }
     }
@@ -339,6 +379,39 @@ mod tests {
         let value = parse(r#"{"a":1,"b":2,"a":3}"#).unwrap();
         assert_eq!(value.get("a"), Some(&JsValue::Number(3.0)));
         assert_eq!(value.as_object().unwrap()[0].0, "a");
+    }
+
+    // The scan and the index a longer object switches to keep the same slot and last value.
+    #[test]
+    fn long_objects_are_last_wins_across_the_scan_limit() {
+        for count in MAX_SCANNED_KEYS - 1..MAX_SCANNED_KEYS + 3 {
+            for repeated in [0, count - 1] {
+                let keys = (0..count).chain([repeated, count, count]);
+                let body: Vec<String> = keys
+                    .enumerate()
+                    .map(|(at, key)| format!(r#""k{key}":{at}"#))
+                    .collect();
+                let value = parse(&format!("{{{}}}", body.join(","))).unwrap();
+                let entries = value.as_object().unwrap();
+                assert_eq!(entries.len(), count + 1, "{count}");
+                assert!((0..=count).all(|key| entries[key].0 == format!("k{key}")));
+                assert_eq!(entries[repeated].1, JsValue::Number(count as f64));
+                assert_eq!(entries[count].1, JsValue::Number((count + 2) as f64));
+            }
+        }
+    }
+
+    #[test]
+    fn writes_what_serde_json_writes() {
+        let text = r#"{"a\"\\":["é😀\u007f\u0001\n/",null,true,false,{},[]],"":1.5}"#;
+        let value = parse(text).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(text).unwrap();
+        // One key order: `""` sorts first in serde_json's map.
+        let JsValue::Object(mut entries) = value else {
+            panic!("not an object");
+        };
+        entries.reverse();
+        assert_eq!(JsValue::Object(entries).to_json(), expected.to_string());
     }
 
     #[test]
