@@ -16,7 +16,7 @@ around them.
 - Before loading a page, `is_blocked_site(origin)`: a listed origin gets an interstitial, not the
   page. On launch and every six hours, `refresh_phishing_feed(now_ms)`: perform the returned
   `HttpRequest` exactly as described and pass the outcome to `answer_phishing_feed`. `None`
-  means the cached list is fresh.
+  means the list in use is fresh.
 
 ## Origins and ids
 
