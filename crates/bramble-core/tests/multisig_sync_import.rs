@@ -104,7 +104,7 @@ pub(crate) fn chain_at<'a>(wallet: &'a Wallet, nonce: &str) -> impl Fn(&Multisig
 }
 
 /// A node that cannot be reached.
-fn node_down(read: &MultisigStateRead) {
+pub(crate) fn node_down(read: &MultisigStateRead) {
     let request = read.next_request().unwrap();
     read.transport_failed(request.id);
 }

@@ -186,9 +186,16 @@ impl WalletCore {
         };
         // A forged wrap is dropped, never receipted: it may reuse a real share's id, which a
         // receipt would then skip as seen. Only an authentic one that does not open is final.
-        for event in candidates
+        // The relays usually hold the same wraps: a copy equal in every field to one already
+        // judged here would be judged the same, so it is skipped. A forgery under a real wrap's
+        // id differs from it, and each is judged.
+        let unjudged = candidates
             .iter()
-            .filter(|event| !plan.seen.contains(&event.id) && nostr::is_authentic(event))
+            .enumerate()
+            .filter(|(at, event)| !candidates[..*at].contains(event))
+            .map(|(_, event)| event);
+        for event in
+            unjudged.filter(|event| !plan.seen.contains(&event.id) && nostr::is_authentic(event))
         {
             let Some(mut opened) = self.with_phrase(|mnemonic| Ok(nostr::open(mnemonic, event)))?
             else {
