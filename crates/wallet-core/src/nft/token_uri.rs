@@ -135,7 +135,7 @@ fn short_string_piece(felt: &Felt) -> Option<String> {
 /// `decodeShortStringArray`: the legacy `Array<felt252>` URI, a count then one short string per
 /// felt; every element a field element, the count exact, every piece non-empty printable ASCII.
 pub(super) fn decode_short_string_array(answer: &[JsValue], max_bytes: usize) -> Option<String> {
-    if answer.len() < 2 || answer.len() > max_bytes + 1 {
+    if answer.len() < 2 || answer.len() > max_bytes.saturating_add(1) {
         return None;
     }
     let felts: Vec<Felt> = answer

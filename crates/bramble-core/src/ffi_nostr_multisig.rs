@@ -306,8 +306,10 @@ impl WalletCore {
     /// only when every GUID resolves to a key the account linked (`signers`, a finished
     /// `MultisigSignerRead` of the same read, when the host ran one), a local key or a
     /// same-network contact's; `Undeployed` stores the address alone. Every other status is
-    /// refused. To refresh a saved account, call `refresh_multisig`: this does not take up signer
-    /// changes.
+    /// refused. Adding a saved account again replaces its `currentConfig` when every GUID
+    /// resolves, whoever changed the signers, and keeps it otherwise (`addRecord`). Call it only
+    /// when the person adds an account; to refresh a saved one, call `refresh_multisig`, which
+    /// reconciles this wallet's own proposals and keeps the keys on a change nobody here proposed.
     pub fn add_multisig(
         &self,
         read: Arc<MultisigAuthorityRead>,

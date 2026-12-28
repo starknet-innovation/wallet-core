@@ -27,7 +27,7 @@ Decisions (2026-11-09 unless dated):
 - UniFFI for every binding, including JavaScript through `uniffi-bindgen-react-native`'s `wasm2`
   flavour. That tool is pre-production; the Rust surface does not depend on it, so the JS layer can
   move to wasm-bindgen directly (or whatever UniFFI's own JS backend becomes) without touching Rust.
-- Krusty KMS is compiled in (`krusty-kms =4.2.0`, bumped for `verify_nostr_event`, #337). The extension drops
+- Krusty KMS is compiled in (`krusty-kms =4.3.0`, bumped for `encode_typed_data_value`). The extension drops
   `@starknetfoundation/krusty-kms-wasm`; one Krusty, one pin, checked by `core_info()`.
 - `starknet-types-core` stays at `=0.2.4`, the version Krusty builds on. `Felt` crosses the
   Krusty boundary, so a second copy in the lockfile would be a second, incompatible `Felt`. It
@@ -169,7 +169,7 @@ Phases 0–2 are done; [STATUS.md](STATUS.md) has their PRs.
       | `rpc::Request` and `rpc::Response` | their UniFFI records, through `#[uniffi::remote]`; `RecoveryCandidate` and its wording, `derive_selections`, `account_store.rs` |
 
       The scan stores no secret: `submit` takes the phrase, passphrase and config again and
-      refuses another phrase or network. A Ready shape under a BIP-39 passphrase fails the batch
+      refuses another phrase or a changed config. A Ready shape under a BIP-39 passphrase fails the batch
       closed. The core places a Braavos class only if Krusty lists it as a deployment class, an
       Argent class only on a layout that agrees with Krusty's. *Departure*: a pool key spelled with
       more than 64 hex digits, which the extension reads (`BigInt`), counts as no answer here.
@@ -400,7 +400,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   no active network and the id names its network. Removal (`WalletCore::remove_multisig`) is the
   extension's `removeMultisig`: an open intent, a submission under way or a live STRK20 relay
   (`callsets::has_live_relay`) refuses it; then, unless `confirm_history_removal`, an undeployed
-  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`. *Departures*:
+  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`; a held STRK20
+  viewing key is too, with a reason that names the key and either of those. *Departures*:
   no chain read, so a record with a deployment commitment counts as deployed only once a refresh
   stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
   mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
@@ -545,7 +546,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   token only. The plan re-applies the context-free rules at start. Approvals are filed once, under
   the signed hash, for any answer but a node's refusal. A write error with no numeric code is
   `Indeterminate` (the write may have gone). The wallet gateway's documented pre-forward refusals
-  (A3) are `SendFailureCode::GatewayRefused` and drop the pending record; the host must pass
+  (A3) are `SendFailureCode::GatewayRefused` and drop the pending record the plan created; when an
+  earlier identical send already held that hash (`PendingRow::Existing`), its row stays and the
+  resend ends outcome-unknown, naming the hash (a multisig resend likewise). The host must pass
   `status` and `url` on every write or it never sees one. The node's own reason (A12) is kept only
   when it names a limit or fee, from `message` only, never logged, and never chooses a dapp's
   error code (the core keeps UNKNOWN_ERROR where the extension's `errorForMessage` may pick
@@ -657,7 +660,7 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   (`0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754` on Mainnet and Sepolia; `LEGACY_SEPOLIA_PQ_CLASS` still discovered and signed
   for), schemes 1 SLH-DSA-BLAKE2s-128s and 2 Falcon-512, modes hybrid and PQ-only; a signature is
   `[1, scheme, (r, s if hybrid), ...pq]` at fixed per-scheme lengths. Krusty already has the
-  signers (`pq_account`, `krusty-kms =4.2.0`; Falcon needs its `pq-falcon` feature, whose `fn-dsa`
+  signers (`pq_account`, `krusty-kms =4.3.0`; Falcon signing needs its `pq-falcon` feature, whose `fn-dsa`
   crates are new dependencies to justify). Proposed split, in landing order:
   - *Vault v15, first and on its own (done, #353).* The extension now writes `schemaVersion` 15 (optional
     `pqSigners` and `pqPending` maps keyed by account id, public data only, accepted only on the

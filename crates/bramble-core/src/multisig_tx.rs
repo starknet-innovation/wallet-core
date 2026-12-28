@@ -299,7 +299,8 @@ pub enum MultisigTxStep {
     /// Terminal: the wallet gateway refused the submission before forwarding it (audit A3), so
     /// nothing was submitted, nothing is filed and the intent is unchanged. Show
     /// `gateway_refusal_message(code)`. Only a write replied to with its `status` and `url`
-    /// reaches this.
+    /// reaches this. A resend of a submission already filed fails `SubmissionIndeterminate`
+    /// instead: the first copy may be on chain.
     GatewayRefused { code: String },
 }
 

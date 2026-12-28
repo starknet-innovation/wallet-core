@@ -296,6 +296,42 @@ fn responses_must_answer_exactly_the_outstanding_ids() {
     assert!(submit(&|_| ()).is_ok(), "every id once");
 }
 
+// A batch is judged with the config it was started with: with another one (its tokens dropped,
+// say) it would list a funded account as empty and still move past it. The batch itself is kept.
+#[test]
+fn a_batch_refuses_another_config_and_finishes_with_its_own() {
+    let config = sepolia();
+    let mut no_tokens = config.clone();
+    no_tokens.tokens.clear();
+    let mut no_authorizations = config.clone();
+    no_authorizations.authorizations.clear();
+    let mut scan = Scan::new();
+    let mut step = scan.next(PHRASE, None, &config, None).unwrap();
+    let probed: Value = serde_json::from_str(&step.requests[0].body).unwrap();
+    let address = probed["params"]["contract_address"].as_str().unwrap();
+    let node = Node {
+        funded: HashSet::from([address.to_owned()]),
+        ..Node::default()
+    };
+    // Refused in the class-hash round and in the balance round alike.
+    let mut rounds = 0;
+    while !step.requests.is_empty() {
+        let answers = node.answer_all(&step);
+        for other in [&no_tokens, &no_authorizations] {
+            let refused = scan.submit(PHRASE, None, other, &answers);
+            assert!(refused.is_err(), "round {rounds}: {refused:?}");
+        }
+        step = scan.submit(PHRASE, None, &config, &answers).unwrap();
+        rounds += 1;
+    }
+    assert_eq!((rounds, step.checked), (2, 4));
+    let found = step
+        .candidates
+        .iter()
+        .find(|found| felt::canonical(&found.address) == address);
+    assert!(found.unwrap().funded);
+}
+
 #[test]
 fn a_manual_index_keeps_the_scan_position_and_lists_creatable_accounts() {
     let config = sepolia();

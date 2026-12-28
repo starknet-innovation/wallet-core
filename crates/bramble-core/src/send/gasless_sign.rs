@@ -19,7 +19,7 @@ use wallet_core::gasless::{
 use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
 use wallet_core::portfolio::wire::HttpOutcome;
-use wallet_core::send::plan::{PendingRecord, PlanHost};
+use wallet_core::send::plan::{PendingRecord, PendingRow, PlanHost};
 use wallet_core::send::plan_gasless::RelayStep;
 use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
 use wallet_core::send::u256::U256;
@@ -134,7 +134,8 @@ impl GaslessFee {
     /// origin, the signed fee on it), then the transfer's activity row, before its execute is
     /// posted: under the signed message's hash with the execution's nonce and deadline, so a lost
     /// answer still leaves a pending row that guards a second signature
-    /// (`ActivityLog::relay_pending`). Whether both are stored; when not, nothing may be posted.
+    /// (`ActivityLog::relay_pending`). Whether both are stored, the row by this call: one already
+    /// there may guard another submission of the message. When not, nothing may be posted.
     fn journal(
         &self,
         core: &WalletCore,
@@ -180,7 +181,8 @@ impl GaslessFee {
         let message_hash = quote.message_hash();
         let stored = self
             .plan
-            .record_row(core, record, Some(user_fee), Some(&relay));
+            .record_row(core, record, Some(user_fee), Some(&relay))
+            == PendingRow::Created;
         if stored {
             *self
                 .journaled
