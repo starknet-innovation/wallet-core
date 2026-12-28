@@ -61,17 +61,33 @@ struct Cache {
     domains: Vec<String>,
 }
 
+/// A cache that checked out, ready to use.
+struct Checked {
+    domains: HashSet<String>,
+    fetched_at: f64,
+}
+
 /// `normalizePhishingDomain`: trimmed, lowercased, one trailing dot dropped; `None` unless a
 /// dotted name of `[a-z0-9.-]`, at most 253 characters.
 pub fn normalize_domain(value: &str) -> Option<String> {
-    let lower = js_trim(value).to_lowercase();
-    let domain = lower.strip_suffix('.').unwrap_or(&lower);
-    (domain.len() <= MAX_DOMAIN_LENGTH
-        && domain.contains('.')
-        && domain
+    let mut domain = js_trim(value).to_lowercase();
+    if domain.ends_with('.') {
+        domain.pop();
+    }
+    is_domain(&domain).then_some(domain)
+}
+
+fn is_domain(value: &str) -> bool {
+    value.len() <= MAX_DOMAIN_LENGTH
+        && value.contains('.')
+        && value
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-'))
-    .then(|| domain.to_owned())
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+}
+
+/// Whether `value` is already spelled as `normalize_domain` returns it.
+fn is_normalized(value: &str) -> bool {
+    !value.ends_with('.') && is_domain(value)
 }
 
 /// `parsePhishingFeed`: the normalized, de-duplicated domains, up to both caps, skipping
@@ -215,29 +231,34 @@ impl PhishingFeed {
         self.write_failed = serde_json::to_vec(&cache)
             .ok()
             .is_none_or(|body| storage.write(self.policy.file, &body).is_err());
-        self.set(cache.domains, fetched_at);
+        self.set(cache.domains.into_iter().collect(), fetched_at);
     }
 
-    fn set(&mut self, domains: Vec<String>, fetched_at: f64) {
-        self.domains = domains.into_iter().collect();
+    fn set(&mut self, domains: HashSet<String>, fetched_at: f64) {
+        self.domains = domains;
         self.loaded_at = Some(fetched_at);
     }
 
     // `readPhishingCache`: fails closed. Another source, a time after `now_ms`, a malformed,
     // duplicate or over-cap entry, or any read failure is no cache, never part of one.
-    fn read_cache(&self, storage: &dyn Storage, now_ms: f64) -> Option<Cache> {
+    fn read_cache(&self, storage: &dyn Storage, now_ms: f64) -> Option<Checked> {
         let bytes = storage.read(self.policy.file).ok()??;
         let cache: Cache = serde_json::from_slice(&bytes).ok()?;
-        let mut seen = HashSet::new();
+        // Checked into the set the wallet will use, so each domain is hashed once.
+        let mut domains = HashSet::with_capacity(cache.domains.len());
         let valid = cache.schema_version == CACHE_SCHEMA
             && cache.source == self.policy.url
             && cache.fetched_at.is_finite()
             && (0.0..=now_ms).contains(&cache.fetched_at)
             && cache.domains.len() <= self.policy.max_domains
-            && cache.domains.iter().all(|domain| {
-                normalize_domain(domain).as_ref() == Some(domain) && seen.insert(domain.as_str())
-            });
-        valid.then_some(cache)
+            && cache
+                .domains
+                .into_iter()
+                .all(|domain| is_normalized(&domain) && domains.insert(domain));
+        valid.then_some(Checked {
+            domains,
+            fetched_at: cache.fetched_at,
+        })
     }
 }
 

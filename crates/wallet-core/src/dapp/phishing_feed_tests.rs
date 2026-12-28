@@ -177,6 +177,8 @@ fn a_cache_that_does_not_check_out_is_no_cache() {
         good.replace(r#"["cached-bad.com"]"#, r#"["good.example","com"]"#),
         good.replace(r#"["cached-bad.com"]"#, r#"["bad.example","bad.example"]"#),
         good.replace(r#"["cached-bad.com"]"#, r#"["BAD.EXAMPLE"]"#),
+        good.replace(r#"["cached-bad.com"]"#, r#"["bad.example."]"#),
+        good.replace(r#"["cached-bad.com"]"#, r#"[" bad.example"]"#),
         "[]".to_owned(),
     ];
     let storage = Memory::default();
