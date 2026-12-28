@@ -22,6 +22,11 @@ pub const MAX_INTENTS_PER_MULTISIG: usize = 25;
 /// pass `can_replace` against the same stored version.
 static WRITE: Mutex<()> = Mutex::new(());
 
+/// The stored intents the last load proved valid. Validity is a pure function of the record, and
+/// checking one verifies every signature in it, so a record equal in every field to a proved one
+/// is not checked twice. The file is still read on every load: this never stands in for it.
+static PROVED: Mutex<Vec<SigningIntent>> = Mutex::new(Vec::new());
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -49,6 +54,19 @@ pub fn is_valid(intent: &SigningIntent) -> bool {
     )
 }
 
+/// Whether every one of `intents` is valid, by [`is_valid`] or by equality with one it accepted.
+fn all_valid(intents: &[SigningIntent]) -> bool {
+    let mut proved = PROVED.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = |intent| proved.iter().any(|held| held == intent);
+    let valid = intents
+        .iter()
+        .all(|intent| known(intent) || is_valid(intent));
+    if valid && *proved != intents {
+        *proved = intents.to_vec();
+    }
+    valid
+}
+
 /// Every stored intent, oldest first; a missing file is empty, an invalid one fails closed.
 pub fn load(dir: &Path) -> Result<Vec<SigningIntent>, CoreError> {
     let Some(file) = public_store::read::<File>(dir, public_store::MULTISIG_INTENTS)? else {
@@ -59,8 +77,7 @@ pub fn load(dir: &Path) -> Result<Vec<SigningIntent>, CoreError> {
         .iter()
         .enumerate()
         .all(|(index, intent)| intents[..index].iter().all(|other| other.id != intent.id));
-    if file.version != 1 || intents.len() > MAX_INTENTS || !unique || !intents.iter().all(is_valid)
-    {
+    if file.version != 1 || intents.len() > MAX_INTENTS || !unique || !all_valid(&intents) {
         return Err(unreadable());
     }
     Ok(intents)
@@ -200,6 +217,32 @@ mod tests {
         };
         assert!(upsert(dir.path(), &lying).is_err());
         assert!(load(dir.path()).unwrap().is_empty());
+    }
+
+    /// A proved intent vouches only for its equal: one changed field is checked again and refused.
+    #[test]
+    fn an_edited_intent_is_never_taken_as_proved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, ready) = stages();
+        upsert(dir.path(), &ready).unwrap();
+        for _ in 0..2 {
+            assert_eq!(load(dir.path()).unwrap(), [ready.clone()]);
+        }
+        let path = dir.path().join(public_store::MULTISIG_INTENTS);
+        let good = std::fs::read_to_string(&path).unwrap();
+        let signature = &ready.signatures[1];
+        for (from, to) in [
+            (&signature.r, &signature.s),
+            (&signature.s, &signature.r),
+            (&ready.prepared.nonce, &"0x7777".to_string()),
+        ] {
+            let edited = good.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+            assert_ne!(edited, good);
+            std::fs::write(&path, edited).unwrap();
+            assert!(load(dir.path()).is_err());
+        }
+        std::fs::write(&path, good).unwrap();
+        assert_eq!(load(dir.path()).unwrap(), [ready]);
     }
 
     #[test]
