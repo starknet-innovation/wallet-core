@@ -106,8 +106,8 @@ pub fn address_text(value: &str) -> String {
 /// `canonicalAddress`: `paddedFelt` of a non-zero field element; `None` otherwise.
 pub fn canonical_address(value: &str) -> Option<String> {
     let lower = js_trim(value).to_lowercase();
-    crate::felt::parse_non_zero(&lower)?;
-    padded_felt(&lower)
+    let felt = crate::felt::parse_non_zero(&lower)?;
+    Some(felt.to_fixed_hex_string())
 }
 
 /// Hex digits (any case) to a felt below the prime; `None` for anything else.
