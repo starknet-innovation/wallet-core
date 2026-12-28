@@ -21,8 +21,8 @@ use starknet_wallet_core::send::fees::FeeAmount;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::maturity::{LiveSends, MaturityHost};
 use starknet_wallet_core::send::plan::{
-    Account, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal, Token, Transfer,
-    TransferRefusal,
+    Account, Kind, PendingKind, PendingRecord, PendingRow, Plan, PlanHost, SignRefusal, Token,
+    Transfer, TransferRefusal,
 };
 use starknet_wallet_core::send::sign::Deployment;
 use starknet_wallet_core::send::types::{SendStep, StepReply};
@@ -176,8 +176,13 @@ impl PlanHost for Host {
         let phrase = capture("wire")["mnemonic"].as_str().unwrap().to_string();
         pq::sign_pq_hash(&phrase, pq::PqScheme::SlhDsa, 0, hash).map_err(|_| SignRefusal::Failed)
     }
-    fn record_pending(&self, record: PendingRecord) {
-        self.records.borrow_mut().push(record);
+    fn record_pending(&self, record: PendingRecord) -> PendingRow {
+        let mut records = self.records.borrow_mut();
+        if records.iter().any(|row| row.hash == record.hash) {
+            return PendingRow::Existing;
+        }
+        records.push(record);
+        PendingRow::Created
     }
     fn drop_pending(&self, hash: &Felt) {
         self.records

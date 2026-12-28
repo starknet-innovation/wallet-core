@@ -456,7 +456,7 @@ impl Plan {
     }
 
     /// Hands the host the pending record for a write about to leave the core.
-    pub(super) fn persist_pending(&self, host: &dyn PlanHost, hash: &Felt, invoke: bool) {
+    pub(super) fn persist_pending(&mut self, host: &dyn PlanHost, hash: &Felt, invoke: bool) {
         let (kind, summary) = match (&self.kind, invoke) {
             (Kind::Transfer(t), true) => (
                 PendingKind::Transfer {
@@ -472,7 +472,7 @@ impl Plan {
             }
             _ => (PendingKind::Deployment, DEPLOY_SUMMARY.to_string()),
         };
-        host.record_pending(PendingRecord {
+        self.work.pending_row = host.record_pending(PendingRecord {
             hash: *hash,
             kind,
             summary,

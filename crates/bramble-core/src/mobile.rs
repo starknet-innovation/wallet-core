@@ -36,6 +36,7 @@ mod backup;
 mod biometric;
 mod class_declared;
 mod clock;
+mod commit;
 mod contact_card;
 mod contacts;
 mod container;

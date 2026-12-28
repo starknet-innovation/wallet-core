@@ -161,7 +161,7 @@ fn limits_and_the_phrase_are_held_to_the_scan() {
     config.limits.batch_size = 4;
     let step = scan.next(PHRASE, None, &config, None).unwrap();
     assert_eq!((step.requests.len(), step.checked, step.target), (4, 0, 20));
-    // A batch is judged only for the phrase and network it was started with.
+    // A batch is judged only for the phrase and config it was started with.
     let other = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     assert!(matches!(
         scan.submit(other, None, &config, &[]),

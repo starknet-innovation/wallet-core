@@ -1,7 +1,7 @@
 //! The account surface of `WalletCore` (`docs/accounts.md` §3.3): records, selection, the network
 //! switch, adding accounts, labels, groups, discovery, restore, and signing by record. Every
-//! mutation re-seals the payload under the session's DEK (no KDF) and rolls back in memory if the
-//! write fails, so a failed write never leaves the session ahead of the disk.
+//! mutation goes through `WalletCore::commit`, which keeps the session and the disk the same whether
+//! or not the write succeeds.
 //!
 //! Idle-window renewal follows vault-security's rule (the extension's `getPassphrase` paths):
 //! operations that derive from the phrase or sign renew; reads, selection, labels and groups
@@ -27,7 +27,7 @@ use crate::recovery::{derive_selections, RecoverySelection};
 use crate::recovery_scan::{self, RecoveryScanStep};
 use crate::rpc_request::RpcResponse;
 use crate::vault_provenance::Origin;
-use crate::wallet::{Session, WalletCore};
+use crate::wallet::WalletCore;
 use crate::CoreError;
 
 /// One account as the UI renders it. Public data only; safe to render and log.
@@ -113,23 +113,6 @@ fn require_record<'a>(
     account_id: &str,
 ) -> Result<&'a StoredAccount, CoreError> {
     payload.record(account_id).ok_or_else(unknown_account)
-}
-
-impl WalletCore {
-    /// Applies `change` to the payload and re-seals it; on any failure the session is restored.
-    pub(crate) fn commit<T>(
-        &self,
-        session: &mut Session,
-        change: impl FnOnce(&mut VaultPayload) -> Result<T, CoreError>,
-    ) -> Result<T, CoreError> {
-        let before = session.payload.snapshot();
-        let outcome = change(&mut session.payload)
-            .and_then(|value| self.persist_payload(session, &before).map(|()| value));
-        if outcome.is_err() {
-            session.payload.restore(before);
-        }
-        outcome
-    }
 }
 
 #[uniffi::export]

@@ -8,20 +8,22 @@
 //! declared field is present, every enum one declared variant of its tuple's arity, and every
 //! leaf a value its type can mean; a value that could not be placed anyway, or a key longer than
 //! the card prints, gives `None`, and the caller refuses the request. An undeclared key is a
-//! certain answer (not signed): Krusty refuses one in the message, and the gate allows only a
-//! revision 0 domain's `revision`, which Krusty drops before hashing.
+//! certain answer (not signed): Krusty refuses one in the message, and the gate allows only the
+//! domain's `revision`, which is not hashed unless declared.
 //!
-//! Two felts the extension reads from starknet.js are not printed: a `merkletree` field's root
-//! and a revision 1 `string`'s ByteArray hash. Krusty owns the encoder and exposes neither, and a
-//! felt derived a second way could differ from the one signed.
-// ponytail: no root row and no ByteArray felt until Krusty exports its `encode_value`; a leaf
-// carrying a revision 1 `string` may then also order differently inside its merkle group.
+//! A `merkletree` field's root and a revision 1 `string`'s ByteArray hash come from Krusty's
+//! encoder, the one the message hash is built from; one Krusty refuses gives `None`.
+// ponytail: each root re-encodes the whole document, so a document with more than `MAX_ROOTS`
+// trees is refused. Lift it if Krusty can encode several values of one decoded document.
 
+use super::merkle_layout::layout;
 use super::typed_data::{is_safe_snip12_name, CheckedTypedData, Field, ENUM, MERKLETREE};
-use super::typed_data_scalars::{snip12_reading, Encoded, Kind, Reading};
+use super::typed_data_scalars::{snip12_reading, Encoded, Kind};
 use crate::js::big::parse_bigint;
 use crate::js::json::JsValue;
-use crate::js::num::{number_to_string, utf16_cmp, utf16_len, utf16_slice};
+use crate::js::num::{number_to_string, utf16_len, utf16_slice};
+use crate::{kms, Felt};
+use std::cell::Cell;
 
 /// One row: the dotted path a value sits at and the text the card prints for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,11 +51,18 @@ pub struct SignRows {
 const SIGN_KEY_MAX_LENGTH: usize = 4 * super::typed_data::SNIP12_MAX_NAME_LENGTH + 3;
 const MAX_VALUE_TEXT: usize = 256;
 const MAX_NAME_SKETCH: usize = 24;
+/// The most merkle trees one card reads a root for: real documents carry one or two.
+const MAX_ROOTS: usize = 16;
 
 /// A row value before it is printed.
 #[derive(Debug, Clone)]
 enum Value {
-    Scalar(Reading, String),
+    Scalar {
+        felt: Felt,
+        kind: Kind,
+        text: String,
+        ty: String,
+    },
     /// Text the card prints as is: wallet-made, or a type name the gate accepted.
     Text(String),
     /// A value the hash does not cover, as the site sent it.
@@ -74,18 +83,31 @@ impl CheckedTypedData<'_> {
     pub fn sign_rows(&self) -> Option<SignRows> {
         let value = self.value();
         let primary = value.get("primaryType")?.as_str()?;
-        let walk = Walk { data: self };
+        let walk = Walk {
+            data: self,
+            roots: Cell::new(0),
+        };
         let mut domain = Split::default();
         let domain_type = self.revision().domain_type();
         let declared = self.graph().get(domain_type)?;
-        walk.structure("", value.get("domain")?, declared, &mut domain)?;
+        walk.structure(
+            &Place::default(),
+            value.get("domain")?,
+            declared,
+            &mut domain,
+        )?;
         let mut message = Split::default();
         let fields = walk.fields_of(primary)?;
         message.signed.push((
             "⟨primary type⟩".to_string(),
             Value::Text(primary.to_string()),
         ));
-        walk.structure("", value.get("message")?, fields, &mut message)?;
+        walk.structure(
+            &Place::default(),
+            value.get("message")?,
+            fields,
+            &mut message,
+        )?;
         let mut message = block(message)?;
         super::outside_execution::name_any_caller(value, &mut message);
         Some(SignRows {
@@ -97,6 +119,30 @@ impl CheckedTypedData<'_> {
 
 struct Walk<'c, 'a> {
     data: &'c CheckedTypedData<'a>,
+    roots: Cell<usize>,
+}
+
+/// Where a value sits: the row key the card prints, and the path Krusty finds it by.
+#[derive(Clone, Default)]
+struct Place {
+    key: String,
+    at: Vec<String>,
+}
+
+impl Place {
+    fn member(&self, name: &str) -> Self {
+        self.step(join(&self.key, name), name.to_string())
+    }
+
+    fn item(&self, index: usize) -> Self {
+        self.step(format!("{}[{index}]", self.key), index.to_string())
+    }
+
+    fn step(&self, key: String, segment: String) -> Self {
+        let mut at = self.at.clone();
+        at.push(segment);
+        Self { key, at }
+    }
 }
 
 impl Walk<'_, '_> {
@@ -110,40 +156,51 @@ impl Walk<'_, '_> {
 
     fn structure(
         &self,
-        path: &str,
+        place: &Place,
         value: &JsValue,
         fields: &[Field<'_>],
         out: &mut Split,
     ) -> Option<()> {
         for field in fields {
-            self.field(&join(path, field.name), value.get(field.name)?, field, out)?;
+            self.field(
+                &place.member(field.name),
+                value.get(field.name)?,
+                field,
+                out,
+            )?;
         }
         for (key, extra) in value.as_object()? {
             if !fields.iter().any(|field| field.name == key) {
                 out.unsigned
-                    .push((join(path, key), Value::Raw(extra.clone())));
+                    .push((join(&place.key, key), Value::Raw(extra.clone())));
             }
         }
         Some(())
     }
 
-    fn field(&self, path: &str, value: &JsValue, field: &Field<'_>, out: &mut Split) -> Option<()> {
+    fn field(
+        &self,
+        place: &Place,
+        value: &JsValue,
+        field: &Field<'_>,
+        out: &mut Split,
+    ) -> Option<()> {
         match (field.ty, field.contains) {
-            (ENUM, Some(contains)) => self.enumeration(path, value, contains, out),
-            (MERKLETREE, Some(contains)) => self.merkle(path, value, contains, out),
-            _ => self.ty(path, value, field.ty, out),
+            (ENUM, Some(contains)) => self.enumeration(place, value, contains, out),
+            (MERKLETREE, Some(contains)) => self.merkle(place, value, contains, out),
+            _ => self.ty(place, value, field.ty, out),
         }
     }
 
-    fn ty(&self, path: &str, value: &JsValue, ty: &str, out: &mut Split) -> Option<()> {
+    fn ty(&self, place: &Place, value: &JsValue, ty: &str, out: &mut Split) -> Option<()> {
         if let Some(element) = ty.strip_suffix('*') {
             let items = value.as_array()?;
             if items.is_empty() {
                 out.signed
-                    .push((path.to_string(), Value::Raw(JsValue::Array(Vec::new()))));
+                    .push((place.key.clone(), Value::Raw(JsValue::Array(Vec::new()))));
             }
             for (index, item) in items.iter().enumerate() {
-                self.ty(&format!("{path}[{index}]"), item, element, out)?;
+                self.ty(&place.item(index), item, element, out)?;
             }
             return Some(());
         }
@@ -151,14 +208,23 @@ impl Walk<'_, '_> {
             // Only the preset `u256` is two limbs the card also states as one amount.
             if self.data.graph().get(ty).is_none() && ty == "u256" {
                 if let Some(total) = self.u256_total(value) {
-                    out.signed.push((path.to_string(), Value::Text(total)));
+                    out.signed.push((place.key.clone(), Value::Text(total)));
                 }
             }
-            return self.structure(path, value, fields, out);
+            return self.structure(place, value, fields, out);
         }
         let reading = snip12_reading(value, ty, self.data.revision())?;
-        out.signed
-            .push((path.to_string(), Value::Scalar(reading, ty.to_string())));
+        let felt = match reading.encoded {
+            Encoded::Felt(felt) => felt,
+            Encoded::ByteArray => kms::typed_data_string_hash(&reading.text).ok()?,
+        };
+        let scalar = Value::Scalar {
+            felt,
+            kind: reading.kind,
+            text: reading.text,
+            ty: ty.to_string(),
+        };
+        out.signed.push((place.key.clone(), scalar));
         Some(())
     }
 
@@ -181,7 +247,7 @@ impl Walk<'_, '_> {
     /// `walkEnum` and `walkVariant`: the selected variant's tuple type, then its elements.
     fn enumeration(
         &self,
-        path: &str,
+        place: &Place,
         value: &JsValue,
         contains: &str,
         out: &mut Split,
@@ -197,26 +263,39 @@ impl Walk<'_, '_> {
         } else {
             inner.split(',').collect()
         };
-        let path = join(path, variant);
-        out.signed.push((path.clone(), Value::Text(ty.to_string())));
+        let place = place.member(variant);
+        out.signed
+            .push((place.key.clone(), Value::Text(ty.to_string())));
         let items = payload
             .as_array()
             .filter(|items| items.len() == elements.len())?;
         for (index, (item, element)) in items.iter().zip(&elements).enumerate() {
-            self.ty(&format!("{path}[{index}]"), item, element, out)?;
+            self.ty(&place.item(index), item, element, out)?;
         }
         Some(())
     }
 
-    /// `walkMerkle`: each leaf's rows, addressed by the group the library hashes it in.
-    fn merkle(&self, path: &str, value: &JsValue, contains: &str, out: &mut Split) -> Option<()> {
+    /// `walkMerkle`: the root, then each leaf's rows, addressed by the group the library hashes it in.
+    fn merkle(
+        &self,
+        place: &Place,
+        value: &JsValue,
+        contains: &str,
+        out: &mut Split,
+    ) -> Option<()> {
         let leaves = value.as_array().filter(|leaves| !leaves.is_empty())?;
+        let path = &place.key;
+        let root = crate::felt::canonical(&self.root(place)?);
+        out.signed
+            .push((format!("{path} ⟨merkle root⟩"), Value::Text(root)));
         let placeholder = format!("{path}{{}}");
         let decoded = leaves
             .iter()
-            .map(|leaf| {
+            .enumerate()
+            .map(|(index, leaf)| {
                 let mut split = Split::default();
-                self.ty(&placeholder, leaf, contains, &mut split)
+                let leaf_place = place.step(placeholder.clone(), index.to_string());
+                self.ty(&leaf_place, leaf, contains, &mut split)
                     .map(|()| split)
             })
             .collect::<Option<Vec<_>>>()?;
@@ -238,6 +317,17 @@ impl Walk<'_, '_> {
             out.unsigned.extend(regroup(&split.unsigned));
         }
         Some(())
+    }
+
+    /// `snip12MerkleRoot`: the root the message hash commits to for the tree at `place`. Asked of
+    /// the message only: Krusty refuses a document whose domain holds a tree.
+    fn root(&self, place: &Place) -> Option<Felt> {
+        self.roots.set(self.roots.get() + 1);
+        if self.roots.get() > MAX_ROOTS {
+            return None;
+        }
+        let at: Vec<&str> = place.at.iter().map(String::as_str).collect();
+        kms::typed_data_value(&self.data.value().to_json(), &at).ok()
     }
 }
 
@@ -300,13 +390,6 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-fn encoded_text(encoded: &Encoded) -> String {
-    match encoded {
-        Encoded::Felt(felt) => crate::felt::canonical(felt),
-        Encoded::ByteArray => String::new(),
-    }
-}
-
 /// `leafOrder`: `JSON.stringify([signed, unsigned])`, a scalar as its `{encoded, kind, text, type}`.
 fn leaf_order(split: &Split) -> String {
     let rows = |rows: &[Row]| {
@@ -314,16 +397,18 @@ fn leaf_order(split: &Split) -> String {
             rows.iter()
                 .map(|(key, value)| {
                     let value = match value {
-                        Value::Scalar(reading, ty) => JsValue::Object(vec![
+                        Value::Scalar {
+                            felt,
+                            kind,
+                            text,
+                            ty,
+                        } => JsValue::Object(vec![
                             (
                                 "encoded".into(),
-                                JsValue::String(encoded_text(&reading.encoded)),
+                                JsValue::String(crate::felt::canonical(felt)),
                             ),
-                            (
-                                "kind".into(),
-                                JsValue::String(kind_name(reading.kind).into()),
-                            ),
-                            ("text".into(), JsValue::String(reading.text.clone())),
+                            ("kind".into(), JsValue::String(kind_name(*kind).into())),
+                            ("text".into(), JsValue::String(text.clone())),
                             ("type".into(), JsValue::String(ty.clone())),
                         ]),
                         Value::Text(text) => JsValue::String(text.clone()),
@@ -337,74 +422,15 @@ fn leaf_order(split: &Split) -> String {
     JsValue::Array(vec![rows(&split.signed), rows(&split.unsigned)]).to_json()
 }
 
-struct Node {
-    key: String,
-    placed: Vec<(String, usize)>,
-}
-
-/// `snip12MerkleLayout`: each leaf's index in the payload and its group, in the order shown. The
-/// library sorts the two children of a node and pads an odd one against `0x0`, so siblings are
-/// ordered by content and a pair is one group.
-fn layout(keys: &[String]) -> Vec<(String, usize)> {
-    let mut distinct: Vec<&String> = keys.iter().collect();
-    distinct.sort_by(|a, b| utf16_cmp(a, b));
-    distinct.dedup();
-    let mut level: Vec<Node> = keys
-        .iter()
-        .enumerate()
-        .map(|(index, key)| Node {
-            key: distinct
-                .iter()
-                .position(|d| *d == key)
-                .unwrap_or(0)
-                .to_string(),
-            placed: vec![(String::new(), index)],
-        })
-        .collect();
-    let mut labelled = false;
-    while level.len() > 1 {
-        let mut next = Vec::with_capacity(level.len().div_ceil(2));
-        let mut nodes = level.into_iter();
-        while let Some(left) = nodes.next() {
-            next.push(match nodes.next() {
-                Some(right) => paired(left, right, labelled),
-                None => Node {
-                    key: format!("[{}]", left.key),
-                    placed: left.placed,
-                },
-            });
-        }
-        level = next;
-        labelled = true;
-    }
-    level.pop().map(|root| root.placed).unwrap_or_default()
-}
-
-fn paired(left: Node, right: Node, labelled: bool) -> Node {
-    let (mut low, mut high) = if right.key < left.key {
-        (right, left)
-    } else {
-        (left, right)
-    };
-    if labelled {
-        low.placed
-            .iter_mut()
-            .for_each(|(group, _)| group.insert(0, 'a'));
-        high.placed
-            .iter_mut()
-            .for_each(|(group, _)| group.insert(0, 'b'));
-    }
-    low.placed.extend(high.placed);
-    Node {
-        key: format!("({},{})", low.key, high.key),
-        placed: low.placed,
-    }
-}
-
 /// `signValueText`.
 fn value_text(value: &Value) -> String {
     match value {
-        Value::Scalar(reading, ty) => scalar_text(reading, ty),
+        Value::Scalar {
+            felt,
+            kind,
+            text,
+            ty,
+        } => scalar_text(felt, *kind, text, ty),
         Value::Text(text) => display(text),
         Value::Raw(JsValue::Null) => "—".into(),
         Value::Raw(JsValue::String(text)) => display(text),
@@ -414,15 +440,12 @@ fn value_text(value: &Value) -> String {
 }
 
 /// `scalarText`: the declared type always named, the encoded felt always shown.
-fn scalar_text(reading: &Reading, ty: &str) -> String {
-    let quoted = format!("\"{}\"", display(&reading.text));
-    let Encoded::Felt(felt) = reading.encoded else {
-        return format!("{quoted} ({ty})");
-    };
-    let encoded = crate::felt::canonical(&felt);
-    match reading.kind {
+fn scalar_text(felt: &Felt, kind: Kind, text: &str, ty: &str) -> String {
+    let quoted = format!("\"{}\"", display(text));
+    let encoded = crate::felt::canonical(felt);
+    match kind {
         Kind::Felt => format!("{encoded} ({ty})"),
-        Kind::Boolean | Kind::Integer => format!("{} ({ty} = {encoded})", reading.text),
+        Kind::Boolean | Kind::Integer => format!("{text} ({ty} = {encoded})"),
         Kind::Text if !ty.ends_with("string") => {
             format!("{quoted} ({ty} short string = {encoded})")
         }

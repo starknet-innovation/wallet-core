@@ -30,7 +30,7 @@ use starknet_wallet_core::send::maturity::{
 };
 use starknet_wallet_core::send::maturity_store::MaturityStore;
 use starknet_wallet_core::send::plan::{
-    Account, Invoke, Kind, PendingRecord, Plan, PlanHost, SignRefusal,
+    Account, Invoke, Kind, PendingRecord, PendingRow, Plan, PlanHost, SignRefusal,
 };
 use starknet_wallet_core::send::proof_invoke::{Maturity, ProofSubmission};
 use starknet_wallet_core::send::review_flags::ReviewContext;
@@ -80,8 +80,9 @@ impl PlanHost for DevWallet<'_> {
         self.signed.set(self.signed.get() + 1);
         sign_stark_hash(self.key, &felt::canonical(hash)).map_err(|_| SignRefusal::Failed)
     }
-    fn record_pending(&self, record: PendingRecord) {
+    fn record_pending(&self, record: PendingRecord) -> PendingRow {
         self.pending.borrow_mut().push(record);
+        PendingRow::Created
     }
     fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {

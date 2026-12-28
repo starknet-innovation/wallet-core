@@ -99,7 +99,9 @@ impl PlanHost for NoHost {
     fn sign(&self, _: &Felt, _: bool) -> Result<StarkSignature, SignRefusal> {
         Err(SignRefusal::Failed)
     }
-    fn record_pending(&self, _: PendingRecord) {}
+    fn record_pending(&self, _: PendingRecord) -> crate::send::plan::PendingRow {
+        crate::send::plan::PendingRow::Unsaved
+    }
     fn record_allowances(&self, _: &Felt, _: &[AllowanceChange]) {}
     fn observe(&self, _: &Felt, _: Observation) -> Option<TxStatus> {
         None

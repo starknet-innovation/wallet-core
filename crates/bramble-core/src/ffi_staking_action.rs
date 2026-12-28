@@ -7,10 +7,12 @@
 //! exact-amount STRK approval filed in the allowance log once the node accepts the write
 //! (`TransferPlan::record_allowances`).
 //!
-//! A stake approves funds to the pool, so one node must not choose it: a stake also runs a check
-//! read (`check_next_calls`), which the host sends only to the network's bundled endpoints
+//! A stake approves funds to the pool, so an RPC override must not choose it: a stake also runs a
+//! check read (`check_next_calls`), which the host sends only to the network's bundled endpoints
 //! (`supported_networks`), never the person's RPC override. `plan` refuses the stake unless both
-//! reads verify the same pool. Other actions move nothing to the pool and need no check.
+//! reads verify the same pool. With no override both reads use the bundled endpoints, and one of
+//! them may answer both: the bundled nodes are trusted here, not checked against each other.
+//! Other actions move nothing to the pool and need no check.
 //!
 //! The preparation is single use, as the extension's `stakingPreparations.claim` is: the first
 //! `plan` that succeeds spends it, so a double tap or a host retry cannot get a second plan to
