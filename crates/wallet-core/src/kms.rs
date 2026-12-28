@@ -239,9 +239,28 @@ pub fn account_key(
     ladder: Ladder,
     index: u32,
 ) -> Result<SecretFelt, Error> {
-    Ok(account_keypair(mnemonic, passphrase, ladder, index)?
-        .0
-        .private_key)
+    if ladder == Ladder::ArgentX && passphrase.is_some() {
+        return Err(Error::invalid("Ready accounts take no passphrase"));
+    }
+    check_derivation_input(mnemonic, passphrase)?;
+    scrubbed(|| {
+        // Krusty's argument order is (address index, account index).
+        let bip44 = |address_index, account_index| {
+            krusty_kms::derive_secret_key_with_coin_type(
+                mnemonic,
+                address_index,
+                account_index,
+                STARKNET_COIN_TYPE,
+                passphrase,
+            )
+        };
+        let key = match ladder {
+            Ladder::Account => bip44(0, index),
+            Ladder::Address => bip44(index, 0),
+            Ladder::ArgentX => krusty_kms::derive_argent_legacy_secret_key(mnemonic, index, 0),
+        };
+        checked_secret(key.map_err(|_| Error::kms("derive"))?, "derive")
+    })
 }
 
 /// `account_key` with its public key: the x-coordinate, and the y-coordinate on the two
