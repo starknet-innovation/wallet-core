@@ -3,8 +3,8 @@
 // (same xorshift32 seed and draw order), so the corpus is the same: the gate's verdict on every
 // offered graph is pinned against the extension's (`MASK_*`, from running its generator and
 // `isTypedDataShape`), and the sum mod P of every hashed graph's message hash against
-// starknet.js's (`SUM_*`, over the graphs Krusty hashes: it refuses exactly those declaring an
-// empty struct), which pins Krusty's hash to starknet.js's across the corpus. The envelope's
+// starknet.js's (`SUM_*`, over the graphs Krusty hashes: it refuses exactly those whose
+// message reaches an empty struct), which pins Krusty's hash to starknet.js's across the corpus. The envelope's
 // domain is the one Krusty hashes rather than the TS `{ name }`. The `encodeType` search is
 // starknet.js's own function and is not ported; the message-hash search covers it.
 
@@ -66,7 +66,7 @@ const PRESETS: [&str; 3] = ["u256", "TokenAmount", "NftId"];
 const MASK_0: &str = "111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111111111111111110111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111011111111111111111111111111111111111111111111111111111111111101111111011110111111111111111111";
 const MASK_1: &str = "11111110101101011111111101100111110111101011111111111011010000111110000011110011001011101100101111110010011111110011101011011110010111111011101000110011111111001100001001111101111101011111101111111110101110111100010100111000011111111111110001111001000011101101110011110011111011010101011111111010111001101101101011110111001111011111101000011011000100001111110111101000011011101111001110001";
 const SUM_0: &str = "0x743e20ecfdb8d7ea88ae88ee5eb5b942073eb6be0313b8a63ffa5876bd67125";
-const SUM_1: &str = "0x395d9b5e0f2293c89abf1ff6b068607a2d2ab7f3ce963298bf40a97599a1af0";
+const SUM_1: &str = "0x6f498ef77ff1a1f1f1883164891d0b94171e1e59aef7293080276404a804629";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct GField {
@@ -390,12 +390,33 @@ fn the_corpus_is_the_extensions_and_holds_every_construct() {
     }
 }
 
-/// Positions whose graph declares a struct with no fields: starknet.js hashes those, Krusty
-/// refuses them (and so does the wallet, as 114).
+/// Whether the message reaches a struct with no fields.
+fn reaches_empty_struct(g: &Graph) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut open = vec![g.primary.clone()];
+    while let Some(name) = open.pop() {
+        let Some(fields) = g.types.get(name.trim_end_matches('*')) else {
+            continue;
+        };
+        if fields.is_empty() {
+            return true;
+        }
+        if seen.insert(name) {
+            for f in fields {
+                let named = f.contains.as_ref().unwrap_or(&f.ty);
+                open.extend(named.trim_matches(['(', ')']).split(',').map(str::to_owned));
+            }
+        }
+    }
+    false
+}
+
+/// Positions whose message reaches a struct with no fields: starknet.js hashes those, Krusty
+/// refuses them (and so does the wallet, as 114). One left unused is no part of the hash.
 fn empty_structs<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<usize> {
     entries
         .enumerate()
-        .filter(|(_, e)| e.graph.types.values().any(Vec::is_empty))
+        .filter(|(_, e)| reaches_empty_struct(&e.graph))
         .map(|(index, _)| index)
         .collect()
 }
@@ -407,7 +428,7 @@ fn no_two_accepted_revision_1_graphs_share_a_message_hash() {
     let (accepted, _) = corpus(true);
     let (sum, refused) = hash_search(accepted.iter());
     assert_eq!(refused, empty_structs(accepted.iter()));
-    assert_eq!(accepted.len() - refused.len(), 172);
+    assert_eq!(accepted.len() - refused.len(), 178);
     assert_eq!(sum, felt(SUM_1));
 }
 

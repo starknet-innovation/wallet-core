@@ -17,7 +17,7 @@ use wallet_core::gasless::{
 };
 use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
-use wallet_core::send::plan::{PendingRecord, PlanHost};
+use wallet_core::send::plan::{PendingRecord, PendingRow, PlanHost};
 use wallet_core::send::plan_gasless::RelayStep;
 use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
 use wallet_core::send::u256::U256;
@@ -177,7 +177,8 @@ impl GaslessFee {
         };
         let stored = self
             .plan
-            .record_row(core, record, Some(user_fee), Some(&relay));
+            .record_row(core, record, Some(user_fee), Some(&relay))
+            != PendingRow::Unsaved;
         if stored {
             *self
                 .journaled

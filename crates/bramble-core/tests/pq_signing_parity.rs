@@ -141,7 +141,7 @@ fn the_composite_signature_is_the_extensions() {
                 let core = pq::sign_pq_hash(&phrase(), scheme, 0, &hash).unwrap();
                 assert_eq!(core, pq_part, "{name}: SLH-DSA half");
             }
-            // Krusty 4.2.0 from crates.io neither derives nor signs Falcon-512 (the vault holds such
+            // Krusty 4.3.0 as built here neither derives nor signs Falcon-512 (the vault holds such
             // accounts); only the verifier and the composition are checked.
             PqScheme::Falcon => assert!(pq::pq_public_key(&phrase(), None, scheme, 0).is_err()),
         }

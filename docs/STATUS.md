@@ -116,6 +116,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
     site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
     NFT gallery (`nft_gallery` with its id).
+- **Removing a multisig asks before deleting its viewing key**: the key can never be derived again,
+  so `remove_multisig` without confirmation refuses while the vault holds one, with three new
+  `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. No FFI
+  change. Mobile, at the bump that carries it: show the reason through `friendlyError` (its table
+  has the three sentences), then call again with `true`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -139,7 +144,7 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     on invoke and transfer, with the validation gas floor. Left, in PLAN.md's order: SNIP-12,
     SNIP-9 and gasless with the raised cap; settling a pending turn-on and the reconcile on a
     `__validate__` refusal; restore with the signer; turn on, create and deploy. Falcon-512
-    waits on a Krusty release whose `pq-falcon` builds from crates.io (4.2.0's needs Krusty's
+    waits on a Krusty release whose `pq-falcon` builds from crates.io (4.3.0's needs Krusty's
     patched `fn-dsa-sign`). Bramble's `mobile-parity-pq-signing.ts` covers P18 signing
     (`extension-pq-signing.jsonl`, `pq_signing_parity.rs`, Bramble `94f919387`): Sepolia's
     Stark-only and SLH-DSA hybrid and post-quantum-only sends match the extension on the wire;
@@ -196,10 +201,9 @@ Smaller follow-ups here:
 
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
-- P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
-  `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
-  `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
-  starknet.js signs (fails closed).
+- P16 typed data: the card reads at most 16 merkle roots a document and refuses more, because each
+  asks Krusty to encode the whole document again. An undeclared message key is still refused where
+  starknet.js signs (fails closed, on purpose).
 - P8: when the extension defines its Ledger viewing-key ceremony (`ledger-strk20-typed-data-v1`),
   port it, Krusty deriving the key, before P15 runs on a Ledger account. Android USB later.
 - Process: the key-custody second review of #13, #19, #20, #22, #25 and #31 (`envelope.rs`,

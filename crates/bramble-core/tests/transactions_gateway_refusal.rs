@@ -1,13 +1,15 @@
 //! A write the wallet gateway refused before forwarding it (audit A3): nothing was submitted, so
 //! the plan fails with `GatewayRefused` and drops the write's pending record. The same answer
-//! from any other endpoint stays outcome-unknown, and HTTP 429 is the node's refusal.
+//! from any other endpoint stays outcome-unknown, and HTTP 429 is the node's refusal. A resend
+//! that signed an earlier send's hash is outcome-unknown too: the first copy may be on chain.
 
 use crate::plan_support;
+use crate::strk20_maturity_plan as proof;
 
 use plan_support::node::*;
 use plan_support::*;
 use starknet_wallet_core::felt;
-use starknet_wallet_core::send::plan::{Kind, Plan};
+use starknet_wallet_core::send::plan::{Kind, PendingKind, PendingRecord, Plan, PlanHost};
 use starknet_wallet_core::send::types::{
     SendError, SendFailure, SendFailureCode as Code, SendStep, StepReply,
 };
@@ -132,4 +134,80 @@ fn the_same_answer_elsewhere_stays_unknown_and_429_is_a_refusal() {
             "{status} {url}"
         );
     }
+}
+
+/// Runs a plan to its accepted write, then an identical one whose write the gateway refuses.
+fn refused_resend(make: impl Fn(&Host) -> Plan, deployed: bool, method: &str) -> SendFailure {
+    let host = Host::new();
+    let mut first = make(&host);
+    let write = first_write(&mut first, &host, deployed, method);
+    let (id, _, params, _) = parts(&write);
+    let hash = latest_hash(&host);
+    let accepted = Node::sepolia(deployed).reply(method, &params, Some(hash.clone()));
+    first.advance(&host, reply(id, &accepted)).unwrap();
+    let mut resend = make(&host);
+    let write = first_write(&mut resend, &host, deployed, method);
+    let failed = failure(answer(&mut resend, &host, &write, 503, GATEWAY));
+    assert_eq!(host.records.borrow().len(), 1, "the first send's row stays");
+    assert_eq!(latest_hash(&host), hash);
+    assert_eq!(failed.hash, Some(hash));
+    assert_eq!(resend.interrupted_failure().unwrap().hash, failed.hash);
+    failed
+}
+
+#[test]
+fn a_refused_resend_of_a_live_invoke_keeps_its_row() {
+    let failed = refused_resend(
+        |host| transfer_plan(host, ACCOUNT_1),
+        true,
+        "starknet_addInvokeTransaction",
+    );
+    assert_eq!(failed.code, Code::SubmissionIndeterminate);
+}
+
+#[test]
+fn a_refused_resend_of_a_live_deployment_keeps_its_row() {
+    let method = "starknet_addDeployAccountTransaction";
+    let failed = refused_resend(|host| transfer_plan(host, ACCOUNT_1), false, method);
+    assert_eq!(failed.code, Code::DeploymentStatusUnknown);
+    let standalone = |host: &Host| {
+        Plan::new(
+            oz_account(host),
+            Kind::Deployment,
+            bramble_core::SEND_POLICY,
+        )
+    };
+    let failed = refused_resend(standalone, false, method);
+    assert_eq!(failed.code, Code::SubmissionIndeterminate);
+}
+
+/// A proof's journal is what resolves the first copy, so it is not rolled back.
+#[test]
+fn a_refused_resend_of_a_proof_keeps_its_journal() {
+    let (host, line) = (Host::new(), proof::line());
+    let (scope, hash) = (proof::scope(&host, &line), proof::signed_hash(&line));
+    host.record_pending(PendingRecord {
+        hash,
+        kind: PendingKind::Deployment,
+        summary: "the first copy".into(),
+        submitted_at: NOW,
+    });
+    let mut plan = proof::reviewed(&host, &host, &line);
+    let step = plan.advance(&host, StepReply::Confirm).unwrap();
+    let id = proof::to_write(&mut plan, &host, &line, step);
+    let refusal = StepReply::Rpc {
+        id,
+        body: r#"{"error":"screening_pending"}"#.into(),
+        now_ms: NOW,
+        status: Some(503),
+        url: Some(GATEWAY.into()),
+    };
+    let failed = failure(plan.advance(&host, refusal).unwrap());
+    assert_eq!(
+        (failed.code, failed.hash),
+        (Code::SubmissionIndeterminate, Some(felt::canonical(&hash)))
+    );
+    let journal = proof::store(&host).read(&scope).unwrap().unwrap();
+    assert!(journal.names_hash(&hash), "{journal:?}");
+    assert!(!host.live.is_live(&scope));
 }

@@ -9,8 +9,9 @@
 //! for the matched account (signer verdict, privacy pool; `accounts::advisory`) and, when a
 //! Braavos verdict needs it, the latest block. Every read is optional: a failed POST answers an
 //! empty body, which an owner read judges unreadable ("account lookup unavailable") and an
-//! advisory read leaves unlabelled. A lock between rounds ends the lookup. A found account's
-//! proof stays in the session for a write by address (`address_import::proved`).
+//! advisory read leaves unlabelled. No two `primary` requests of a lookup share an id, so a reply
+//! handed in again after its round answers nothing. A lock between rounds ends the lookup. A
+//! found account's proof stays in the session for a write by address (`address_import::proved`).
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -180,22 +181,24 @@ impl AddressLookup {
         witness: Vec<RpcResponse>,
     ) -> Result<Option<RecoveryCandidate>, CoreError> {
         self.same_session()?;
-        let requests = self.requests();
+        // One hold from the pending requests to their verdict, so overlapping calls each judge
+        // the round they find. A `?` below ends the lookup with the reason left here.
         let mut stage = self.stage();
-        let next = match std::mem::replace(&mut *stage, Stage::Done(Err(String::new()))) {
+        let unfinished = Stage::Done(Err(refusal::UNAVAILABLE.into()));
+        let next = match std::mem::replace(&mut *stage, unfinished) {
             Stage::Owner {
                 primary: mut primary_read,
                 witness: mut witness_read,
             } => {
-                feed(&mut primary_read, &requests.primary, &primary)?;
-                feed(&mut witness_read, &requests.witness, &witness)?;
+                feed(&mut primary_read, &primary)?;
+                feed(&mut witness_read, &witness)?;
                 match (primary_read.outcome(), witness_read.outcome()) {
                     // `Promise.all`: one unreadable source ends the proof unavailable.
                     (Some(None), _) | (_, Some(None)) => {
                         Stage::Done(Err(refusal::UNAVAILABLE.into()))
                     }
                     (Some(left), Some(right)) => match verdict(left, right) {
-                        Ok(found) => self.matched(&found)?,
+                        Ok(found) => self.matched(&found, primary_read.next_id())?,
                         Err(reason) => Stage::Done(Err(reason.into())),
                     },
                     _ => Stage::Owner {
@@ -222,20 +225,19 @@ impl AddressLookup {
     }
 }
 
-// Each pending request's reply, or an empty body (a failed POST) where the host sent none.
-fn feed(
-    read: &mut OwnerRead,
-    sent: &[RpcRequest],
-    replies: &[RpcResponse],
-) -> Result<(), CoreError> {
-    for request in sent {
-        let body = replies
-            .iter()
-            .find(|reply| reply.id == request.id)
-            .map_or("", |reply| reply.body.as_str());
-        read.accept_response(request.id, body)?;
+// The pending request's reply, or an empty body (a failed POST) where the host sent none.
+fn feed(read: &mut OwnerRead, replies: &[RpcResponse]) -> Result<(), CoreError> {
+    if let Some(request) = read.next_request() {
+        read.accept_response(request.id, body(replies, request.id))?;
     }
     Ok(())
+}
+
+fn body(replies: &[RpcResponse], id: u64) -> &str {
+    replies
+        .iter()
+        .find(|reply| reply.id == id)
+        .map_or("", |reply| reply.body.as_str())
 }
 
 impl AddressLookup {
@@ -254,8 +256,9 @@ impl AddressLookup {
         self.stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The agreed owner against this phrase's keys, then the advisory reads for the match.
-    fn matched(&self, owner: &OwnerFound) -> Result<Stage, CoreError> {
+    /// The agreed owner against this phrase's keys, then the advisory reads for the match,
+    /// numbered from `first_id`, the first the primary's owner read left unused.
+    fn matched(&self, owner: &OwnerFound, first_id: u64) -> Result<Stage, CoreError> {
         let at = self.wallet.now();
         let coordinate = self.wallet.with_session(false, |session| {
             self.same_session()?;
@@ -288,7 +291,7 @@ impl AddressLookup {
             live_class: Some(owner.class_hash),
             ..Gathered::default()
         };
-        let ids = (1..).zip(reads).collect::<Vec<_>>();
+        let ids = (first_id..).zip(reads).collect::<Vec<_>>();
         let owner = Agreed {
             owner: owner.owner,
             at,
@@ -314,24 +317,19 @@ impl AddressLookup {
         block: Option<u64>,
         replies: &[RpcResponse],
     ) -> Result<Stage, CoreError> {
-        let body = |id: u64| {
-            replies
-                .iter()
-                .find(|reply| reply.id == id)
-                .map_or("", |reply| reply.body.as_str())
-        };
         if let Some(id) = block {
-            let time = advisory::judge_block(body(id), id);
+            let time = advisory::judge_block(body(replies, id), id);
             return self.finish(found, &owner, gathered, time);
         }
         for (id, read) in &ids {
             gathered
                 .reads
-                .insert(*read, advisory::judge_call(body(*id), *id));
+                .insert(*read, advisory::judge_call(body(replies, *id), *id));
         }
         let config = config(self.network)?;
-        if advisory::needs_block(found.family, gathered, &owner.owner, &config.authorizations) {
-            let id = ids.len() as u64 + 1;
+        let needs_block =
+            advisory::needs_block(found.family, gathered, &owner.owner, &config.authorizations);
+        if let Some(id) = ids.last().filter(|_| needs_block).map(|(last, _)| last + 1) {
             return Ok(Stage::Advisory {
                 found,
                 owner,

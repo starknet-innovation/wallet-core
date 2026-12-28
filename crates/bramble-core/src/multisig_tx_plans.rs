@@ -15,6 +15,7 @@ use wallet_core::send::multisig_invoke::PreparedInvoke;
 use wallet_core::send::multisig_invoke_plan::{MultisigStep, ProposePlan, SubmitPlan};
 use wallet_core::send::multisig_stale::{fee_refused_reason, read_nonce, HashLookups, Resend};
 
+use crate::activity::{holds_row, with_log};
 use crate::felt;
 use crate::multisig_guard::{journal, lookups_for, stale_resend, OperationClaim};
 use crate::multisig_intents;
@@ -327,6 +328,19 @@ impl MultisigSubmission {
             let step = submitting
                 .plan
                 .advance(reply, &|| bound.current().is_some())?;
+            // The frozen hash was sent before and that copy may be on chain, so this refusal does
+            // not prove nothing was submitted. Its row and approvals were filed then.
+            let resent = || {
+                let hash = felt::parse(&self.intent.prepared.transaction_hash);
+                dir.zip(hash).is_some_and(|(dir, hash)| {
+                    with_log(dir, |log| holds_row(log, &self.record.id, &hash))
+                })
+            };
+            if matches!(step, MultisigStep::GatewayRefused { .. }) && resent() {
+                return Ok(MultisigTxStep::Failed {
+                    failure: MultisigTxFailure::SubmissionIndeterminate,
+                });
+            }
             if let Some(private) = &submitting.private {
                 match &step {
                     MultisigStep::Rpc { is_write: true, .. } => {

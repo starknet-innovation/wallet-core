@@ -9,9 +9,11 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use wallet_core::activity::store::{ACTIVITY_FILE, CORRUPT_FILE_PREFIX};
+use wallet_core::activity::store::{Entry, ACTIVITY_FILE, CORRUPT_FILE_PREFIX};
 use wallet_core::activity::ActivityLog;
 use wallet_core::send::judge::TxStatus;
+use wallet_core::send::plan::PendingRow;
+use wallet_core::{felt, Felt};
 
 use crate::files::Directory;
 
@@ -27,6 +29,24 @@ pub(crate) fn with_log<T>(dir: &Path, f: impl FnOnce(&mut ActivityLog<'_>) -> T)
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let storage = Directory(dir);
     f(&mut ActivityLog::new(&storage))
+}
+
+/// Whether a row of `account_id` already holds the transaction `hash`.
+pub(crate) fn holds_row(log: &mut ActivityLog<'_>, account_id: &str, hash: &Felt) -> bool {
+    let rows = log.list(account_id);
+    rows.iter()
+        .any(|row| felt::parse(&row.hash).as_ref() == Some(hash))
+}
+
+/// Files `entry`, a send's row for `hash`, unless a row already holds it.
+pub(crate) fn file_row(log: &mut ActivityLog<'_>, entry: Entry, hash: &Felt) -> PendingRow {
+    if holds_row(log, &entry.account_id, hash) {
+        PendingRow::Existing
+    } else if log.record(entry) {
+        PendingRow::Created
+    } else {
+        PendingRow::Unsaved
+    }
 }
 
 /// Removes every activity file (wallet deletion): the store, a leftover write-then-rename

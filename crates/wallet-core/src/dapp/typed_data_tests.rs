@@ -51,7 +51,7 @@ pub(super) fn raw_hash(text: &str) -> Option<Felt> {
 /// The domain Krusty hashes, `(value, declaration)`: exactly `name`, `version`, `chainId` (and
 /// `revision` on revision 1), declared in that order. The extension's fixtures often use a
 /// one-field `{ name }` domain, which starknet.js hashes and Krusty refuses; hashed fixtures here
-/// use this one instead (see `krusty_refuses_shapes_the_extension_signs`).
+/// use this one instead (see `unusual_shapes_hash_as_starknet_js_hashes_them`).
 pub(super) fn domain(revision_one: bool) -> (serde_json::Value, serde_json::Value) {
     let ty = if revision_one { "shortstring" } else { "felt" };
     let mut fields = vec![
@@ -288,7 +288,6 @@ const P_REV0_MERKLE: &str = r#"{"domain":{"chainId":"SN_MAIN","name":"Bramble Te
 const H_REV0_MERKLE: &str = "0x93feb38db510b70e5a8a5af2a5081aea1d2dade0cf25bf553d0688443bfbbd";
 
 const P_REV0_U256: &str = r#"{"domain":{"chainId":"SN_MAIN","name":"Bramble Test","version":"1"},"message":{"amount":{"high":"0x0","low":"0x64"}},"primaryType":"Message","types":{"StarkNetDomain":[{"name":"name","type":"felt"},{"name":"version","type":"felt"},{"name":"chainId","type":"felt"}],"u256":[{"name":"low","type":"felt"},{"name":"high","type":"felt"}],"Message":[{"name":"amount","type":"u256"}]}}"#;
-const H_REV0_U256: &str = "0x78e46e260156bff8302724f1d76a812dfae62e235ab3151be806d4cdee6ea00";
 
 // typed-data-revisions.test.ts: "a benign revision 0 payload signs, and matches the library
 // hash" and "a merkletree still resolves, because revision 0 encodes its leaves".
@@ -322,10 +321,8 @@ fn constructs_revision_0_cannot_encode_are_refused() {
 // on revision 1".
 #[test]
 fn a_preset_name_is_an_ordinary_struct_on_revision_0_and_reserved_on_revision_1() {
-    // Deviation: starknet.js hashes the declaration (`H_REV0_U256`); Krusty hashes something else,
-    // so a signature would not verify against the dapp's hash. The gate refuses it instead.
-    // starknet-innovation/krusty-kms#275.
-    assert!(raw_hash(P_REV0_U256).is_some_and(|h| h != felt(H_REV0_U256)));
+    // Deviation: starknet.js hashes the declaration; Krusty refuses it, and so does the gate.
+    assert_eq!(raw_hash(P_REV0_U256), None);
     assert_eq!(hash(P_REV0_U256), Err(TypedDataRefusal::Invalid));
     let rev1 = format!(
         r#"{{"domain":{{"chainId":"SN_MAIN","name":"Bramble Test","revision":"1","version":"1"}},"message":{{"amount":{{"high":"0x0","low":"0x64"}}}},"primaryType":"Message","types":{{"u256":[{{"name":"low","type":"felt"}},{{"name":"high","type":"felt"}}],"Message":[{{"name":"amount","type":"u256"}}],"StarknetDomain":{ACTIVE_DOMAIN_TYPE}}}}}"#
@@ -343,7 +340,7 @@ fn an_undeclared_revision_0_domain_key_is_refused() {
         )
     };
     // starknet.js hashes the two alike, since neither key reaches the domain hash; Krusty refuses
-    // any domain type but its own three fields.
+    // an undeclared domain key.
     assert_eq!(raw_hash(&trimmed("SN_MAIN", "1")), None);
     assert!(!accepts(&trimmed("SN_MAIN", "1")));
 }
@@ -371,12 +368,11 @@ fn describes_the_request_for_the_card() {
     );
 }
 
-// Shapes the extension accepts and starknet.js hashes that Krusty refuses: the gate passes them,
-// hashing fails closed, and the page sees 114 where the extension would have signed.
-// starknet-innovation/krusty-kms#276: when Krusty hashes these as starknet.js does, flip each
-// case to the starknet.js digest.
+// Less usual shapes the extension signs, each with the starknet.js digest. Krusty refuses one, an
+// undeclared message key: hashing fails closed, and the page sees 114.
 #[test]
-fn krusty_refuses_shapes_the_extension_signs() {
+fn unusual_shapes_hash_as_starknet_js_hashes_them() {
+    const BASE: &str = "0x15f635e49e2f1522a1dee2ce9aa1f7c447437562da42407e74ac25c20886e7d";
     let (rev1_domain, rev1_type) = domain(true);
     let with = |domain: serde_json::Value,
                 domain_type: serde_json::Value,
@@ -395,7 +391,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
     let field = |name: &str| json!({ "name": name, "type": "shortstring" });
     let ok = json!({ "a": "0x1" });
     let cases = [
-        // The baseline Krusty hashes.
+        // The baseline.
         (
             with(
                 rev1_domain.clone(),
@@ -403,7 +399,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok.clone(),
                 json!({}),
             ),
-            true,
+            Some(BASE),
         ),
         // Domain fields declared in another order.
         (
@@ -418,7 +414,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok.clone(),
                 json!({}),
             ),
-            false,
+            Some("0x7b2f374f5e573c924d2f0be50e4ffcdb094ef70cecb6872e9f67bdcbc330a2"),
         ),
         // A revision 1 domain type that leaves `revision` undeclared.
         (
@@ -428,7 +424,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok.clone(),
                 json!({}),
             ),
-            false,
+            Some("0x5cb08a88d31b254a2f0eea379eaaed0dfbf5d0566ab0380d17c2485200d46b6"),
         ),
         // A one-field domain.
         (
@@ -438,7 +434,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok.clone(),
                 json!({}),
             ),
-            false,
+            Some("0x31aa1215057232c43b28472e3400d8098b2c06d240fc2b1d9cef3fec3393ed9"),
         ),
         // An undeclared message key.
         (
@@ -448,9 +444,9 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 json!({ "a": "0x1", "note": "x" }),
                 json!({}),
             ),
-            false,
+            None,
         ),
-        // A declared struct with no fields.
+        // A declared struct with no fields, which the message never reaches.
         (
             with(
                 rev1_domain.clone(),
@@ -458,7 +454,7 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok.clone(),
                 json!({ "Unused": [] }),
             ),
-            false,
+            Some(BASE),
         ),
         // The back-compat legacy domain declared beside the revision 1 one.
         (
@@ -468,17 +464,13 @@ fn krusty_refuses_shapes_the_extension_signs() {
                 ok,
                 json!({ "StarkNetDomain": [{ "name": "name", "type": "felt" }] }),
             ),
-            false,
+            Some(BASE),
         ),
     ];
-    for (payload, hashes) in cases {
+    for (payload, digest) in cases {
         assert!(accepts(&payload), "{payload}");
-        let expected = if hashes {
-            Ok(())
-        } else {
-            Err(TypedDataRefusal::Unhashable)
-        };
-        assert_eq!(hash(&payload).map(|_| ()), expected, "{payload}");
+        let expected = digest.map(felt).ok_or(TypedDataRefusal::Unhashable);
+        assert_eq!(hash(&payload), expected, "{payload}");
     }
 }
 

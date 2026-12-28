@@ -8,6 +8,19 @@ use crate::allowances::calls::AllowanceChange;
 use crate::kms::StarkSignature;
 use crate::Felt;
 
+/// What `PlanHost::record_pending` found for a write's hash.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PendingRow {
+    /// This call wrote the row, so the plan may drop it.
+    Created,
+    /// A row already held the hash: an earlier send signed the same transaction, and that copy may
+    /// be on chain whatever becomes of this one.
+    Existing,
+    /// No row was found and none could be saved.
+    #[default]
+    Unsaved,
+}
+
 /// The wallet behind a plan: its session, its key custody for the plan's account, and its
 /// activity log. Lent to every `advance`, so a plan holds no reference to the wallet.
 pub trait PlanHost {
@@ -25,10 +38,12 @@ pub trait PlanHost {
     /// Persists a pending record before its signed write leaves the core. Best effort: a failure
     /// never blocks or rewrites a send. The plan never removes one: whatever the node answers, a
     /// signed write may land, so the record settles only through `observe`, unless the wallet
-    /// gateway refused the write before forwarding it (`drop_pending`).
-    fn record_pending(&self, record: PendingRecord);
-    /// Removes the pending record for `hash`: the wallet gateway refused its write before any
-    /// node saw it, so it cannot land. Best effort; a host that keeps it lets it retire.
+    /// gateway refused the write before forwarding it (`drop_pending`). A row that already holds
+    /// the hash is kept as it is; the check and the write are one step under the log's lock.
+    fn record_pending(&self, record: PendingRecord) -> PendingRow;
+    /// Removes the pending record for `hash`, which this plan `Created`: the wallet gateway refused
+    /// its write before any node saw it, so it cannot land. Best effort; a host that keeps it lets
+    /// it retire.
     fn drop_pending(&self, _hash: &Felt) {}
     /// Files a batch's allowance changes under `hash`, once, when its write may be on chain (any
     /// answer but a node's refusal: `recordApproveAllowances`). Best effort.
