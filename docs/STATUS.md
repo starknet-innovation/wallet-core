@@ -30,10 +30,13 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.22.0` (2026-12-22,
-#378, #396–#404, #406: the 2026-12-21 gap audit's multisig removal guards, contact keys, paid
-recipients, account class check, gasless site invokes and grant re-check, a saved multisig's NFT
-gallery, and the A10 and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.23.0` (2026-12-28,
+#408–#422, #424, #425: Krusty 4.3.0 with the merkle roots and string hashes on the sign card, and
+fixes for resends, duplicate transactions, relay writes, saves whose sync failed, the phishing
+cache and a multisig's viewing key at removal); `v0.22.0` (2026-12-22) carried #378, #396–#404,
+#406 (the 2026-12-21 gap audit's multisig removal guards, contact keys, paid recipients, account
+class check, gasless site invokes and grant re-check, a saved multisig's NFT gallery, and the A10
+and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
 #379, #380, #394 (P18's Stark-signer refusal, A8's `SignerLinked` replay, A5's pool-key cache,
 fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
 (2026-12-15) carried #351–#368 (the vault v15 reader, P18's recovery refusal, A21–A22's gasless
@@ -116,11 +119,18 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
     site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
     NFT gallery (`nft_gallery` with its id).
-- **Removing a multisig asks before deleting its viewing key**: the key can never be derived again,
-  so `remove_multisig` without confirmation refuses while the vault holds one, with three new
-  `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. No FFI
-  change. Mobile, at the bump that carries it: show the reason through `friendlyError` (its table
-  has the three sentences), then call again with `true`.
+- **Mobile adopts `v0.23.0`** (Bramble, after #1260). No FFI signature change:
+  - Removing a multisig asks before deleting its viewing key, which can never be derived again:
+    `remove_multisig` without confirmation refuses while the vault holds one, with three new
+    `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. Show the
+    reason through `friendlyError` (Bramble #1268 adds the three sentences), then call again with
+    `true`.
+  - Re-read state after a `Storage` error: a save whose file landed but whose sync failed is now in
+    force at once, not from the next restart.
+  - Always pass a STRK20 relay write's answer to `advance_strk20`, even after a withdrawal, a lock
+    or a revoked grant ([dapp-host.md](dapp-host.md)).
+  - A resend refused by the gateway, or a node's DUPLICATE_TX (59), ends outcome-unknown and names
+    the hash: show it as pending, not as not sent.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
