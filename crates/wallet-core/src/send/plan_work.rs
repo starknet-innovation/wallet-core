@@ -50,6 +50,8 @@ pub(crate) struct Work {
     pub pin_attempts: u8,
     /// Signed invoke hash retained for confirmation and interruption reporting.
     pub invoke_hash: Option<Felt>,
+    /// What recording the last signed write's pending row found (`persist_pending`).
+    pub pending_row: super::plan_host::PendingRow,
     /// Whether the node accepted the invoke write.
     pub invoke_accepted: bool,
     /// `Kind::Authorize`: the live account accepts this wallet's signature.

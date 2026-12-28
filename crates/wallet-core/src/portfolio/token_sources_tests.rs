@@ -98,6 +98,30 @@ fn the_persons_add_keeps_one_record_per_address_and_its_hidden_flag() {
     assert!(mine[0].hidden_from_home);
 }
 
+/// `carriedHiddenTokens` keeps each hidden id once: a list with a repeat does not load, and every
+/// preference in the file would read as its default.
+#[test]
+fn a_replaced_tokens_hidden_flag_is_never_stored_twice() {
+    let (networks, registry) = (testing::networks(), testing::registry());
+    let catalogs = Catalogs {
+        networks: &networks,
+        registry: &registry,
+    };
+    let mut prefs = TokenPreferences::new(None, catalogs, TEST_POLICY);
+    let old = prefs.add(token(SITE_TOKEN, "OLD", 18)).unwrap().token;
+    prefs.set_hidden(old.id, true).unwrap();
+    // The successor's id is already hidden, though no token holds it.
+    let new = token(SITE_TOKEN, "NEW", 18);
+    prefs.set_hidden(new.id.clone(), true).unwrap();
+    prefs.add(new.clone()).unwrap();
+
+    let doc = prefs.persisted().unwrap();
+    let prefs = TokenPreferences::new(Some(doc), catalogs, TEST_POLICY);
+    let tracked = prefs.tracked(NetworkId::Mainnet);
+    let kept = tracked.iter().find(|t| t.token.id == new.id);
+    assert!(kept.is_some_and(|t| t.hidden_from_home));
+}
+
 #[test]
 fn added_tokens_stop_at_the_policys_cap_whoever_adds_them() {
     let (networks, registry) = (testing::networks(), testing::registry());

@@ -150,6 +150,32 @@ fn an_accepted_deployment_then_a_refused_invoke_files_nothing() {
     assert!(host.filed.borrow().is_empty());
 }
 
+/// The first send filed them when it was accepted; again would apply a relative change twice.
+#[test]
+fn a_gateway_refused_resend_of_a_live_batch_files_nothing_more() {
+    let host = Host::new();
+    let mut node = Node::sepolia(true);
+    let mut first = approve_plan(&host, &mut node);
+    let (id, write) = to_invoke_write(&mut first, &host, &mut node);
+    let (_, method, params, _) = parts(&write);
+    let accepted = node.reply(&method, &params, Some(latest_hash(&host)));
+    first.advance(&host, reply(id, &accepted)).unwrap();
+    let mut resend = approve_plan(&host, &mut node);
+    let (id, _) = to_invoke_write(&mut resend, &host, &mut node);
+    let refusal = StepReply::Rpc {
+        id,
+        body: r#"{"error":"screening_pending"}"#.into(),
+        now_ms: NOW,
+        status: Some(503),
+        url: Some("https://wallet.nodes.starknet.org/rpc/sepolia/v0_10".into()),
+    };
+    let SendStep::Failed { failure } = resend.advance(&host, refusal).unwrap() else {
+        panic!("expected a failure");
+    };
+    assert_eq!(failure.code, Code::SubmissionIndeterminate);
+    assert_eq!(host.filed.borrow().len(), 1);
+}
+
 #[cfg(feature = "testing")]
 mod wallet {
     //! The same rule through mobile's `TransferPlan`, against the allowance file itself.

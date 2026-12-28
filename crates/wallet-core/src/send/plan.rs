@@ -26,7 +26,7 @@ use crate::{felt, Felt};
 pub const DEPLOY_POLL_INTERVAL_MS: u32 = 5_000;
 pub const DEPLOY_POLL_ATTEMPTS: u32 = 200;
 
-pub use super::plan_host::PlanHost;
+pub use super::plan_host::{PendingRow, PlanHost};
 
 pub use super::plan_deploy::DeploymentBasis;
 pub(crate) use super::plan_deploy::{DeploymentFor, DeploymentPoll};

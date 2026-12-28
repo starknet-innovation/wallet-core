@@ -58,7 +58,8 @@ impl ApprovalId {
 pub enum Refusal {
     /// "Too many pending approvals for this site".
     SiteFull,
-    /// "Too many pending approvals".
+    /// "Too many pending approvals": the queue is at its cap, or the approval this request would
+    /// join already has `max_waiters` waiting on it. The extension gives both the same reason.
     QueueFull,
 }
 
@@ -304,6 +305,16 @@ impl<T> ApprovalQueue<T> {
         self.sweep(now);
         let at = self.position(id)?;
         Some(self.entries.remove(at).approval)
+    }
+
+    /// Gives back the places of `count` requests that no longer wait on a live approval, so others
+    /// may join it. The approval stays queued: one with no request left is the host's to claim.
+    pub fn leave(&mut self, id: &ApprovalId, count: usize, now: u64) {
+        self.sweep(now);
+        if let Some(at) = self.position(id) {
+            let entry = &mut self.entries[at];
+            entry.waiters = entry.waiters.saturating_sub(count);
+        }
     }
 
     /// `beginFeeEstimate`: a newer estimate begins; any older one in flight is now stale.

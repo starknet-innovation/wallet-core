@@ -122,9 +122,8 @@ struct Preferences {
     version: u32,
 }
 
-/// Writes `payload`'s preferences.
-pub(crate) fn save_preferences(dir: &Path, payload: &VaultPayload) -> Result<(), CoreError> {
-    let preferences = Preferences {
+fn preferences_of(payload: &VaultPayload) -> Preferences {
+    Preferences {
         backup_pending: payload.backup_pending,
         explorer_fallback_off: payload.explorer_fallback_off.clone(),
         groups: payload.groups.clone(),
@@ -132,8 +131,19 @@ pub(crate) fn save_preferences(dir: &Path, payload: &VaultPayload) -> Result<(),
         labels: payload.labels.clone(),
         rpc_overrides: payload.rpc_overrides.clone(),
         version: 1,
-    };
-    write(dir, PREFERENCES, &preferences)
+    }
+}
+
+/// Writes `payload`'s preferences.
+pub(crate) fn save_preferences(dir: &Path, payload: &VaultPayload) -> Result<(), CoreError> {
+    write(dir, PREFERENCES, &preferences_of(payload))
+}
+
+/// Whether the file on disk is exactly what `save_preferences` writes for `payload`: after a
+/// failed save, whether it landed all the same. A file that cannot be read has not.
+pub(crate) fn holds_preferences(dir: &Path, payload: &VaultPayload) -> bool {
+    let body = serde_json::to_vec(&preferences_of(payload)).ok();
+    body.is_some() && fs::read(dir.join(PREFERENCES)).ok() == body
 }
 
 /// Loads the preferences into an opened `payload`; none on disk means none set. The vault and

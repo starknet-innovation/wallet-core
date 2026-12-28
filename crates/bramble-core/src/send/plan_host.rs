@@ -4,7 +4,7 @@ use wallet_core::allowances::calls::{record_changes, AllowanceChange};
 use wallet_core::gasless::sponsored_pending::PendingAccount;
 use wallet_core::send::fees::TransactionFee;
 use wallet_core::send::judge::{Observation, TxStatus};
-use wallet_core::send::plan::{PendingRecord, PlanHost, SignRefusal};
+use wallet_core::send::plan::{PendingRecord, PendingRow, PlanHost, SignRefusal};
 use wallet_core::send::receipt_events::ReceiptEvent;
 use wallet_core::{Felt, StarkSignature};
 
@@ -92,14 +92,14 @@ impl PlanHost for TransferPlan {
 
     /// Best effort, as the extension's `recordSubmittedActivity`: a storage failure never blocks
     /// or rewrites a send. A batch's allowance changes wait for `record_allowances`.
-    fn record_pending(&self, record: PendingRecord) {
-        let Some(core) = self.core.upgrade() else {
-            return;
-        };
-        self.record_row(&core, record, None, None);
+    fn record_pending(&self, record: PendingRecord) -> PendingRow {
+        self.core.upgrade().map_or(PendingRow::Unsaved, |core| {
+            self.record_row(&core, record, None, None)
+        })
     }
 
-    /// The gateway refused the write before any node saw it: no row, as the extension keeps none.
+    /// The gateway refused the write this plan's row was created for, before any node saw it: no
+    /// row, as the extension keeps none.
     fn drop_pending(&self, hash: &Felt) {
         if let Some(core) = self.core.upgrade() {
             with_log(&core.data_dir, |log| log.forget(&self.account_id, hash));

@@ -5,9 +5,9 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-22 (last extension sweep: Bramble `00fbc0a33`; nothing in
-`cb33b7230..00fbc0a33` changes the extension's behaviour, only mobile, its generators, CI and a
-`vite` bump).
+Written 2026-12-08, last updated 2026-12-28 (last extension sweep: Bramble `2410fa05b`; nothing in
+`cb33b7230..2410fa05b` changes the extension's behaviour, only mobile, its generators, CI and
+dependency pins).
 
 ## Status
 
@@ -19,7 +19,7 @@ Written 2026-12-08, last updated 2026-12-22 (last extension sweep: Bramble `00fb
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged; a saved multisig can be presented (#1254) |
-| P17 NFTs | done and exported | release builds while pre-launch (#1245); launch waits on legal (3.1.1) |
+| P17 NFTs | done and exported | gallery and send in release builds while pre-launch (#1245); no management screens ([Next](#next)); launch waits on legal (3.1.1) |
 | P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; ships behind `pq.accounts` (decided 2026-12-16); composite signing is draft #381 (its replay #405, stacked on it), held for a Krusty release that signs Falcon-512 from crates.io | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
@@ -68,8 +68,26 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   `strk20Capabilities()`. Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a
   (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live
   Sepolia run (#1205), A18 (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's
-  relay invites (#1225), the Shadow accounts balance and sweep (#1226), and the typed STRK20
-  prior-write refusals (#1253). Left: A11c's private held tokens (no Bramble PR found).
+  relay invites (#1225), the Shadow accounts balance and sweep (#1226), the typed STRK20
+  prior-write refusals (#1253), and A11c's private held tokens (both apps pass their token
+  preferences to the private reads since #1172). Nothing left.
+- **Extension features with no mobile path** (2026-12-28, Bramble #990 item 10). Both apps' source
+  was searched for the extension's methods and settings and for a caller of each export here; the
+  apps were not run. Neither app has:
+  - NFT management: watch by contract, remove, hide or unhide, "Show NFTs on Home", custom indexer.
+    Nothing needed here: `watch_nft`, `remove_nft`, `set_nft_spam`, `set_nfts_shown` and
+    `set_nft_indexer_url` are exported, but only the apps' host tests call any of them. Screens
+    only; first in line.
+  - Settings backup (export and restore of settings and folders). Not exported here; whether it is
+    in scope for launch is undecided.
+  - Simplified Chinese. The core returns English sentences (PLAN.md, Open questions, "Localised
+    sentences"); scope undecided.
+  - Advanced endpoints: the explorer fallback switch, the explorer data API and the STRK20
+    services. The core honours a stored `explorer_fallback_off` but exports no setter; scope
+    undecided.
+  - The Ready key notice's "Back up key" (PLAN.md, Open questions) and its per-account Hide.
+  - The Starknet VIP notice (Bramble #839). App only.
+  - Experimental features (per-user flag overrides). Not exported; can wait for P18's screens.
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
   refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
   prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
@@ -86,7 +104,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
   approval only when it names the presented multisig, so it would still sign. Fails closed; the
   same rule already governs the vault's STRK20 and typed-data paths.
-- **Mobile adopts `v0.22.0`** (Bramble):
+- **Mobile adopts `v0.22.0`** (Bramble #1260, open: takes the bump, the removal guards and the contact
+  key refusal, not the three under "New to wire"):
   - Breaking: `remove_multisig(id, confirm_history_removal)` now refuses with `InvalidInput`
     "Argent multisig has a pending or unresolved operation" (open intent, submission under way,
     live STRK20 relay), and with the new `CoreError::MultisigRemovalUnconfirmed` ("confirm removal
@@ -97,6 +116,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
     site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
     NFT gallery (`nft_gallery` with its id).
+- **Removing a multisig asks before deleting its viewing key**: the key can never be derived again,
+  so `remove_multisig` without confirmation refuses while the vault holds one, with three new
+  `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. No FFI
+  change. Mobile, at the bump that carries it: show the reason through `friendlyError` (its table
+  has the three sentences), then call again with `true`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -117,8 +141,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     signing time would catch it locally).
   - **P18 Post-quantum accounts**: the rest, in PLAN.md's order; mobile ships it behind
     `pq.accounts` (PLAN Decisions, 2026-12-16). Composite signing and the validation gas floor are
-    draft #381, held until a Krusty release signs Falcon-512 from crates.io (4.2.0's `pq-falcon`
-    needs Krusty's own `fn-dsa-sign` patch); then recovery records the signer, then turn on and
+    draft #381, held until a Krusty release signs Falcon-512 from crates.io (`pq-falcon`
+    still needs Krusty's own `fn-dsa-sign` patch in 4.3.0, whose `pq-falcon-keys` derives the
+    public keys alone); then recovery records the signer, then turn on and
     create.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
@@ -170,10 +195,9 @@ Smaller follow-ups here:
 
 - A4 (known limit): with no confirmation read at queue time, a zero `approve` to a lookalike on an
   untracked token is flagged on the card although signing would let it through.
-- P16 typed data: Krusty's felts (krusty-kms #280) for a merkle field's root row and a revision 1
-  `string`'s ByteArray felt in `sign_rows`; then the `ponytail:` note in `sign_rows.rs` goes and
-  `dapp_typed_data_parity.rs`'s two deviations flip. Krusty also refuses some domain shapes
-  starknet.js signs (fails closed).
+- P16 typed data: the card reads at most 16 merkle roots a document and refuses more, because each
+  asks Krusty to encode the whole document again. An undeclared message key is still refused where
+  starknet.js signs (fails closed, on purpose).
 - P8: when the extension defines its Ledger viewing-key ceremony (`ledger-strk20-typed-data-v1`),
   port it, Krusty deriving the key, before P15 runs on a Ledger account. Android USB later.
 - Process: the key-custody second review of #13, #19, #20, #22, #25 and #31 (`envelope.rs`,

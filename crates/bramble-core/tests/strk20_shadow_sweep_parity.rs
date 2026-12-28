@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use starknet_wallet_core::accounts::Ladder;
 use starknet_wallet_core::privacy::hashes::compute_note_id;
 use starknet_wallet_core::privacy::shadow_reads::scope_commitment;
+use starknet_wallet_core::send::maturity_store::MATURITY_FILE;
 use starknet_wallet_core::{compute_channel_key, encode_short_string, felt, Felt, SecretFelt};
 
 use crate::strk20_support::bind_scripted_reply;
@@ -71,187 +72,23 @@ fn http(id: u64, body: Value) -> PrivacyReply {
     }
 }
 
-/// The parity wallet with the line's scopes recorded for its Mainnet account.
-struct Run {
-    _dir: tempfile::TempDir,
-    core: Arc<WalletCore>,
-    account: String,
-    address: String,
-    own_key: String,
-    pool: String,
-}
+#[path = "strk20_shadow_sweep_parity/run.rs"]
+mod run;
+use run::{quote, Run};
 
-impl Run {
-    fn new(case: &Value) -> Self {
-        let (dir, core) = wallet();
-        let account = account_id(&core, NetworkId::Mainnet);
-        let path = dir.path().to_string_lossy().to_string();
-        core.lock();
-        let mut payload: Value =
-            serde_json::from_str(&open_vault(&path, PASSWORD).unwrap()).unwrap();
-        let mut scopes = case["scopes"].clone();
-        for scope in scopes.as_array_mut().unwrap() {
-            scope["accountId"] = json!(account);
-        }
-        payload["shadowAccountScopes"] = scopes;
-        seal_container_vault(&path, PASSWORD, 14, &payload.to_string()).unwrap();
-        core.unlock(PASSWORD.into()).unwrap();
-        let (own_key, pool) = bramble_core::testing::strk20_viewing_public_key(
-            PHRASE,
-            Ladder::Account,
-            0,
-            NetworkId::Mainnet,
-        )
-        .unwrap();
-        let address = account.split_once(':').unwrap().1.to_owned();
-        Self {
-            _dir: dir,
-            core,
-            account,
-            address,
-            own_key,
-            pool,
-        }
-    }
-
-    fn preferences(case: &Value) -> Arc<TokenPreferences> {
-        let tokens: Vec<Value> = case["tokens"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| {
-                json!({"address": t["address"], "decimals": t["decimals"], "id": t["id"],
-                    "name": t["symbol"], "networkId": "SN_MAIN", "symbol": t["symbol"]})
-            })
-            .collect();
-        TokenPreferences::new(Some(
-            json!({"schema": PORTFOLIO_POLICY.schema, "displayCurrency": "usd",
-                "explorerFallback": {}, "hiddenTokens": [], "tokens": tokens})
-            .to_string(),
-        ))
-    }
-
-    fn key(&self) -> SecretFelt {
-        let key = bramble_core::testing::strk20_viewing_key(PHRASE, 0, MAINNET_CHAIN, &self.pool)
-            .unwrap();
-        SecretFelt::new(felt::parse(&key).unwrap())
-    }
-
-    /// The private balance: one STRK note of `amount` (none when zero).
-    fn notes(&self, amount: u128) -> Value {
-        let id = compute_note_id(
-            &SecretFelt::new(Felt::from(0x77u64)),
-            &felt::parse(STRK).unwrap(),
-            0,
-        );
-        let notes = if amount == 0 {
-            json!([])
-        } else {
-            json!([{"amount": amount.to_string(), "block_number": 7000, "index": 0,
-                "note_id": felt::canonical(&id), "salt": "101", "sender_addr": "0x123",
-                "token": STRK}])
-        };
-        json!({"block_ref": 7000, "channels": [{"sender_addr": "0x123", "channel_key": "0x77"}],
-            "notes": notes, "subchannels": [], "cursor": {"channel_discovery_complete": true}})
-    }
-
-    fn outgoing(&self) -> Value {
-        let own = felt::parse(&self.address).unwrap();
-        let channel = compute_channel_key(
-            &own,
-            &self.key(),
-            &own,
-            &felt::parse(&self.own_key).unwrap(),
-        );
-        json!({"block_ref": 7000, "channels": [{"recipient_addr": self.address,
-            "recipient_public_key": self.own_key, "channel_key": channel.expose_secret_hex().as_str()}],
-            "subchannels": [], "cursor": {"channel_discovery_complete": true, "total_n_channels": 1}})
-    }
-
-    /// The prover's answer, bound to the sweep's batch: the fee withdrawal, then the anonymizer's
-    /// invoke with the commitment of this account's scope and the batch's own invoke data.
-    fn proof(&self, header: &Value, case: &Value, fee_recipient: &str, body: &[u8]) -> Value {
-        let request: Value = serde_json::from_slice(body).unwrap();
-        let calldata = request["params"]["transaction"]["calldata"]
-            .as_array()
-            .unwrap();
-        let name = encode_short_string(text(&header["dappName"])).unwrap();
-        let nonce = felt::parse(text(&case["message"]["nonce"])).unwrap();
-        // `ComputeAndInvoke`: the scope's name and nonce, then the invoke data.
-        let compute = [
-            json!("0x2"),
-            json!(felt::canonical(&name)),
-            json!(felt::canonical(&nonce)),
-        ];
-        let at = calldata
-            .windows(3)
-            .position(|items| items == compute)
-            .expect("the shadow invoke under the origin's scope");
-        // Every swept token is an open note to this account under its own key.
-        for transfer in &case["submitted"][0].as_array().unwrap()[..] {
-            if transfer["type"] == "transfer" {
-                let token = felt::canonical(&felt::parse(text(&transfer["token"])).unwrap());
-                let note = [json!(self.address), json!(self.own_key), json!(token)];
-                assert!(calldata.windows(3).any(|items| items == note), "{token}");
-            }
-        }
-        let length =
-            usize::from_str_radix(text(&calldata[at + 3]).trim_start_matches("0x"), 16).unwrap();
-        let data = &calldata[at + 4..at + 4 + length];
-        let anonymizer = felt::parse(text(&header["anonymizer"])).unwrap();
-        let commitment = scope_commitment(
-            &felt::parse(&self.address).unwrap(),
-            &self.key(),
-            &anonymizer,
-            &name,
-            Some(&nonce),
-        );
-        let mut payload = vec![
-            json!("0x5ca1ab1e"),
-            json!("0x3"),
-            json!("0x0"),
-            json!("0x1"),
-            json!("0x1"),
-            json!("0x1"),
-            json!("0x3"),
-            json!(fee_recipient),
-            json!(STRK),
-            json!("0x2a"),
-            json!("0xb"),
-            json!(felt::canonical(&anonymizer)),
-            json!(format!("{:#x}", length + 1)),
-            json!(felt::canonical(&commitment)),
-        ];
-        payload.extend(data.iter().cloned());
-        let block = request["params"]["block_id"]["block_number"]
-            .as_u64()
-            .unwrap();
-        let mut response = json!({"jsonrpc": "2.0", "id": request["id"], "result": {
-            "l2_to_l1_messages": [{"from_address": self.pool, "to_address": "0x0", "payload": payload}],
-            "proof": "cHJvb2Y=",
-        }});
-        bind_scripted_reply(&mut response, block);
-        response
-    }
-}
-
-/// The recorded quote exchange (fee 42 STRK at pool fee 0x2a), re-addressed to `id`.
-fn quote(id: u64) -> Value {
-    let fixture: Value = serde_json::from_str(
-        include_str!("fixtures/extension-strk20-relay.jsonl")
-            .lines()
-            .next()
-            .unwrap(),
-    )
-    .unwrap();
-    let mut reply = fixture["calls"][0]["reply"].clone();
-    reply["id"] = json!(id);
-    reply
+#[derive(Clone, Copy, PartialEq)]
+enum During {
+    Nothing,
+    /// A second confirm, which must leave the write's outcome unknown.
+    Stray,
+    Lock,
+    /// A lock, then no answer from the relay.
+    LockAndLose,
 }
 
 /// The answer the handler gives for a step, in the extension's shape where it has one.
-/// `stray`: confirm again once the relay write is out, which must leave its outcome unknown.
-fn replay(header: &Value, case: &Value, stray: bool) -> usize {
+/// `during`: what happens once the relay write is out, before its answer.
+fn replay(header: &Value, case: &Value, during: During) -> usize {
     let id = text(&case["id"]);
     let run = Run::new(case);
     let message = &case["message"];
@@ -427,12 +264,29 @@ fn replay(header: &Value, case: &Value, stray: bool) -> usize {
                 assert_eq!(ours, after, "{id}: scopes after review");
                 sweep.confirm(SUBMITTED_AT).unwrap()
             }
-            Step::RelayExecute { .. } if stray => {
+            Step::RelayExecute { .. } if during == During::Stray => {
                 let unknown = matches!(sweep.confirm(SUBMITTED_AT).unwrap(), Step::OutcomeUnknown);
                 assert!(unknown && !sweep.cancel(), "{id}");
                 return usize::MAX;
             }
             Step::RelayExecute { request } => {
+                if matches!(during, During::Lock | During::LockAndLose) {
+                    run.core.lock();
+                }
+                if during == During::LockAndLose {
+                    let lost = PrivacyReply::TransportFailure {
+                        id: request.id,
+                        now_ms: 0,
+                    };
+                    let step = sweep.advance(lost).unwrap();
+                    assert!(
+                        matches!(step, Step::OutcomeUnknown) && !sweep.cancel(),
+                        "{id}"
+                    );
+                    run.core.unlock(PASSWORD.into()).unwrap();
+                    assert!(run.core.activity(run.account.clone()).unwrap().is_empty());
+                    return usize::MAX;
+                }
                 let reply = json!({"jsonrpc": "2.0", "id": request.id,
                     "result": {"transaction_hash": text(&case["executed"]["transactionHash"])}});
                 sweep.advance(http(request.id, reply)).unwrap()
@@ -446,6 +300,14 @@ fn replay(header: &Value, case: &Value, stray: bool) -> usize {
         };
     };
     assert_eq!(at, exchanges.len(), "{id}: every recorded request was sent");
+    if during == During::Lock {
+        run.core.unlock(PASSWORD.into()).unwrap();
+        let journal = std::fs::read_to_string(run._dir.path().join(MATURITY_FILE)).unwrap();
+        assert!(
+            journal.contains(text(&case["executed"]["transactionHash"])),
+            "{id}: the hash is journaled"
+        );
+    }
     if case["executed"].is_null() {
         assert_eq!(&outcome, expected, "{id}");
         let scopes = run.core.strk20_shadow_scopes(run.account.clone()).unwrap();
@@ -487,7 +349,10 @@ fn every_recorded_sweep_runs_through_the_wallet_as_the_extension() {
     let header = &lines[0];
     let sweeps: Vec<&Value> = lines.iter().filter(|l| l["kind"] == "sweep").collect();
     assert_eq!(sweeps.len(), 8);
-    let exchanged: usize = sweeps.iter().map(|case| replay(header, case, false)).sum();
+    let exchanged: usize = sweeps
+        .iter()
+        .map(|case| replay(header, case, During::Nothing))
+        .sum();
     // The twin-token line's 4 exchanges are `shadow_sweep_tests`' alone.
     assert_eq!(exchanged, 12);
 }
@@ -496,5 +361,15 @@ fn every_recorded_sweep_runs_through_the_wallet_as_the_extension() {
 fn a_second_confirm_after_the_relay_write_leaves_its_outcome_unknown() {
     let lines = lines();
     let case = lines.iter().find(|l| !l["executed"].is_null()).unwrap();
-    assert_eq!(replay(&lines[0], case, true), usize::MAX);
+    assert_eq!(replay(&lines[0], case, During::Stray), usize::MAX);
+}
+
+// The write was handed off, so its answer still names the row and the journal's hash.
+#[test]
+fn a_sweep_locked_while_its_write_is_out_still_records_the_answer() {
+    let lines = lines();
+    let case = lines.iter().find(|l| !l["executed"].is_null()).unwrap();
+    let sent = case["rpc"].as_array().unwrap().len();
+    assert_eq!(replay(&lines[0], case, During::Lock), sent);
+    assert_eq!(replay(&lines[0], case, During::LockAndLose), usize::MAX);
 }

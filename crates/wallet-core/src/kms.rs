@@ -449,6 +449,27 @@ pub fn typed_data_message_hash(typed_data_json: &str, account: &Felt) -> Result<
         .map_err(|_| Error::kms("typed data hash"))
 }
 
+/// The felt that hash commits to for the message value at `path` (`encode_typed_data_value`'s
+/// path), a `merkletree`'s root among them. It decodes and hashes the whole document each call.
+pub fn typed_data_value(typed_data_json: &str, path: &[&str]) -> Result<Felt, Error> {
+    krusty_kms::encode_typed_data_value(typed_data_json, path)
+        .map_err(|_| Error::kms("typed data value"))
+}
+
+/// A revision 1 `string`'s ByteArray hash. It depends on the text alone, so it is read from a
+/// document holding nothing else: a card may print thousands.
+pub fn typed_data_string_hash(text: &str) -> Result<Felt, Error> {
+    let domain = ["name", "version", "chainId", "revision"]
+        .map(|name| serde_json::json!({ "name": name, "type": "shortstring" }));
+    let document = serde_json::json!({
+        "types": { "StarknetDomain": domain, "Text": [{ "name": "text", "type": "string" }] },
+        "primaryType": "Text",
+        "domain": { "name": "0", "version": "0", "chainId": "0", "revision": "1" },
+        "message": { "text": text },
+    });
+    typed_data_value(&document.to_string(), &["text"])
+}
+
 /// `verifyStarkSignature`: whether `(r, s)` signs `hash` under either curve point with x
 /// `public_key`. Keyless. Every refusal is `false`: a signature that does not match, a zero
 /// hash, and any input out of range (or a key off the curve).

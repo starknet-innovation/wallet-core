@@ -18,6 +18,8 @@ pub(super) const ANONYMIZER: &str =
 pub(super) const STRK: &str = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 pub(super) const LABEL: &str = "checkout";
 const NONCE: Felt = Felt::ONE;
+/// The hash the relay reports for the write.
+const RELAYED: &str = "0x5e77";
 
 #[test]
 fn approval_releases_the_commitment_only_after_saving_its_scope() {
@@ -106,7 +108,49 @@ fn shadow_invoke_reaches_the_relay_only_with_the_reviewed_commitment_and_exact_f
     invoke(false, false, false);
 }
 
+/// What happens while the relay write is out, before its answer.
+#[derive(Clone, Copy, PartialEq)]
+enum During {
+    Nothing,
+    Withdraw,
+    WithdrawAndCancel,
+    Lock,
+    Revoke,
+}
+
+// The write may land whatever became of the page, the session or the grant, so its answer is
+// recorded. A page whose authorization went hears the unknown outcome, never the hash.
+#[test]
+fn a_dispatched_write_is_recorded_after_its_page_is_withdrawn() {
+    invoke_during(true, false, false, During::Withdraw);
+}
+
+#[test]
+fn a_dispatched_write_is_recorded_after_a_lock() {
+    invoke_during(true, false, false, During::Lock);
+}
+
+#[test]
+fn a_dispatched_write_is_recorded_after_its_grant_is_revoked() {
+    invoke_during(true, false, false, During::Revoke);
+}
+
+#[test]
+fn a_withdrawn_or_locked_write_without_an_answer_stays_unknown() {
+    invoke_during(true, false, true, During::Withdraw);
+    invoke_during(true, false, true, During::Lock);
+}
+
+#[test]
+fn a_withdrawn_write_ends_on_cancel() {
+    invoke_during(true, false, true, During::WithdrawAndCancel);
+}
+
 fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
+    invoke_during(shadow, tamper, lose_reply, During::Nothing);
+}
+
+fn invoke_during(shadow: bool, tamper: bool, lose_reply: bool, during: During) {
     let (dir, wallet) = wallet();
     let dapp = connected(&wallet);
     let account = account_id(&wallet, NetworkId::Mainnet);
@@ -164,7 +208,7 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
             unix_ms: 1_790_000_000_000,
         },
     );
-    loop {
+    let replies = loop {
         step = match step {
             DappStrk20Step::Prepare {
                 step: Strk20ProofStep::Rpc { id, purpose, .. },
@@ -265,7 +309,17 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
                 if shadow {
                     assert_eq!(scopes[0].nonces, ["0x1"]);
                 }
-                if lose_reply {
+                match during {
+                    During::Nothing => {}
+                    During::Withdraw | During::WithdrawAndCancel => dapp.withdraw(vec![44]),
+                    During::Lock => wallet.lock(),
+                    During::Revoke => {
+                        dapp.revoke_origin(SITE.into(), None).unwrap();
+                    }
+                }
+                if during == During::WithdrawAndCancel {
+                    dapp.cancel_strk20(card.clone())
+                } else if lose_reply {
                     dapp.advance_strk20(
                         card.clone(),
                         DappStrk20Reply::Privacy {
@@ -281,38 +335,54 @@ fn invoke(shadow: bool, tamper: bool, lose_reply: bool) {
                         &card,
                         request.id,
                         json!({
-                            "jsonrpc":"2.0","id":request.id,"result":{"transaction_hash":"0x123"}
+                            "jsonrpc":"2.0","id":request.id,"result":{"transaction_hash":RELAYED}
                         }),
                     )
                 }
             }
             DappStrk20Step::InvokeOutcomeUnknown { replies } => {
-                assert!(lose_reply);
-                assert_eq!(replies[0].request_id, 44);
-                assert_eq!(code(&replies[0].reply), 163);
-                assert!(dir.path().join(MATURITY_FILE).exists());
-                break;
+                assert!(lose_reply || matches!(during, During::Lock | During::Revoke));
+                break replies;
             }
             DappStrk20Step::Settled { replies } => {
-                assert!(!lose_reply);
-                assert_eq!(replies[0].request_id, 44);
-                if tamper {
-                    assert_eq!(code(&replies[0].reply), 163);
-                    assert_eq!(dir.path().join(MATURITY_FILE).exists(), lose_reply);
-                } else {
-                    assert!(matches!(replies[0].reply, DappReply::Result { .. }));
-                }
-                let rows = wallet.activity(account.clone()).unwrap();
-                let summaries: Vec<_> = rows.iter().map(|row| row.summary.as_str()).collect();
-                let one = format!("{SITE} submitted a private transaction (1 action)");
-                let expected: &[&str] = if tamper { &[] } else { &[one.as_str()] };
-                assert_eq!(summaries, expected);
-                assert!(rows.iter().all(|row| row.submitted_at == 1_790_000_000_000));
-                break;
+                assert!(!lose_reply && matches!(during, During::Nothing | During::Withdraw));
+                break replies;
             }
             _ => panic!("unexpected approval step"),
         };
+    };
+    let recorded = !tamper && !lose_reply;
+    if matches!(during, During::Withdraw | During::WithdrawAndCancel) {
+        assert!(replies.is_empty());
+    } else {
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].request_id, 44);
+        if recorded && during == During::Nothing {
+            assert!(matches!(replies[0].reply, DappReply::Result { .. }));
+        } else {
+            assert_eq!(code(&replies[0].reply), 163);
+        }
     }
+    // The flight is over: a second answer reaches nothing.
+    assert!(matches!(rpc(&dapp, &card, 0, json!("0x0")),
+        DappStrk20Step::Settled { replies } if replies.is_empty()));
+    let journal = std::fs::read_to_string(dir.path().join(MATURITY_FILE)).ok();
+    assert_eq!(journal.is_some(), !tamper);
+    assert_eq!(
+        journal.is_some_and(|journal| journal.contains(&format!("\"{RELAYED}\""))),
+        recorded
+    );
+    if during == During::Lock {
+        wallet.unlock(PASSWORD.into()).unwrap();
+    }
+    let rows = wallet.activity(account).unwrap();
+    let summaries: Vec<_> = rows.iter().map(|row| row.summary.as_str()).collect();
+    let one = format!("{SITE} submitted a private transaction (1 action)");
+    let expected: &[&str] = if recorded { &[one.as_str()] } else { &[] };
+    assert_eq!(summaries, expected);
+    assert!(rows
+        .iter()
+        .all(|row| row.hash == RELAYED && row.submitted_at == 1_790_000_000_000));
 }
 
 pub(super) fn expect_rpc(step: DappStrk20Step, wanted: Strk20ProofPurpose) -> u64 {
