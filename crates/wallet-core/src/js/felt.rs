@@ -28,8 +28,19 @@ fn same_value(a: &JsBigInt, b: &JsBigInt) -> bool {
     a.magnitude == b.magnitude && (a.negative == b.negative || a.magnitude.is_zero())
 }
 
+/// The significant digits of `0x` and 1–64 hex digits, the spelling every stored address has.
+fn plain_hex(value: &str) -> Option<&str> {
+    let digits = value.strip_prefix("0x")?;
+    ((1..=64).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| digits.trim_start_matches('0'))
+}
+
 /// `sameFelt`: both non-empty strings whose `BigInt` values are equal.
 pub fn same_felt(left: &str, right: &str) -> bool {
+    // Plain hex names equal values exactly when its significant digits match: no `BigInt` needed.
+    if let (Some(left), Some(right)) = (plain_hex(left), plain_hex(right)) {
+        return left.eq_ignore_ascii_case(right);
+    }
     if left.is_empty() || right.is_empty() {
         return false;
     }
@@ -152,6 +163,42 @@ mod tests {
         assert_eq!(two("-1", "0"), None);
         assert_eq!(two(&format!("0x1{}", "0".repeat(32)), "0"), None);
         assert_eq!(two("", "0"), None);
+    }
+
+    #[test]
+    fn same_felt_is_bigint_equality_for_every_spelling() {
+        let long = format!("0x{}ab", "0".repeat(70));
+        let above_prime = format!("0x{}", "f".repeat(64));
+        let spellings = [
+            "0xab",
+            "0xAB",
+            "0x00ab",
+            "0XAB",
+            " 0xab ",
+            "171",
+            "0xac",
+            "0x1ab",
+            "0x0",
+            "0x00",
+            "0",
+            "-0",
+            "0x",
+            "0xg",
+            "",
+            &long,
+            &above_prime,
+        ];
+        for left in spellings {
+            for right in spellings {
+                let bigint = match (parse_bigint(left), parse_bigint(right)) {
+                    (Some(a), Some(b)) => {
+                        !left.is_empty() && !right.is_empty() && same_value(&a, &b)
+                    }
+                    _ => false,
+                };
+                assert_eq!(same_felt(left, right), bigint, "{left:?} {right:?}");
+            }
+        }
     }
 
     #[test]
