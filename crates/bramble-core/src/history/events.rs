@@ -54,7 +54,7 @@ impl HistoryScan {
         }))
     }
 
-    /// The calls to send now (events one at a time, timestamps up to four at once); empty when
+    /// The calls to send now (one per token being read or block being dated, up to four); empty when
     /// the scan is waiting for replies, needs a restart, or is done. After `accept` returns
     /// `ScanStep::Transport` nothing more is sent until `restart`.
     pub fn next_calls(&self) -> Vec<RpcRequest> {

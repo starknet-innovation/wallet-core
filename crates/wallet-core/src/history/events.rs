@@ -7,13 +7,17 @@
 //! 223). A token's rows count only once all its reads succeeded. Then one
 //! `starknet_getBlockWithTxHashes` per distinct block for the timestamps.
 //!
+//! Departure: the extension reads one token at a time; the scan reads `TOKEN_CONCURRENCY` tokens
+//! side by side (`events/lane.rs`), since none depends on another. The rows are the same: they
+//! are ranked in token order whatever order the replies came in.
+//!
 //! Failover (design §3.9): `accept` reports `Transport` when the endpoint failed; the host then
 //! calls `restart` and replays the whole scan on the next chain-id-verified endpoint, exactly as
 //! `withRpcFallback` reruns `collectTransactionHistory`.
 
-use serde_json::{json, Value};
+use serde_json::json;
 
-use super::activity::{decode_transfer_event, ActivityEntry, DecodedTransfer, TRANSFER_EVENT_KEY};
+use super::activity::{ActivityEntry, DecodedTransfer};
 use super::explorer::{account_id_address, is_account_id_for_network};
 use crate::js::felt::{canonical_felt, is_non_zero_felt};
 use crate::js::json::JsValue;
@@ -23,11 +27,16 @@ use crate::portfolio::wire::{classify, rpc_call, Reply, RpcReply, RpcRequest};
 use crate::{Error, NetworkId};
 
 mod dating;
+mod lane;
+
+use lane::{Lane, LaneStep, Window};
 
 const MAX_EVENT_PAGES: usize = 3;
 const EVENT_CHUNK_SIZE: u64 = 100;
 const HISTORY_BLOCK_WINDOW: u64 = 200_000;
 const HISTORY_RECENT_STRIDE: u64 = 20_000;
+/// Tokens read at once, as many calls as the host sends together.
+const TOKEN_CONCURRENCY: usize = 4;
 const BLOCK_TIMESTAMP_CONCURRENCY: usize = 4;
 /// A continuation token longer than this (serialised) is treated as a malformed answer.
 pub(crate) const MAX_CONTINUATION_BYTES: usize = 4_096;
@@ -45,18 +54,10 @@ pub enum ScanStep {
 #[derive(Debug, Clone)]
 enum Phase {
     Latest,
-    /// `emitsLegacyTransfers`: one Transfer event of the token, to learn its layout.
-    Probe {
-        token: usize,
-    },
-    Events {
-        token: usize,
-        /// A legacy token is read with the selector alone, so it has one filter.
-        legacy: bool,
-        filter: usize,
-        recent: bool,
-        page: usize,
-        continuation: Option<JsValue>,
+    /// The tokens being read, and the first one no lane has taken.
+    Tokens {
+        lanes: Vec<Lane>,
+        next: usize,
     },
     Timestamps {
         blocks: Vec<u64>,
@@ -73,11 +74,8 @@ struct Scan {
     latest: u64,
     from_block: u64,
     collected: Vec<(DecodedTransfer, usize)>,
-    /// The token's rows from finished filters (kept only if all its reads succeed) and the
-    /// current filter's pages; outside `Phase` so cloning it stays cheap.
-    kept: Vec<(DecodedTransfer, usize)>,
-    buffer: Vec<(DecodedTransfer, usize)>,
     ranked: Vec<(DecodedTransfer, usize)>,
+    /// Each unanswered call's id, with its token index or block number.
     outstanding: Vec<(u64, u64)>,
     next_id: u64,
     first_id: u64,
@@ -100,8 +98,6 @@ fn fresh_scan(first_id: u64) -> Scan {
         latest: 0,
         from_block: 0,
         collected: Vec::new(),
-        kept: Vec::new(),
-        buffer: Vec::new(),
         ranked: Vec::new(),
         outstanding: Vec::new(),
         next_id: first_id,
@@ -122,150 +118,41 @@ impl HistoryScan {
         canonical_felt(&self.tokens[index].address).is_some_and(|a| is_non_zero_felt(&a))
     }
 
-    // The first scannable token at or after `from`, or the timestamp phase when none is left.
-    fn next_token(&self, scan: &mut Scan, from: usize) {
-        scan.kept.clear();
-        scan.buffer.clear();
-        match (from..self.tokens.len()).find(|i| self.scannable(*i)) {
-            Some(token) => scan.phase = Phase::Probe { token },
-            None => self.rank(scan),
+    // Gives waiting scannable tokens the free lanes; the timestamp phase when none is left.
+    fn fill_lanes(&self, scan: &mut Scan) {
+        let Phase::Tokens { lanes, next } = &mut scan.phase else {
+            return;
+        };
+        while lanes.len() < TOKEN_CONCURRENCY && *next < self.tokens.len() {
+            if self.scannable(*next) {
+                lanes.push(Lane::new(*next));
+            }
+            *next += 1;
+        }
+        if lanes.is_empty() {
+            self.rank(scan);
         }
     }
 
-    fn probe_call(&self, id: u64, scan: &Scan, token: usize) -> RpcRequest {
-        rpc_call(
-            id,
-            "starknet_getEvents",
-            json!({ "filter": {
-                "address": self.tokens[token].address,
-                "chunk_size": 1,
-                "from_block": { "block_number": scan.from_block },
-                "keys": [[TRANSFER_EVENT_KEY]],
-                "to_block": { "block_number": scan.latest },
-            } }),
-        )
-    }
-
-    // `Some(legacy)`, or `None` for a non-page answer (the extension then skips the token).
-    fn probed_layout(result: &JsValue) -> Option<bool> {
-        let first = match result.get("events") {
-            None | Some(JsValue::Null) => None,
-            Some(JsValue::Array(events)) => events.first(),
-            Some(_) => return None,
+    // Hands a reply to the lane reading `token`; `false` is a transport-class failure.
+    fn accept_token(&self, scan: &mut Scan, token: usize, reply: &Reply) -> bool {
+        let Phase::Tokens { lanes, .. } = &mut scan.phase else {
+            return false;
         };
-        match first {
-            None => Some(false),
-            Some(event) => Some(event.get("keys")?.as_array()?.len() < 3),
-        }
-    }
-
-    fn events_call(&self, id: u64, scan: &Scan) -> Option<RpcRequest> {
-        let Phase::Events {
-            token,
-            legacy,
-            filter,
-            recent,
-            continuation,
-            ..
-        } = &scan.phase
-        else {
-            return None;
+        let Some(at) = lanes.iter().position(|lane| lane.token == token) else {
+            return false;
         };
-        let keys = match (*legacy, *filter) {
-            (true, _) => json!([[TRANSFER_EVENT_KEY]]),
-            (false, 0) => json!([[TRANSFER_EVENT_KEY], [self.account]]),
-            (false, _) => json!([[TRANSFER_EVENT_KEY], [], [self.account]]),
-        };
-        let from = if *recent {
-            scan.from_block
-                .max(scan.latest.saturating_sub(HISTORY_RECENT_STRIDE))
-        } else {
-            scan.from_block
-        };
-        let mut filter_doc = json!({
-            "address": self.tokens[*token].address,
-            "chunk_size": EVENT_CHUNK_SIZE,
-            "from_block": { "block_number": from },
-            "keys": keys,
-            "to_block": { "block_number": scan.latest },
-        });
-        if let Some(token) = continuation {
-            let value: Value = serde_json::from_str(&token.to_json()).ok()?;
-            filter_doc["continuation_token"] = value;
+        match lanes[at].accept(reply, &self.account) {
+            LaneStep::More => return true,
+            LaneStep::Transport => return false,
+            LaneStep::Skipped => {}
+            LaneStep::Read(rows) => scan
+                .collected
+                .extend(rows.into_iter().map(|row| (row, token))),
         }
-        Some(rpc_call(
-            id,
-            "starknet_getEvents",
-            json!({ "filter": filter_doc }),
-        ))
-    }
-
-    // Applies one events page; `Err(())` is a transport-class failure.
-    fn accept_events(&self, scan: &mut Scan, result: &JsValue) -> Result<(), ()> {
-        let Phase::Events {
-            token,
-            legacy,
-            filter,
-            recent,
-            page,
-            continuation,
-        } = &mut scan.phase
-        else {
-            return Err(());
-        };
-        if matches!(result, JsValue::Null) {
-            return Err(());
-        }
-        match result.get("events") {
-            None | Some(JsValue::Null) | Some(JsValue::String(_)) => {}
-            Some(JsValue::Array(events)) => {
-                for event in events {
-                    if matches!(event, JsValue::Null) {
-                        return Err(());
-                    }
-                    if let Some(decoded) = decode_transfer_event(event, &self.account) {
-                        scan.buffer.push((decoded, *token));
-                    }
-                }
-            }
-            Some(_) => return Err(()),
-        }
-        *page += 1;
-        let next = result.get("continuation_token").cloned();
-        if let Some(next) = next {
-            if next.to_json().len() > MAX_CONTINUATION_BYTES {
-                return Err(());
-            }
-            if *page < MAX_EVENT_PAGES {
-                *continuation = Some(next);
-                return Ok(());
-            }
-            if !*recent {
-                *recent = true;
-                *page = 0;
-                *continuation = None;
-                scan.buffer.clear();
-                return Ok(());
-            }
-        }
-        let (token, legacy, filter) = (*token, *legacy, *filter);
-        let mut page_rows = std::mem::take(&mut scan.buffer);
-        scan.kept.append(&mut page_rows);
-        if !legacy && filter == 0 {
-            scan.phase = Phase::Events {
-                token,
-                legacy,
-                filter: 1,
-                recent: false,
-                page: 0,
-                continuation: None,
-            };
-        } else {
-            let kept = std::mem::take(&mut scan.kept);
-            scan.collected.extend(kept);
-            self.next_token(scan, token + 1);
-        }
-        Ok(())
+        lanes.remove(at);
+        self.fill_lanes(scan);
+        true
     }
 }
 
@@ -299,7 +186,7 @@ impl HistoryScan {
         Ok(this)
     }
 
-    /// The calls to send now (events one at a time, timestamps up to four at once); empty when
+    /// The calls to send now (one per token being read or block being dated, up to four); empty when
     /// the scan is waiting for replies, needs a restart, or is done.
     pub fn next_calls(&mut self) -> Vec<RpcRequest> {
         self.with_scan(Self::next_calls_in)
@@ -316,24 +203,35 @@ impl HistoryScan {
             scan.outstanding.push((id, purpose));
             id
         };
-        match scan.phase.clone() {
+        match &scan.phase {
             Phase::Latest => {
                 let id = take_id(scan, 0);
                 calls.push(rpc_call(id, "starknet_blockNumber", json!([])));
             }
-            Phase::Probe { token } => {
-                let id = take_id(scan, 0);
-                calls.push(self.probe_call(id, scan, token));
-            }
-            Phase::Events { .. } => {
-                let id = take_id(scan, 0);
-                if let Some(call) = self.events_call(id, scan) {
-                    calls.push(call);
+            Phase::Tokens { lanes, .. } => {
+                let window = Window {
+                    from: scan.from_block,
+                    latest: scan.latest,
+                };
+                let asks: Vec<_> = lanes
+                    .iter()
+                    .map(|lane| {
+                        let address = &self.tokens[lane.token].address;
+                        (lane.token, lane.filter(address, &self.account, window))
+                    })
+                    .collect();
+                for (token, filter) in asks {
+                    let id = take_id(scan, token as u64);
+                    if let Some(filter) = filter {
+                        let params = json!({ "filter": filter });
+                        calls.push(rpc_call(id, "starknet_getEvents", params));
+                    }
                 }
             }
             Phase::Timestamps { blocks, next, .. } => {
-                for block in blocks.iter().skip(next).take(BLOCK_TIMESTAMP_CONCURRENCY) {
-                    let id = take_id(scan, *block);
+                let undated = blocks.iter().skip(*next).take(BLOCK_TIMESTAMP_CONCURRENCY);
+                for block in undated.copied().collect::<Vec<u64>>() {
+                    let id = take_id(scan, block);
                     calls.push(rpc_call(
                         id,
                         "starknet_getBlockWithTxHashes",
@@ -367,12 +265,12 @@ impl HistoryScan {
         let Some(index) = scan.outstanding.iter().position(|(id, _)| *id == reply.id) else {
             return ScanStep::Transport;
         };
-        let (id, block) = scan.outstanding.remove(index);
+        let (id, purpose) = scan.outstanding.remove(index);
         let judged = classify(&reply, id);
         if judged == Reply::Transport {
             return ScanStep::Transport;
         }
-        match scan.phase.clone() {
+        match &scan.phase {
             Phase::Latest => {
                 let latest = match &judged {
                     Reply::Result(JsValue::Number(n)) if is_safe_integer(*n) && *n >= 0.0 => {
@@ -382,35 +280,17 @@ impl HistoryScan {
                 };
                 scan.latest = latest;
                 scan.from_block = latest.saturating_sub(HISTORY_BLOCK_WINDOW);
-                self.next_token(scan, 0);
+                scan.phase = Phase::Tokens {
+                    lanes: Vec::new(),
+                    next: 0,
+                };
+                self.fill_lanes(scan);
             }
-            Phase::Probe { token } => match &judged {
-                Reply::Result(JsValue::Null) => return ScanStep::Transport,
-                Reply::Result(result) => match Self::probed_layout(result) {
-                    Some(legacy) => {
-                        scan.phase = Phase::Events {
-                            token,
-                            legacy,
-                            filter: 0,
-                            recent: false,
-                            page: 0,
-                            continuation: None,
-                        };
-                        scan.kept.clear();
-                        scan.buffer.clear();
-                    }
-                    None => self.next_token(scan, token + 1),
-                },
-                _ => self.next_token(scan, token + 1),
-            },
-            Phase::Events { token, .. } => match &judged {
-                Reply::Result(result) => {
-                    if self.accept_events(scan, result).is_err() {
-                        return ScanStep::Transport;
-                    }
+            Phase::Tokens { .. } => {
+                if !self.accept_token(scan, purpose as usize, &judged) {
+                    return ScanStep::Transport;
                 }
-                _ => self.next_token(scan, token + 1),
-            },
+            }
             Phase::Timestamps { .. } => {
                 let seconds = match &judged {
                     Reply::Result(JsValue::Null) => return ScanStep::Transport,
@@ -418,7 +298,7 @@ impl HistoryScan {
                     _ => None,
                 };
                 if let Phase::Timestamps { times, .. } = &mut scan.phase {
-                    times.push((block, seconds));
+                    times.push((purpose, seconds));
                 }
                 self.finish_if_dated(scan);
             }
@@ -482,5 +362,63 @@ mod tests {
         assert!(scan.next_calls().is_empty());
         assert_eq!(scan.accept(reply(current.id)), ScanStep::Continue);
         assert_eq!(scan.next_calls().len(), 1);
+    }
+
+    /// Tokens are read side by side, yet rows keep token order within a block, and a token the
+    /// node refuses is left out alone.
+    #[test]
+    fn tokens_are_read_together_and_ranked_in_token_order() {
+        const ACCOUNT: &str = "0xab";
+        let tokens = (0..6)
+            .map(|at| TokenConfig {
+                id: format!("token{at}"),
+                network: NetworkId::Mainnet,
+                address: format!("0xc{at}"),
+                symbol: format!("T{at}"),
+                name: "Token".into(),
+                decimals: 0,
+            })
+            .collect();
+        let mut scan =
+            HistoryScan::new(format!("SN_MAIN:{ACCOUNT}"), NetworkId::Mainnet, tokens).unwrap();
+        let mut rounds = Vec::new();
+        loop {
+            let mut calls = scan.next_calls();
+            if calls.is_empty() {
+                break;
+            }
+            rounds.push(calls.len());
+            calls.reverse();
+            for call in calls {
+                let body: serde_json::Value = serde_json::from_str(&call.body).unwrap();
+                let filter = &body["params"]["filter"];
+                let answer = match body["method"].as_str().unwrap() {
+                    "starknet_blockNumber" => json!({ "result": 100 }),
+                    "starknet_getEvents" if filter["address"] == "0xc1" => {
+                        json!({ "error": { "code": 24, "message": "x" } })
+                    }
+                    "starknet_getEvents" => {
+                        let key = super::super::activity::TRANSFER_EVENT_KEY;
+                        let sent = json!({ "keys": [key, ACCOUNT, "0x5"], "data": ["0x1", "0x0"],
+                                "block_number": 9, "transaction_hash": filter["address"] });
+                        json!({ "result": { "events": [sent] } })
+                    }
+                    _ => json!({ "result": { "timestamp": 1_700_000_000 } }),
+                };
+                let mut answer = answer;
+                answer["jsonrpc"] = json!("2.0");
+                answer["id"] = json!(call.id);
+                let reply = RpcReply {
+                    id: call.id,
+                    status: 200,
+                    body: Some(answer.to_string()),
+                };
+                assert_eq!(scan.accept(reply), ScanStep::Continue);
+            }
+        }
+        let rows = scan.finish().unwrap();
+        let hashes: Vec<&str> = rows.iter().map(|row| row.hash.as_str()).collect();
+        assert_eq!(hashes, ["0xc0", "0xc2", "0xc3", "0xc4", "0xc5"]);
+        assert_eq!(rounds, [1, 4, 4, 4, 2, 1, 1, 1]);
     }
 }
