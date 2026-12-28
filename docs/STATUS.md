@@ -5,9 +5,9 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-22 (last extension sweep: Bramble `00fbc0a33`; nothing in
-`cb33b7230..00fbc0a33` changes the extension's behaviour, only mobile, its generators, CI and a
-`vite` bump).
+Written 2026-12-08, last updated 2026-12-28 (last extension sweep: Bramble `2410fa05b`; nothing in
+`cb33b7230..2410fa05b` changes the extension's behaviour, only mobile, its generators, CI and
+dependency pins).
 
 ## Status
 
@@ -19,7 +19,7 @@ Written 2026-12-08, last updated 2026-12-22 (last extension sweep: Bramble `00fb
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
 | P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged; a saved multisig can be presented (#1254) |
-| P17 NFTs | done and exported | release builds while pre-launch (#1245); launch waits on legal (3.1.1) |
+| P17 NFTs | done and exported | gallery and send in release builds while pre-launch (#1245); no management screens ([Next](#next)); launch waits on legal (3.1.1) |
 | P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357), the Stark signer's refusal (#371) and SLH-DSA composite signing for invoke and transfer in; shipping behind `pq.accounts` (decided 2026-12-16) | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
@@ -68,8 +68,26 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   `strk20Capabilities()`. Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a
   (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live
   Sepolia run (#1205), A18 (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's
-  relay invites (#1225), the Shadow accounts balance and sweep (#1226), and the typed STRK20
-  prior-write refusals (#1253). Left: A11c's private held tokens (no Bramble PR found).
+  relay invites (#1225), the Shadow accounts balance and sweep (#1226), the typed STRK20
+  prior-write refusals (#1253), and A11c's private held tokens (both apps pass their token
+  preferences to the private reads since #1172). Nothing left.
+- **Extension features with no mobile path** (2026-12-28, Bramble #990 item 10). Both apps' source
+  was searched for the extension's methods and settings and for a caller of each export here; the
+  apps were not run. Neither app has:
+  - NFT management: watch by contract, remove, hide or unhide, "Show NFTs on Home", custom indexer.
+    Nothing needed here: `watch_nft`, `remove_nft`, `set_nft_spam`, `set_nfts_shown` and
+    `set_nft_indexer_url` are exported, but only the apps' host tests call any of them. Screens
+    only; first in line.
+  - Settings backup (export and restore of settings and folders). Not exported here; whether it is
+    in scope for launch is undecided.
+  - Simplified Chinese. The core returns English sentences (PLAN.md, Open questions, "Localised
+    sentences"); scope undecided.
+  - Advanced endpoints: the explorer fallback switch, the explorer data API and the STRK20
+    services. The core honours a stored `explorer_fallback_off` but exports no setter; scope
+    undecided.
+  - The Ready key notice's "Back up key" (PLAN.md, Open questions) and its per-account Hide.
+  - The Starknet VIP notice (Bramble #839). App only.
+  - Experimental features (per-user flag overrides). Not exported; can wait for P18's screens.
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
   refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
   prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
@@ -86,7 +104,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
   approval only when it names the presented multisig, so it would still sign. Fails closed; the
   same rule already governs the vault's STRK20 and typed-data paths.
-- **Mobile adopts `v0.22.0`** (Bramble):
+- **Mobile adopts `v0.22.0`** (Bramble #1260, open: takes the bump, the removal guards and the contact
+  key refusal, not the three under "New to wire"):
   - Breaking: `remove_multisig(id, confirm_history_removal)` now refuses with `InvalidInput`
     "Argent multisig has a pending or unresolved operation" (open intent, submission under way,
     live STRK20 relay), and with the new `CoreError::MultisigRemovalUnconfirmed` ("confirm removal
