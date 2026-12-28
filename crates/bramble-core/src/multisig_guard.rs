@@ -41,32 +41,16 @@ use crate::{felt, multisig_constants, multisig_intents, multisig_store, CoreErro
 /// the multisig `record`: its approvals in the allowance log first (`record_submitted`, the only
 /// way they reach it), then its activity row, pending, with a single payment's payee as the
 /// counterparty. Mobile watches no collections, so every approval is filed; the log ranks by its
-/// default. Best effort: a failed write leaves a row missing and never reaches the caller.
+/// default. Best effort: a failed write leaves a row missing and never reaches the caller. For a
+/// hash observed on chain (`journalObservedSubmission`), the multisig's own row is left as it is,
+/// an accepted one from chain history included; another account's row, such as the payee's, does
+/// not count, since only the multisig's row settles the intent.
 pub(crate) fn journal(
     dir: &Path,
     intent: &SigningIntent,
     record: &Record,
     hash: &str,
     now_ms: u64,
-) {
-    journal_with(dir, intent, record, hash, now_ms, false);
-}
-
-/// `journalObservedSubmission`: [`journal`] for a hash this wallet observed on chain rather than
-/// sent, whose activity row is written only when no row holds that hash (`recordIfAbsent`), so a
-/// row already there, an accepted one from chain history included, is left as it is.
-pub(crate) fn journal_observed(dir: &Path, intent: &SigningIntent, record: &Record, now_ms: u64) {
-    let hash = &intent.prepared.transaction_hash;
-    journal_with(dir, intent, record, hash, now_ms, true);
-}
-
-fn journal_with(
-    dir: &Path,
-    intent: &SigningIntent,
-    record: &Record,
-    hash: &str,
-    now_ms: u64,
-    if_absent: bool,
 ) {
     let (Some(network), Some(address), Some(calls)) = (
         NetworkId::from_catalog_id(&record.network_id),
@@ -110,13 +94,7 @@ fn journal_with(
         token: None,
         token_address: None,
     };
-    with_log(dir, |log| {
-        if if_absent {
-            let _ = log.record_if_absent(entry);
-        } else {
-            log.record(entry);
-        }
-    });
+    with_log(dir, |log| log.record(entry));
 }
 
 /// Applies what `recover_stale` decided: journal first (a row already holding the hash is kept,
@@ -130,7 +108,13 @@ pub(crate) fn apply(
     now_ms: u64,
 ) -> Resolution {
     if recovered.journal {
-        journal_observed(dir, intent, record, now_ms);
+        journal(
+            dir,
+            intent,
+            record,
+            &intent.prepared.transaction_hash,
+            now_ms,
+        );
     }
     match recovered.store {
         Some(next) => {

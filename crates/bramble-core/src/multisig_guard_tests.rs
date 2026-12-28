@@ -117,19 +117,23 @@ fn an_operation_claim_is_held_until_dropped() {
 }
 
 #[test]
-fn an_observed_hash_never_replaces_its_row() {
+fn an_observed_hash_is_filed_once_whatever_another_account_holds() {
     let dir = tempfile::tempdir().unwrap();
     let (intent, record) = ready();
     let hash = intent.prepared.transaction_hash.clone();
+    // The payee is one of the person's own accounts, and its history synced first.
+    let payee = Record {
+        id: format!("{}:0x2", record.network_id),
+        ..record.clone()
+    };
+    journal(dir.path(), &intent, &payee, &hash, 5);
     journal(dir.path(), &intent, &record, &hash, 7);
     // Seen again later (a co-signer's broadcast, a refresh): the row filed at 7 stays.
-    journal_observed(dir.path(), &intent, &record, 9);
-    let rows = with_log(dir.path(), |log| log.list(&record.id));
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].submitted_at, 7);
-    // With no row, an observed hash is filed.
-    let other = tempfile::tempdir().unwrap();
-    journal_observed(other.path(), &intent, &record, 9);
-    let rows = with_log(other.path(), |log| log.list(&record.id));
-    assert_eq!(rows[0].submitted_at, 9);
+    journal(dir.path(), &intent, &record, &hash, 9);
+    let filed = |id: &str| {
+        let rows = with_log(dir.path(), |log| log.list(id));
+        rows.iter().map(|row| row.submitted_at).collect::<Vec<_>>()
+    };
+    assert_eq!(filed(&record.id), [7]);
+    assert_eq!(filed(&payee.id), [5]);
 }

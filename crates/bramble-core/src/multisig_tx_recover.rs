@@ -93,7 +93,8 @@ pub(crate) fn settle_consumed_on_refresh(
         let settled = settle_consumed(&intent, seen, || prior(dir, record, &intent));
         if settled.journal {
             let _ = observe_held(wallet, record, &intent);
-            crate::multisig_guard::journal_observed(dir, &intent, record, *now_ms);
+            let hash = &intent.prepared.transaction_hash;
+            crate::multisig_guard::journal(dir, &intent, record, hash, *now_ms);
         }
         if let Some(next) = settled.store {
             let _ = multisig_intents::upsert(dir, &next);

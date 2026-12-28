@@ -90,8 +90,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - Experimental features (per-user flag overrides). Not exported; can wait for P18's screens.
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): ported in
   `send::multisig_consumed` and `refresh_multisig`, with both fixtures copied from
-  `8b3d2dbe2` and unchanged at its head `61268404e`, whose re-read of a short
-  `rejected-nonce-unused` intent is ported too; held until it merges, then the fixtures README
+  `8b3d2dbe2` and unchanged at its head `de4dcddff` (2026-12-28), whose
+  re-read of a short `rejected-nonce-unused` intent and own-account activity row are ported too; held until it merges, then the fixtures README
   cites its merge commit. Its stale marks now drop `notFoundCount` in the store, as ours do.
 - **A site's grant is checked again before its invoke signs** (2026-12-21 gap audit): as the
   extension's `executeInvokeApproval` (`resolveOriginAccount`), a vault account's dapp plan
