@@ -602,7 +602,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `INVOKE_NOT_JOURNALED` with nothing posted. *Departures (A18)*: a site's row is stamped with the
   approval's `now_ms`; a nonce spelled `true` has no terms here; a failed POST of the block read
   ends the refresh with nothing read; mobile's journal row (the activity row under the message
-  hash) is kept.
+  hash) is kept, and removed when the submission ends with the relay certainly never asked (a
+  pre-forward refusal, or a lock with no execute out), as the extension then has no row.
 - **P15 STRK20 submission.** See "P15 port" below. A Ledger account is refused throughout, as the
   extension refuses it. Audit A1: a site's private invoke judges a shadow invoke's calls with
   `refuse_poisoned` and probes each concrete felt of a flat `invoke` as a payee; a placeholder is

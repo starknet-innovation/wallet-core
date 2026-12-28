@@ -4,7 +4,8 @@
 //! signature verified on it, a lock stopping the APDUs). Either way the signature is over the hash
 //! of the build the core checked against the reviewed call, and the transfer's row is journaled
 //! before its execute is handed out (`recordRequiredRelaySignature`), so a lost answer cannot pay
-//! twice; the relay's answer settles it, and files a batch's allowance changes. The plan the send
+//! twice; the relay's answer settles it, and files a batch's allowance changes, and a submission
+//! that ends with the relay certainly never asked removes it (`forget_unsent`). The plan the send
 //! was taken from keeps where it stands (`GaslessRun`), which is how a site's page is answered
 //! (`DappSession::settle_invoke`).
 
@@ -17,6 +18,7 @@ use wallet_core::gasless::{
 };
 use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
+use wallet_core::portfolio::wire::HttpOutcome;
 use wallet_core::send::plan::{PendingRecord, PlanHost};
 use wallet_core::send::plan_gasless::RelayStep;
 use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
@@ -46,6 +48,15 @@ pub(crate) enum GaslessRun {
     Running,
     Submitted(Felt),
     Ended,
+}
+
+/// The journal row a submission's signed message is filed under.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Journaled {
+    message_hash: Felt,
+    /// Whether this submission wrote the row: a gateway that repeats a nonce gives two
+    /// submissions one message, and the other's row may guard a lost execute.
+    own: bool,
 }
 
 /// How a plan has ended, read under one hold of its lock: what a site's page is answered from.
@@ -175,6 +186,13 @@ impl GaslessFee {
             summary: gasless_fee_summary(&basis.summary, &amount, offer.decimals, &user_fee.token),
             submitted_at: now_ms,
         };
+        let message_hash = quote.message_hash();
+        let own = with_log(&core.data_dir, |log| {
+            let rows = log.list(&self.plan.account_id);
+            !rows
+                .iter()
+                .any(|row| felt::parse(&row.hash) == Some(message_hash))
+        });
         let stored = self
             .plan
             .record_row(core, record, Some(user_fee), Some(&relay));
@@ -182,7 +200,7 @@ impl GaslessFee {
             *self
                 .journaled
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(quote.message_hash());
+                .unwrap_or_else(PoisonError::into_inner) = Some(Journaled { message_hash, own });
         }
         stored
     }
@@ -208,6 +226,42 @@ impl GaslessFee {
         Ok(next)
     }
 
+    /// Judges the round's last answer. The round settles an execute as `Refused` only when every
+    /// answer to it was the gateway's own refusal from before the relay was asked (any other ends
+    /// it `Lost` at once), so that refusal alone removes the row. A round already over says
+    /// nothing about its execute.
+    pub(super) fn judge(
+        &self,
+        round: &mut SubmitRound<'static>,
+        outcome: &HttpOutcome,
+    ) -> Result<SubmitStep, GaslessError> {
+        let live = round.checked().is_some();
+        let step = round.accept(outcome);
+        if live && matches!(step, Err(GaslessError::Refused { .. })) {
+            self.forget_unsent();
+        }
+        step
+    }
+
+    /// Removes the row this submission journaled, if any, once it is certain that no execute was
+    /// accepted: a row left pending would refuse every gasless fee until its deadline. Works
+    /// after a lock. The relay log keeps the signature, whose nonce can still be read on chain.
+    pub(super) fn forget_unsent(&self) {
+        let journaled = self
+            .journaled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let (Some(row), Some(core)) = (journaled, self.plan.core.upgrade()) else {
+            return;
+        };
+        if row.own {
+            with_log(&core.data_dir, |log| {
+                log.forget(&self.plan.account_id, &row.message_hash)
+            });
+        }
+    }
+
     /// The relay accepted: the journal row takes the transaction hash, one row, never two, and a
     /// batch's allowance changes are filed against it (`recordApproveAllowances`).
     pub(super) fn settle(&self, core: &WalletCore, submission: &GaslessSubmission) {
@@ -218,7 +272,7 @@ impl GaslessFee {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let Some(message_hash) = journaled else {
+        let Some(Journaled { message_hash, .. }) = journaled else {
             return;
         };
         let account_id = &self.plan.account_id;

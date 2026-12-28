@@ -11,9 +11,8 @@
 //! (closing it, so its STRK path can never also be confirmed; a Ledger account's stays open only
 //! to sign the checked execution on its device, `gasless_sign.rs`) and the offers with it; a second
 //! choice, a choice the round did not offer, or a step out of turn is `NotFound` and changes
-//! nothing. A lock since `prepare_transfer` voids it. The submitted transfer's row carries the
-//! signed fee (`userFee`) and names it in its summary; a lost execute files no row, as the
-//! extension's does not, since no hash came back. The round starts in `gasless_offers.rs`.
+//! nothing. A lock since `prepare_transfer` voids it. The transfer's row carries the signed fee
+//! (`userFee`) and names it in its summary. The round starts in `gasless_offers.rs`.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -27,7 +26,7 @@ use wallet_core::send::types::Account;
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
-use super::gasless_sign::GaslessRun;
+use super::gasless_sign::{GaslessRun, Journaled};
 use super::plan::TransferPlan;
 use crate::felt;
 use crate::gasless::GASLESS_POLICY;
@@ -151,8 +150,8 @@ pub struct GaslessFee {
     pub(super) session: GaslessSession<'static>,
     pub(super) basis: GaslessBasis,
     pub(super) stage: Mutex<Stage>,
-    /// The signed message whose journal row the relay's answer settles.
-    pub(super) journaled: Mutex<Option<Felt>>,
+    /// The signed message whose journal row the relay's answer settles or a refusal removes.
+    pub(super) journaled: Mutex<Option<Journaled>>,
 }
 
 /// A started offer round: the object, and the first request to post.
@@ -373,7 +372,7 @@ impl GaslessFee {
         else {
             return Err(GaslessFeeError::NotFound);
         };
-        self.core()?;
+        self.core().inspect_err(|_| self.forget_unsent())?;
         *stage = Stage::Submitting(round, chosen);
         Ok(GaslessSubmitStep::Post {
             post: GaslessPost {
@@ -393,7 +392,7 @@ impl GaslessFee {
             let Stage::Submitting(round, _) = &mut *stage else {
                 return Err(GaslessFeeError::NotFound);
             };
-            match round.accept(&outcome) {
+            match self.judge(round, &outcome) {
                 Ok(step) => step,
                 Err(error) => {
                     *stage = Stage::Spent;
@@ -493,6 +492,7 @@ impl GaslessFee {
         };
         *stage = Stage::Spent;
         if outcome.is_err() {
+            self.forget_unsent(); // No execute is out here: none handed out, or the last refused.
             self.plan.close();
         }
         outcome
