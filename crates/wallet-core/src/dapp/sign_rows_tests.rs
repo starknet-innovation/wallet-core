@@ -260,6 +260,32 @@ fn each_nested_tree_prints_its_own_root() {
 }
 
 #[test]
+fn a_tree_inside_an_enums_tuple_prints_its_own_root() {
+    let types = json!({
+        "Leaf": [{ "name": "note", "type": "string" }],
+        "Box": [{ "name": "tree", "type": "merkletree", "contains": "Leaf" }],
+        "Action": [{ "name": "Stop", "type": "()" }, { "name": "Pay", "type": "(felt,Box)" }],
+        "Message": [{ "name": "action", "type": "enum", "contains": "Action" }],
+    });
+    let pay = json!({ "Pay": ["0x5", { "tree": [{ "note": "b" }] }] });
+    assert_eq!(
+        message(types, json!({ "action": pay })),
+        owned(&[
+            ("action.Pay", "(felt,Box)"),
+            ("action.Pay[0]", "0x5 (felt)"),
+            (
+                "action.Pay[1].tree ⟨merkle root⟩",
+                "0x62b12e9b6462396eaedc3ca8c56d89897ceea65692c27aadf9bcb76e0375356"
+            ),
+            (
+                "action.Pay[1].tree{}.note",
+                "\"b\" (string = 0x2203496fc372a4f862bb39a1edc2895f354d6169058d8ed4cf172cea4ec2e2)"
+            ),
+        ])
+    );
+}
+
+#[test]
 fn a_document_with_more_trees_than_the_card_reads_is_withheld() {
     assert!(rows(&boxes(&vec![vec!["a"]; MAX_ROOTS])).is_some());
     assert_eq!(rows(&boxes(&vec![vec!["a"]; MAX_ROOTS + 1])), None);

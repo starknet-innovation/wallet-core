@@ -20,8 +20,7 @@ pub(super) fn layout(keys: &[String]) -> Vec<(String, usize)> {
         .enumerate()
         .map(|(index, key)| Node {
             key: distinct
-                .iter()
-                .position(|d| *d == key)
+                .binary_search_by(|d| utf16_cmp(d, key))
                 .unwrap_or(0)
                 .to_string(),
             placed: vec![(String::new(), index)],
