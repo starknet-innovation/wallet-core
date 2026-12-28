@@ -265,3 +265,93 @@ fn a_failed_cache_write_is_reported_and_the_list_still_used() {
     feed.answer(&storage, &ok(r#"{"blocklist":["a.com"]}"#), 0.0);
     assert!(!feed.health(0.0).cache_write_failed);
 }
+
+// Reads what `Memory` holds and refuses every write.
+struct ReadOnly<'a>(&'a Memory);
+
+impl Storage for ReadOnly<'_> {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.0.read(name)
+    }
+    fn write(&self, _: &str, _: &[u8]) -> Result<(), Error> {
+        Err(Error::storage("full"))
+    }
+    fn rename(&self, _: &str, _: &str) -> Result<(), Error> {
+        Err(Error::storage("full"))
+    }
+}
+
+// `old.com` cached at 0, `new.com` fetched at the TTL and in use, its cache write refused.
+fn newer_than_its_cache(storage: &Memory) -> PhishingFeed {
+    let mut feed = fetched(storage, r#"["old.com"]"#, 0.0);
+    let full = ReadOnly(storage);
+    assert!(feed.refresh(&full, TTL).is_some());
+    feed.answer(&full, &ok(r#"{"blocklist":["new.com"]}"#), TTL);
+    assert_eq!(sorted(&feed), ["new.com"]);
+    feed
+}
+
+#[test]
+fn an_older_cache_never_replaces_the_list_in_use() {
+    let storage = Memory::default();
+    let mut feed = newer_than_its_cache(&storage);
+    let full = ReadOnly(&storage);
+    assert!(feed.refresh(&full, 2.0 * TTL).is_some());
+    assert_eq!(sorted(&feed), ["new.com"]);
+    feed.answer(&full, &ok("x"), 2.0 * TTL);
+    assert_eq!(sorted(&feed), ["new.com"]);
+    let health = feed.health(2.0 * TTL);
+    assert_eq!(
+        (health.age_hours, health.consecutive_failures),
+        (Some(6), 1)
+    );
+    assert!(health.cache_write_failed);
+}
+
+#[test]
+fn a_fresh_list_is_not_fetched_again_and_its_failed_write_is_retried() {
+    let storage = Memory::default();
+    let mut feed = newer_than_its_cache(&storage);
+    let later = TTL + HOUR_MS;
+    assert_eq!(feed.refresh(&ReadOnly(&storage), later), None);
+    assert!(feed.health(later).cache_write_failed);
+    assert_eq!(feed.refresh(&storage, later), None);
+    let health = feed.health(later);
+    assert_eq!(
+        (health.age_hours, health.cache_write_failed),
+        (Some(1), false)
+    );
+    // The cache holds the list under the time it was fetched, not the time of the retry.
+    let mut restarted = PhishingFeed::new(POLICY);
+    assert_eq!(restarted.refresh(&storage, later), None);
+    assert_eq!(sorted(&restarted), ["new.com"]);
+    assert_eq!(restarted.health(later).age_hours, Some(1));
+}
+
+#[test]
+fn a_clock_moved_back_fetches_and_keeps_the_list_in_use() {
+    let storage = Memory::default();
+    let mut feed = newer_than_its_cache(&storage);
+    let before = TTL - HOUR_MS;
+    assert!(feed.refresh(&storage, before).is_some());
+    feed.answer(&storage, &ok("x"), before);
+    assert_eq!(sorted(&feed), ["new.com"]);
+    // The readable cache was not overwritten with one dated ahead of the clock.
+    let mut restarted = PhishingFeed::new(POLICY);
+    assert_eq!(restarted.refresh(&storage, before), None);
+    assert_eq!(sorted(&restarted), ["old.com"]);
+    // One good answer dates the list by the new clock.
+    feed.answer(&storage, &ok(r#"{"blocklist":["next.com"]}"#), before);
+    assert_eq!(feed.refresh(&storage, before), None);
+    assert_eq!(sorted(&feed), ["next.com"]);
+}
+
+#[test]
+fn a_newer_cache_replaces_an_older_list_in_use() {
+    let storage = Memory::default();
+    let mut feed = fetched(&storage, r#"["old.com"]"#, 0.0);
+    let _ = fetched(&storage, r#"["new.com"]"#, TTL);
+    assert_eq!(feed.refresh(&storage, TTL + HOUR_MS), None);
+    assert_eq!(sorted(&feed), ["new.com"]);
+    assert_eq!(feed.health(TTL + HOUR_MS).age_hours, Some(1));
+}
