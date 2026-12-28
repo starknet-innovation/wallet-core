@@ -355,3 +355,30 @@ fn a_newer_cache_replaces_an_older_list_in_use() {
     assert_eq!(sorted(&feed), ["new.com"]);
     assert_eq!(feed.health(TTL + HOUR_MS).age_hours, Some(1));
 }
+
+// Writes what it is given, then reports a failure, as a write whose last sync fails does.
+struct Landed<'a>(&'a Memory);
+
+impl Storage for Landed<'_> {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.0.read(name)
+    }
+    fn write(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.0.write(name, bytes)?;
+        Err(Error::storage("not synced"))
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), Error> {
+        self.0.rename(from, to)
+    }
+}
+
+#[test]
+fn a_reported_failure_clears_once_the_cache_holds_the_list_in_use() {
+    let storage = Memory::default();
+    let mut feed = PhishingFeed::new(POLICY);
+    feed.answer(&Landed(&storage), &ok(r#"{"blocklist":["new.com"]}"#), 0.0);
+    assert!(feed.health(0.0).cache_write_failed);
+    assert_eq!(feed.refresh(&storage, HOUR_MS), None);
+    assert!(!feed.health(HOUR_MS).cache_write_failed);
+    assert_eq!(sorted(&feed), ["new.com"]);
+}

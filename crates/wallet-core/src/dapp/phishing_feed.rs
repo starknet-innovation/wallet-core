@@ -1,9 +1,9 @@
 //! The live phishing feed: the extension's `packages/features/permissions/src/phishing-feed.ts`
-//! and its cache (`phishing-feed-cache.ts`), sans-IO. `refresh` promotes the cached list,
-//! unless the one in use is newer, and returns the request to make when the list in use is older
-//! than the TTL; `answer` judges the reply, keeps
-//! the last good list on any failure, and caches a new one. The bundled list in `SiteLists` is
-//! consulted apart from this, so protection never drops below it.
+//! and its cache (`phishing-feed-cache.ts`), sans-IO. `refresh` promotes the cached list, unless
+//! the one in use is newer, and returns the request to make when the list in use is older than the
+//! TTL; `answer` judges the reply, keeps the last good list on any failure, and caches a new one.
+//! The bundled list in `SiteLists` is consulted apart from this, so protection never drops below
+//! it.
 //!
 //! The wire format is `{ "blocklist": string[] }`, or MetaMask's `eth-phishing-detect`
 //! `config.json`, whose `blacklist` is read as an alias and whose other fields are ignored. Each
@@ -145,16 +145,17 @@ impl PhishingFeed {
         let cache = self
             .read_cache(storage, now_ms)
             .filter(|cache| self.loaded_at.is_none_or(|at| cache.fetched_at >= at));
-        let promoted = cache.is_some();
         if let Some(cache) = cache {
             self.set(cache.domains, cache.fetched_at);
+            // The cache now holds the list in use, whatever an earlier write reported.
+            self.write_failed = false;
         }
         // A list dated after `now_ms` (the clock moved back) has no known age, so it is not fresh.
         let fresh_since = self
             .loaded_at
             .filter(|at| (0.0..self.policy.ttl_ms).contains(&(now_ms - at)));
         if let Some(fetched_at) = fresh_since {
-            if self.write_failed && !promoted {
+            if self.write_failed {
                 let domains = self.domains.iter().cloned().collect();
                 self.keep(storage, domains, fetched_at);
             }
