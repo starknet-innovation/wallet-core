@@ -58,7 +58,8 @@ pub enum CoordinationSyncStep {
     /// Drive `read`, a fresh read of the multisig, to its end (a failed request included), then
     /// hand it back through `coordination_sync_import`.
     Read { read: Arc<MultisigStateRead> },
-    /// Terminal: the checkpoint is recorded.
+    /// Terminal: the sync is over. Its checkpoint is written best effort, as the extension's: if
+    /// the write fails, the next sync reads the same wraps again.
     Done { outcome: CoordinationSyncOutcome },
 }
 
