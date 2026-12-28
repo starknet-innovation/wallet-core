@@ -39,7 +39,7 @@ fn group_thousands(whole: &str) -> String {
     if whole.len() <= MAX_PLAIN_DIGITS && whole.bytes().all(|b| b.is_ascii_digit()) {
         let mut out = String::with_capacity(whole.len() + whole.len() / 3);
         for (at, digit) in whole.char_indices() {
-            if at > 0 && (whole.len() - at) % 3 == 0 {
+            if at > 0 && (whole.len() - at).is_multiple_of(3) {
                 out.push(',');
             }
             out.push(digit);
