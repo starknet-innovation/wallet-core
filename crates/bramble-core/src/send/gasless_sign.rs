@@ -50,15 +50,6 @@ pub(crate) enum GaslessRun {
     Ended,
 }
 
-/// The journal row a submission's signed message is filed under.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Journaled {
-    message_hash: Felt,
-    /// Whether this submission wrote the row: a gateway that repeats a nonce gives two
-    /// submissions one message, and the other's row may guard a lost execute.
-    own: bool,
-}
-
 /// How a plan has ended, read under one hold of its lock: what a site's page is answered from.
 pub(crate) struct PlanEnd {
     pub(crate) run: GaslessRun,
@@ -187,12 +178,6 @@ impl GaslessFee {
             submitted_at: now_ms,
         };
         let message_hash = quote.message_hash();
-        let own = with_log(&core.data_dir, |log| {
-            let rows = log.list(&self.plan.account_id);
-            !rows
-                .iter()
-                .any(|row| felt::parse(&row.hash) == Some(message_hash))
-        });
         let stored = self
             .plan
             .record_row(core, record, Some(user_fee), Some(&relay));
@@ -200,7 +185,7 @@ impl GaslessFee {
             *self
                 .journaled
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(Journaled { message_hash, own });
+                .unwrap_or_else(PoisonError::into_inner) = Some(message_hash);
         }
         stored
     }
@@ -252,14 +237,12 @@ impl GaslessFee {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let (Some(row), Some(core)) = (journaled, self.plan.core.upgrade()) else {
+        let (Some(message_hash), Some(core)) = (journaled, self.plan.core.upgrade()) else {
             return;
         };
-        if row.own {
-            with_log(&core.data_dir, |log| {
-                log.forget(&self.plan.account_id, &row.message_hash)
-            });
-        }
+        with_log(&core.data_dir, |log| {
+            log.forget(&self.plan.account_id, &message_hash)
+        });
     }
 
     /// The relay accepted: the journal row takes the transaction hash, one row, never two, and a
@@ -272,7 +255,7 @@ impl GaslessFee {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let Some(Journaled { message_hash, .. }) = journaled else {
+        let Some(message_hash) = journaled else {
             return;
         };
         let account_id = &self.plan.account_id;

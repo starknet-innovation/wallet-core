@@ -327,10 +327,8 @@ impl TransferPlan {
 }
 
 impl TransferPlan {
-    /// Files `record`'s row (`recordSubmittedActivity`): this wallet's, pending, priced as a send
-    /// is. `user_fee` is a gasless send's signed fee (`userFee`), whose row takes no receipt fee;
-    /// `relay` marks it as filed before its execute was posted (`record.hash` is then the signed
-    /// message's). Whether the row is stored; a plan's own rows are best effort and ignore it.
+    /// Files `record`'s row, with a gasless send's signed `user_fee`; whether it is stored. `relay`
+    /// marks one filed before its execute is posted, never over a row that may guard another's.
     pub(crate) fn record_row(
         &self,
         core: &WalletCore,
@@ -366,7 +364,10 @@ impl TransferPlan {
             user_fee: user_fee.map(user_fee_json),
         };
         entry.submitted_price = self.price_at_submission(&entry).map(|p| price_json(&p));
-        with_log(&core.data_dir, |log| log.record(entry))
+        with_log(&core.data_dir, |log| match relay {
+            Some(_) => log.record_if_absent(entry) == Some(true),
+            None => log.record(entry),
+        })
     }
 
     // The cached-only read the extension's `capturePrice` makes, at the record's own time.

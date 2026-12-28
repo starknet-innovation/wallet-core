@@ -314,27 +314,26 @@ fn an_ambiguous_execute_answer_keeps_the_row() {
     }
 }
 
-// A gateway that repeats a nonce gives two submissions one message, so one row: the refusal of
-// the one that did not file it leaves it guarding the other's lost execute.
+/// A gateway that repeats a nonce gives two submissions one message, so one row: the second is
+/// never posted, or one's refusal would remove the row guarding the other's lost execute.
 #[test]
-fn a_refused_execute_never_removes_another_submissions_row() {
+fn a_message_already_journaled_is_never_posted_again() {
     let (_dir, core) = wallet();
-    let sends = [(); 2].map(|()| {
+    let [first, second] = [(); 2].map(|()| {
         let (fee, offer) = offered(&transfer(&core, ACCOUNT_1, "0"));
         post(fee.choose(offer, Some(prices()), NOW).unwrap());
         fee
     });
-    for fee in &sends {
-        post(
-            fee.accept_submit_reply(built(&typed_data(AMOUNT, "0x3e8")), NOW)
-                .unwrap(),
-        );
-    }
-    let [first, second] = sends;
-    assert!(first.accept_submit_reply(lost(), NOW).is_err());
+    let build = || built(&typed_data(AMOUNT, "0x3e8"));
+    post(first.accept_submit_reply(build(), NOW).unwrap());
     assert!(matches!(
-        second.accept_submit_reply(gateway(403, "address_not_allowed"), NOW),
+        second.accept_submit_reply(build(), NOW),
         Err(GaslessFeeError::Refused { .. })
     ));
-    assert_eq!(core.activity(account_id(&core)).unwrap().len(), 1);
+    let rows = || core.activity(account_id(&core)).unwrap().len();
+    assert_eq!(rows(), 1, "the first submission's row stays");
+    assert!(first
+        .accept_submit_reply(gateway(403, "address_not_allowed"), NOW)
+        .is_err());
+    assert_eq!(rows(), 0);
 }

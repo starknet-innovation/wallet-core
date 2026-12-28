@@ -26,7 +26,7 @@ use wallet_core::send::types::Account;
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
-use super::gasless_sign::{GaslessRun, Journaled};
+use super::gasless_sign::GaslessRun;
 use super::plan::TransferPlan;
 use crate::felt;
 use crate::gasless::GASLESS_POLICY;
@@ -151,7 +151,7 @@ pub struct GaslessFee {
     pub(super) basis: GaslessBasis,
     pub(super) stage: Mutex<Stage>,
     /// The signed message whose journal row the relay's answer settles or a refusal removes.
-    pub(super) journaled: Mutex<Option<Journaled>>,
+    pub(super) journaled: Mutex<Option<Felt>>,
 }
 
 /// A started offer round: the object, and the first request to post.
