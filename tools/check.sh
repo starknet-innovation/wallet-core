@@ -190,7 +190,12 @@ check_wasm() {
   fi
   cd js
   run npm ci
-  run npm run build
+  # ubrn compiles itself on first use, in its own package, which `npm ci` has just replaced. Its
+  # target directory lives outside node_modules so that build (about 2 minutes) is reused;
+  # without debug info, as CI caches it.
+  mkdir -p .ubrn/target
+  ln -sfn ../../.ubrn/target node_modules/uniffi-bindgen-react-native/target
+  CARGO_PROFILE_DEV_DEBUG=0 run npm run build
   run npm run check
   run npm test
   cd "$root"

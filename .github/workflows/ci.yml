@@ -117,7 +117,9 @@ jobs:
       # its cache and cannot evict it from the repository's 10 GB.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: wasm
+          # The lockfile pins ubrn, whose own build (tools/check.sh, `wasm`) is cached beside ours.
+          key: wasm-${{ hashFiles('js/package-lock.json') }}
+          cache-directories: js/.ubrn
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Must equal the `wasm-bindgen` version in Cargo.lock; ubrn runs it over the module.
       # --force is off, so a cached binary of this version is kept and the install is skipped.
