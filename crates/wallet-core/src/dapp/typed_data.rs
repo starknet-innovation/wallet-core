@@ -18,9 +18,9 @@
 //!
 //! The values must then hold the declared shape (`typed_data_values`). Hashing is Krusty's
 //! (`kms::typed_data_message_hash`), and only of a document this gate accepted. Krusty hashes
-//! less than starknet.js: only its own domain (`name`, `version`, `chainId`, and `revision` on
-//! revision 1, in that order), no undeclared message key, no empty struct, no legacy domain
-//! beside the revision 1 one. Those pass this gate and fail closed as `Unhashable`.
+//! less than starknet.js: no undeclared message key, no empty struct the message reaches, no
+//! domain field typed other than `felt` or `shortstring`. Those pass this gate and fail closed
+//! as `Unhashable`.
 
 use std::collections::{BTreeMap, BTreeSet};
 

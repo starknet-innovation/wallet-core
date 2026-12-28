@@ -21,6 +21,7 @@ pub mod connect;
 pub mod error;
 pub mod grants;
 pub mod invoke;
+mod merkle_layout;
 pub mod origin_history;
 pub mod outside_execution;
 pub mod phishing_feed;
