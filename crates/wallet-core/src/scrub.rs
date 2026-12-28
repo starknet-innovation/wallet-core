@@ -22,7 +22,9 @@ pub(crate) fn scrubbed<T>(f: impl FnOnce() -> T) -> T {
     }
     #[inline(never)]
     fn scrub_stack() {
-        [0u8; SCRUB_BYTES].zeroize();
+        // One volatile store per element, so 16-byte elements: the same bytes, a sixteenth of the
+        // stores.
+        [0u128; SCRUB_BYTES / size_of::<u128>()].zeroize();
     }
     let out = run(f);
     scrub_stack();
