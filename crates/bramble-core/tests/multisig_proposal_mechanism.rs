@@ -196,6 +196,12 @@ fn submit_writes_once_and_judges_the_answer() {
             json!({"error": {"code": 52, "message": "Invalid transaction nonce"}}),
             Some(MultisigFailure::NodeError),
         ),
+        // DUPLICATE_TX: the node already holds it, whatever else its text says.
+        (
+            json!({"error": {"code": 59, "message": "A transaction with the same hash already exists",
+                "data": "Max L2 gas price (1) is lower than the actual gas price: 2"}}),
+            Some(MultisigFailure::SubmissionIndeterminate),
+        ),
     ];
     for (reply, failure) in cases {
         let mut plan = submit_plan(&intent);
