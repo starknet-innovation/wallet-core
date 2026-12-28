@@ -194,10 +194,12 @@ pub(super) fn appearance(entry: &ActivityEntry) -> Appearance {
         return transfer_appearance(direction);
     }
     let summary = entry.summary.to_lowercase();
-    if swap().is_match(&summary) {
+    // Each pattern needs one of these words, so most summaries skip the backtracking matcher.
+    let names = |words: &[&str]| words.iter().any(|word| summary.contains(word));
+    if names(&["swap"]) && swap().is_match(&summary) {
         return look(Some(Out), "arrowLeftRight", "Swap", "Swapped", "swap");
     }
-    if unstake().is_match(&summary) {
+    if names(&["unstak", "undelegat"]) && unstake().is_match(&summary) {
         return look(
             Some(In),
             "lockKeyholeOpen",
@@ -206,7 +208,7 @@ pub(super) fn appearance(entry: &ActivityEntry) -> Appearance {
             "unstake",
         );
     }
-    if reward().is_match(&summary) {
+    if names(&["reward"]) && reward().is_match(&summary) {
         return look(
             Some(In),
             "creditCard",
@@ -215,13 +217,13 @@ pub(super) fn appearance(entry: &ActivityEntry) -> Appearance {
             "reward",
         );
     }
-    if stake().is_match(&summary) {
+    if names(&["stak", "delegat"]) && stake().is_match(&summary) {
         return look(Some(Out), "lockKeyhole", "Stake", "Staked", "stake");
     }
-    if private_word().is_match(&summary) {
+    if names(&["shield", "private"]) && private_word().is_match(&summary) {
         return private_appearance(&summary);
     }
-    if approval().is_match(&summary) {
+    if names(&["approv", "revoke", "allow"]) && approval().is_match(&summary) {
         let title = if revoke_prefix().is_match(&summary) {
             "Revoked"
         } else {
@@ -230,7 +232,9 @@ pub(super) fn appearance(entry: &ActivityEntry) -> Appearance {
         return look(None, "keyRound", "Approval", title, "approval");
     }
     match entry.kind {
-        ActivityKind::Transfer if received().is_match(&summary) => transfer_appearance(In),
+        ActivityKind::Transfer if names(&["receive"]) && received().is_match(&summary) => {
+            transfer_appearance(In)
+        }
         ActivityKind::Transfer => transfer_appearance(Out),
         ActivityKind::Deploy => look(None, "rocket", "Deployment", "Deployed", "deploy"),
         ActivityKind::Declare => look(
@@ -263,6 +267,9 @@ pub(super) fn capitalise(value: &str) -> String {
 
 /// `compactSummary`: every decimal figure trimmed to at most four places.
 pub fn compact_summary(summary: &str) -> String {
+    if !summary.contains('.') {
+        return summary.to_string();
+    }
     decimal_figure().replace(summary, true, |figure| {
         let fraction = figure.split('.').nth(1).unwrap_or("");
         if utf16_len(fraction) > ACTIVITY_FRACTION_PLACES as usize {
@@ -328,6 +335,71 @@ pub(super) fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Every word a pattern names, so a word its quick check misses fails here.
+    #[test]
+    fn every_word_of_a_pattern_classifies() {
+        let title = |kind, summary: &str| {
+            let entry = ActivityEntry {
+                account_id: String::new(),
+                amount: None,
+                charged_fee_read: None,
+                counterparty: None,
+                direction: None,
+                failure_notice: None,
+                fee_paid: None,
+                fee_payer: None,
+                finalized_on_l1: None,
+                hash: String::new(),
+                kind,
+                network: crate::NetworkId::Mainnet,
+                not_found_count: None,
+                origin: None,
+                relay: None,
+                seen_on_chain: None,
+                status: super::super::activity::TxStatus::Accepted,
+                submitted_at: 0,
+                submitted_price: None,
+                summary: summary.into(),
+                token: None,
+                token_address: None,
+                user_fee: None,
+            };
+            appearance(&entry).title
+        };
+        for (expected, words) in [
+            ("Swapped", "swap Swapped swapping"),
+            (
+                "Unstaked",
+                "unstake unstaked unstaking undelegate undelegated undelegating",
+            ),
+            (
+                "Staked",
+                "stake staked staking delegate delegated delegating",
+            ),
+            ("Unshielded", "unshield unshielded unshielding"),
+            ("Shielded", "shield shielded shielding"),
+            ("Private transfer", "privately"),
+            ("Private transaction", "private"),
+            ("Approved", "approve approved approval allow allowance"),
+            ("Revoked", "revoke revoked"),
+            ("Interacted", "swapp unswap allowed stakes revoking hello"),
+        ] {
+            for word in words.split(' ') {
+                assert_eq!(title(ActivityKind::Invoke, word), expected, "{word}");
+            }
+        }
+        for reward in ["claim reward", "Claimed rewards", "rewards claiming"] {
+            assert_eq!(title(ActivityKind::Invoke, reward), "Claimed rewards");
+        }
+        for (summary, expected) in [
+            ("receive 1", "Received"),
+            ("received 1", "Received"),
+            ("1", "Sent"),
+        ] {
+            assert_eq!(title(ActivityKind::Transfer, summary), expected);
+        }
+    }
 
     #[test]
     fn capitalises_the_first_unit() {

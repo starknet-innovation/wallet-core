@@ -220,11 +220,11 @@ impl ActivityBook {
         force
             || synced > now_ms
             || now_ms - synced >= window
-            || self
-                .cached(log, account_id, network)
-                .entries
-                .iter()
-                .any(|e| e.submitted_at as f64 > synced && e.submitted_at as f64 <= now_ms)
+            || (scoped(&account_id, network)
+                && log
+                    .scope(&account_id)
+                    .iter()
+                    .any(|e| e.submitted_at as f64 > synced && e.submitted_at as f64 <= now_ms))
     }
 
     /// The Starkscan transfers request, or `None` to go straight to the RPC scan: not permitted

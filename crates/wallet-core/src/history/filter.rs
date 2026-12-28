@@ -90,15 +90,26 @@ pub(super) fn token_key(entry: &ActivityEntry, tracked_address: Option<String>) 
         .unwrap_or_else(|| format!("symbol:{}", symbol.to_lowercase()))
 }
 
+/// Contact names by canonical address, the first contact at an address winning.
+pub(super) type ContactNames<'a> = HashMap<String, &'a str>;
+
+pub(super) fn contact_names(contacts: &[ActivityContact]) -> ContactNames<'_> {
+    let mut names = HashMap::with_capacity(contacts.len());
+    for contact in contacts {
+        if let Some(address) = canonical_felt(&contact.address) {
+            names.entry(address).or_insert(contact.label.as_str());
+        }
+    }
+    names
+}
+
 // `contactFor`: by field element, never by substring.
 pub(super) fn contact_for<'a>(
     counterparty: Option<&str>,
-    contacts: &'a [ActivityContact],
-) -> Option<&'a ActivityContact> {
+    names: &ContactNames<'a>,
+) -> Option<&'a str> {
     let canonical = canonical_felt(counterparty.filter(|c| !c.is_empty())?)?;
-    contacts
-        .iter()
-        .find(|contact| canonical_felt(&contact.address).as_deref() == Some(canonical.as_str()))
+    names.get(&canonical).copied()
 }
 
 // `activitySearchIndex`: the contact's name and the counterparty in its recorded, canonical and
@@ -233,17 +244,19 @@ pub fn filter_activity(
     contacts: &[ActivityContact],
 ) -> Vec<ActivityEntry> {
     let query = js_trim(&filter.query).to_lowercase();
+    let names = contact_names(if query.is_empty() { &[] } else { contacts });
     let rows: Vec<(String, ActivityEntry)> = entries
         .into_iter()
         .filter_map(|entry| {
             let model = activity_row_model(&entry, tracked);
             let key = token_key(&entry, model.token_address);
-            let counterparty = entry.counterparty.as_deref();
-            let label = contact_for(counterparty, contacts).map(|c| c.label.as_str());
+            let found = |counterparty| {
+                search_index(counterparty, contact_for(counterparty, &names)).contains(&query)
+            };
             let keep = filter.action.as_deref().is_none_or(|a| a == model.title)
                 && filter.status.is_none_or(|s| s == entry.status)
                 && filter.token.as_ref().is_none_or(|t| *t == key)
-                && (query.is_empty() || search_index(counterparty, label).contains(&query));
+                && (query.is_empty() || found(entry.counterparty.as_deref()));
             keep.then_some((key, entry))
         })
         .collect();

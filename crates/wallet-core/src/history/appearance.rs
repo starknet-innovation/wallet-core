@@ -133,6 +133,19 @@ fn trimmed(value: Option<&str>) -> Option<&str> {
     value.map(js_trim).filter(|s| !s.is_empty())
 }
 
+// `text.toLowerCase() === lower`, allocating only for text outside ASCII.
+fn lowercases_to(text: &str, lower: &str) -> bool {
+    if text.is_ascii() {
+        text.len() == lower.len()
+            && text
+                .bytes()
+                .zip(lower.bytes())
+                .all(|(t, l)| t.to_ascii_lowercase() == l)
+    } else {
+        text.to_lowercase() == lower
+    }
+}
+
 /// `activityTrackedToken`: the one tracked token on the entry's network with its symbol and,
 /// when the row recorded its token's address, at that address (`sameFelt`, so an address that is
 /// not a felt matches none). A likely-spam token recorded under a tracked symbol must not be
@@ -145,7 +158,7 @@ pub fn activity_tracked_token<'a>(
     let symbol = trimmed(entry.token.as_deref())?.to_lowercase();
     let mut matches = tracked.iter().filter(|t| {
         t.network == entry.network
-            && t.symbol.to_lowercase() == symbol
+            && lowercases_to(&t.symbol, &symbol)
             && entry
                 .token_address
                 .as_deref()
