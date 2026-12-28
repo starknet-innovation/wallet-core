@@ -14,7 +14,7 @@ use wallet_core::allowances::retention::Ranking;
 use wallet_core::gasless::CheckedQuote;
 use wallet_core::history::activity::{RelayExecution, UserFee};
 use wallet_core::history::activity_rules::{price_json, relay_json, user_fee_json};
-use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, Plan, PlanHost};
+use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, PendingRow, Plan, PlanHost};
 use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
@@ -29,7 +29,7 @@ use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::history::activity::TransferDirection;
 use wallet_core::history::activity_rules::direction_text;
 
-use crate::activity::with_log;
+use crate::activity::{file_row, with_log};
 use crate::felt;
 use crate::networks::NetworkId;
 use crate::portfolio::model::DisplayCurrency;
@@ -330,14 +330,14 @@ impl TransferPlan {
     /// Files `record`'s row (`recordSubmittedActivity`): this wallet's, pending, priced as a send
     /// is. `user_fee` is a gasless send's signed fee (`userFee`), whose row takes no receipt fee;
     /// `relay` marks it as filed before its execute was posted (`record.hash` is then the signed
-    /// message's). Whether the row is stored; a plan's own rows are best effort and ignore it.
+    /// message's). A row already holding the hash is kept as it is.
     pub(crate) fn record_row(
         &self,
         core: &WalletCore,
         record: PendingRecord,
         user_fee: Option<&UserFee>,
         relay: Option<&RelayExecution>,
-    ) -> bool {
+    ) -> PendingRow {
         let (kind, amount, counterparty, token, token_address, outgoing) = row(record.kind);
         let mut entry = Entry {
             account_id: self.account_id.clone(),
@@ -366,7 +366,7 @@ impl TransferPlan {
             user_fee: user_fee.map(user_fee_json),
         };
         entry.submitted_price = self.price_at_submission(&entry).map(|p| price_json(&p));
-        with_log(&core.data_dir, |log| log.record(entry))
+        with_log(&core.data_dir, |log| file_row(log, entry, &record.hash))
     }
 
     // The cached-only read the extension's `capturePrice` makes, at the record's own time.

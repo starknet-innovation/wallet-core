@@ -10,7 +10,7 @@
 //! OpenZeppelin needs none of it: its signature does not depend on the class.
 
 use super::judge::{Observation, TxStatus};
-use super::plan::{PendingRecord, Plan, PlanHost};
+use super::plan::{PendingRecord, PendingRow, Plan, PlanHost};
 use super::plan_probe::{authorizable, Outcome};
 use super::types::{
     Authorization, Kind, SendFailure, SendFailureCode as Code, SendStep, SignRefusal, StepReply,
@@ -40,7 +40,9 @@ impl PlanHost for NoHost {
     fn sign(&self, _hash: &Felt, _renew: bool) -> Result<StarkSignature, SignRefusal> {
         Err(SignRefusal::Failed)
     }
-    fn record_pending(&self, _record: PendingRecord) {}
+    fn record_pending(&self, _record: PendingRecord) -> PendingRow {
+        PendingRow::Unsaved
+    }
     fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {
         None
