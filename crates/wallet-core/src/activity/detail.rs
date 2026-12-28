@@ -71,14 +71,10 @@ impl ActivityLog<'_> {
 
     /// Whether a row for `hash` in the scope still wants the fee its receipt reports.
     pub fn wants_fee(&mut self, account_id: &str, hash: &Felt) -> bool {
-        self.load_log()
-            .scopes
-            .get(account_id)
-            .is_some_and(|entries| {
-                entries
-                    .iter()
-                    .any(|e| felt::parse(&e.hash).as_ref() == Some(hash) && wants_fee(e))
-            })
+        let (entries, _) = self.load_scope(account_id);
+        entries
+            .iter()
+            .any(|e| felt::parse(&e.hash).as_ref() == Some(hash) && wants_fee(e))
     }
 
     /// Records the receipt's fee on every row for `hash` that wants one; returns whether any

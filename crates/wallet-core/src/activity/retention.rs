@@ -15,7 +15,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
-use super::store::{encode, Entry, SyncRecord, MAX_FILE_BYTES};
+use super::log_file::encode;
+use super::store::{Entry, SyncRecord, MAX_FILE_BYTES};
 
 /// Account scopes kept in the log (`MAX_ACTIVITY_SCOPES`).
 pub const MAX_ACTIVITY_SCOPES: usize = 50;

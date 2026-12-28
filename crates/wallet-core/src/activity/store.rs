@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::log_file::{decode, encode};
 use super::{observation, retention};
 use crate::felt;
 use crate::history::activity_rules::{
@@ -48,9 +49,10 @@ const MAX_TEXT: usize = 200;
 /// `NOT_FOUND_FAILURE_THRESHOLD` in `tx-observation.ts`.
 pub const NOT_FOUND_FAILURE_THRESHOLD: u32 = 3;
 
-/// One stored entry, the extension's `ActivityEntry` shape.
+/// One stored entry, the extension's `ActivityEntry` shape, its keys in alphabetical order. A key
+/// it does not name is refused here and dropped by the log's own reader (`log_file`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     pub account_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,15 +106,6 @@ pub struct Entry {
     pub user_fee: Option<serde_json::Value>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct File {
-    version: u32,
-    scopes: BTreeMap<String, Vec<serde_json::Value>>,
-    /// History-read bookkeeping per scope (`markHistorySynced`); absent in older files.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    sync: Vec<serde_json::Value>,
-}
-
 /// One scope's last history read (`activity.ts` sync record).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -138,17 +131,20 @@ fn detail_ok(value: &Option<String>) -> bool {
         .is_none_or(|text| !text.is_empty() && utf16_len(text) <= MAX_TEXT)
 }
 
-// `isActivityEntry`.
+/// The network a scope's rows must name; `None` for a scope that is no account id.
+pub(super) fn scope_network(scope: &str) -> Option<&str> {
+    let (network, address) = scope.split_once(':')?;
+    let known = matches!(network, "SN_MAIN" | "SN_SEPOLIA");
+    (known && felt::parse_non_zero(address).is_some()).then_some(network)
+}
+
 pub(super) fn valid(entry: &Entry, scope: &str) -> bool {
-    let network_ok = matches!(entry.network_id.as_str(), "SN_MAIN" | "SN_SEPOLIA");
-    let account_ok = entry
-        .account_id
-        .split_once(':')
-        .is_some_and(|(network, address)| {
-            network == entry.network_id && felt::parse_non_zero(address).is_some()
-        });
-    network_ok
-        && account_ok
+    scope_network(scope).is_some_and(|network| valid_row(entry, scope, network))
+}
+
+// `isActivityEntry`, for a row of `scope` on its `scope_network`.
+pub(super) fn valid_row(entry: &Entry, scope: &str, network: &str) -> bool {
+    entry.network_id == network
         && entry.account_id == scope
         && felt::parse(&entry.hash).is_some()
         && parse_kind(&entry.kind).is_some()
@@ -216,6 +212,17 @@ impl<'a> ActivityLog<'a> {
     /// Reads the log; an unreadable file is quarantined and reads as empty. When it cannot be set
     /// aside either, it also reads as empty and every save is refused until a load succeeds.
     pub(super) fn load_log(&mut self) -> Log {
+        self.load(None)
+    }
+
+    /// One scope's rows as [`Self::load_log`] holds them, and the sync records; no other scope's
+    /// rows are judged. For a read: there is no log here to save.
+    pub(super) fn load_scope(&mut self, account_id: &str) -> (Vec<Entry>, Vec<SyncRecord>) {
+        let mut log = self.load(Some(account_id));
+        (log.scopes.remove(account_id).unwrap_or_default(), log.sync)
+    }
+
+    fn load(&mut self, only: Option<&str>) -> Log {
         self.stuck = false;
         let storage = self.storage;
         // No file reads as empty; a file that cannot be read is set aside like an invalid one. The
@@ -225,33 +232,11 @@ impl<'a> ActivityLog<'a> {
             Ok(Some(bytes)) => Some(bytes),
             Err(_) => None,
         };
-        let parsed = bytes
+        let log = bytes
             .filter(|bytes| bytes.len() as u64 <= MAX_FILE_BYTES)
-            .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
-            .filter(|parsed| parsed.version == 1);
-        let Some(parsed) = parsed else {
-            self.stuck = !quarantine(storage);
-            return Log::default();
-        };
-        let sync = parsed
-            .sync
-            .into_iter()
-            .filter_map(|value| serde_json::from_value::<SyncRecord>(value).ok())
-            .filter(|record| record.synced_at < (1u64 << 53))
-            .collect();
-        let scopes = parsed
-            .scopes
-            .into_iter()
-            .map(|(scope, values)| {
-                let entries = values
-                    .into_iter()
-                    .filter_map(|value| serde_json::from_value::<Entry>(value).ok())
-                    .filter(|entry| valid(entry, &scope))
-                    .collect();
-                (scope, entries)
-            })
-            .collect();
-        Log { scopes, sync }
+            .and_then(|bytes| decode(&bytes, only));
+        self.stuck = log.is_none() && !quarantine(storage);
+        log.unwrap_or_default()
     }
 
     /// Writes the whole log (`Storage::write`, atomic).
@@ -270,31 +255,12 @@ impl<'a> ActivityLog<'a> {
         };
         self.storage.write(ACTIVITY_FILE, &body).is_ok()
     }
-}
 
-/// The file's bytes.
-pub(super) fn encode(
-    scopes: &BTreeMap<String, Vec<Entry>>,
-    sync: &[SyncRecord],
-) -> Option<Vec<u8>> {
-    let file = File {
-        version: 1,
-        sync: sync
-            .iter()
-            .filter_map(|record| serde_json::to_value(record).ok())
-            .collect(),
-        scopes: scopes
-            .iter()
-            .map(|(scope, entries)| {
-                let values = entries
-                    .iter()
-                    .filter_map(|entry| serde_json::to_value(entry).ok())
-                    .collect();
-                (scope.clone(), values)
-            })
-            .collect(),
-    };
-    serde_json::to_vec(&file).ok()
+    /// Whether the file already is, byte for byte, what saving `log` would write.
+    fn holds(&self, log: &Log) -> bool {
+        let body = encode(&log.scopes, &log.sync);
+        body.is_some() && body == self.storage.read(ACTIVITY_FILE).ok().flatten()
+    }
 }
 
 impl ActivityLog<'_> {
@@ -348,17 +314,23 @@ impl ActivityLog<'_> {
         let mut log = self.load_log();
         let scopes = &mut log.scopes;
         let mut result = None;
+        let mut changed = false;
         for entry in scopes
             .get_mut(account_id)?
             .iter_mut()
             .filter(|e| e.relay.is_none() && felt::parse(&e.hash).as_ref() == Some(hash))
         {
+            let before = entry.clone();
             let Some(status) = observe_entry(entry, observation) else {
                 continue;
             };
+            changed |= *entry != before;
             result.get_or_insert(status);
         }
-        if result.is_some() && observation != Observation::Unknown {
+        // A repeated answer (every poll of a pending transaction) changes nothing: the synced
+        // write is skipped when it would leave the file's very bytes.
+        let write = result.is_some() && observation != Observation::Unknown;
+        if write && (changed || !self.holds(&log)) {
             self.save_log(&log);
         }
         result
@@ -373,19 +345,9 @@ impl ActivityLog<'_> {
             return 0;
         };
         let mut retired = 0;
-        for entry in entries.iter_mut() {
-            let Some(status) = parse_status(&entry.status) else {
-                continue;
-            };
-            if observation::is_expired(
-                status,
-                entry.failure_notice.is_some(),
-                entry.submitted_at,
-                now_ms,
-            ) {
-                entry.failure_notice = Some("pending".into());
-                retired += 1;
-            }
+        for entry in entries.iter_mut().filter(|e| expired(e, now_ms)) {
+            entry.failure_notice = Some("pending".into());
+            retired += 1;
         }
         if retired > 0 && !self.save_log(&log) {
             return 0;
@@ -417,17 +379,35 @@ impl ActivityLog<'_> {
         taken
     }
 
+    /// [`Self::retire_expired`], then [`Self::take_failure_notices`]; a scope owing nothing, the
+    /// usual answer, costs one read of the log.
+    pub fn drain_notices(&mut self, account_id: &str, now_ms: u64) -> Vec<Entry> {
+        let owes = |e: &Entry| e.failure_notice.as_deref() == Some("pending") || expired(e, now_ms);
+        if !self.load_scope(account_id).0.iter().any(owes) {
+            return Vec::new();
+        }
+        self.retire_expired(account_id, now_ms);
+        self.take_failure_notices(account_id)
+    }
+
     /// Entries for one account scope, newest first.
     pub fn list(&mut self, account_id: &str) -> Vec<Entry> {
-        let mut entries = self
-            .load_log()
-            .scopes
-            .remove(account_id)
-            .unwrap_or_default();
-        entries.reverse();
-        entries.sort_by_key(|entry| std::cmp::Reverse(entry.submitted_at));
-        entries
+        newest_first(self.load_scope(account_id).0)
     }
+}
+
+/// A scope's stored rows, newest first.
+pub(super) fn newest_first(mut entries: Vec<Entry>) -> Vec<Entry> {
+    entries.reverse();
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.submitted_at));
+    entries
+}
+
+fn expired(entry: &Entry, now_ms: u64) -> bool {
+    parse_status(&entry.status).is_some_and(|status| {
+        let has_notice = entry.failure_notice.is_some();
+        observation::is_expired(status, has_notice, entry.submitted_at, now_ms)
+    })
 }
 
 enum ObservationState {

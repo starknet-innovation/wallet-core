@@ -10,7 +10,8 @@ use super::activity::{
     ActivityEntry, ActivityKind, ActivityOrigin, FeeUnit, SubmittedPrice, TransactionFee,
     TransferDirection,
 };
-use crate::js::felt::{canonical_felt, is_non_zero_felt, is_stark_field_element};
+use crate::felt;
+use crate::js::felt::{canonical_felt, is_non_zero_felt};
 use crate::portfolio::model::DisplayCurrency;
 use crate::send::judge::TxStatus;
 
@@ -28,12 +29,10 @@ pub fn transaction_fee(value: &Value) -> Option<TransactionFee> {
     let map = only_keys(value, &["amount", "unit"])?;
     let unit = FeeUnit::from_code(map.get("unit")?.as_str()?)?;
     let amount = map.get("amount")?.as_str()?;
-    (is_stark_field_element(amount) && canonical_felt(amount).as_deref() == Some(amount)).then(
-        || TransactionFee {
-            amount: amount.into(),
-            unit,
-        },
-    )
+    felt::parse_canonical(amount).map(|_| TransactionFee {
+        amount: amount.into(),
+        unit,
+    })
 }
 
 /// The fee the person signed in a token other than STRK (`ActivityEntry.userFee`): a gasless
@@ -67,8 +66,7 @@ pub fn user_fee(value: &Value) -> Option<UserFee> {
         && token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.');
-    let address_ok =
-        is_non_zero_felt(address) && canonical_felt(address).as_deref() == Some(address);
+    let address_ok = felt::parse_canonical_non_zero(address).is_some();
     (amount_ok && token_ok && address_ok).then(|| UserFee {
         amount: amount.into(),
         token: token.into(),
@@ -96,11 +94,9 @@ pub fn relay_execution(value: &Value) -> Option<RelayExecution> {
         .get("executeBefore")?
         .as_u64()
         .filter(|b| *b < 1 << 53)?;
-    (is_stark_field_element(nonce) && canonical_felt(nonce).as_deref() == Some(nonce)).then(|| {
-        RelayExecution {
-            nonce: nonce.into(),
-            execute_before: before,
-        }
+    felt::parse_canonical(nonce).map(|_| RelayExecution {
+        nonce: nonce.into(),
+        execute_before: before,
     })
 }
 
@@ -146,11 +142,8 @@ pub fn price_json(price: &SubmittedPrice) -> Value {
 
 /// `isRecordedTokenAddress`: absent, or one canonical non-zero field element beside a symbol.
 pub fn is_recorded_token_address(address: Option<&str>, token: Option<&str>) -> bool {
-    address.is_none_or(|address| {
-        token.is_some()
-            && is_non_zero_felt(address)
-            && canonical_felt(address).as_deref() == Some(address)
-    })
+    address
+        .is_none_or(|address| token.is_some() && felt::parse_canonical_non_zero(address).is_some())
 }
 
 /// `activityToken`: the token's canonical address when it is a non-zero field element.

@@ -379,8 +379,7 @@ impl WalletCore {
     ) -> Result<Vec<String>, SendError> {
         let acting = self.activity_account_for(&account_id)?;
         let taken = with_log(&self.data_dir, |log| {
-            log.retire_expired(&acting.account_id, now_ms);
-            log.take_failure_notices(&acting.account_id)
+            log.drain_notices(&acting.account_id, now_ms)
         });
         Ok(taken
             .iter()
