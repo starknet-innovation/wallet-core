@@ -226,7 +226,7 @@ mod tests {
         let (_, ready) = stages();
         upsert(dir.path(), &ready).unwrap();
         for _ in 0..2 {
-            assert_eq!(load(dir.path()).unwrap(), [ready.clone()]);
+            assert_eq!(load(dir.path()).unwrap(), std::slice::from_ref(&ready));
         }
         let path = dir.path().join(public_store::MULTISIG_INTENTS);
         let good = std::fs::read_to_string(&path).unwrap();
