@@ -83,8 +83,7 @@ pub fn is_token_name(name: &str) -> bool {
 /// `isTokenConfig`.
 pub fn is_token_config(token: &TokenConfig) -> bool {
     let name_len = utf16_len(js_trim(&token.name));
-    crate::felt::parse_non_zero(&token.address).is_some()
-        && canonical_address(&token.address).as_deref() == Some(token.address.as_str())
+    canonical_address(&token.address).as_deref() == Some(token.address.as_str())
         && token.decimals <= 36
         && (1..=64).contains(&name_len)
         && is_token_symbol(&token.symbol)
@@ -156,13 +155,14 @@ pub fn spam_reasons(
         reasons.push(SpamReason::AbsurdDecimals);
     }
     let folds = symbol_folds(symbol);
-    let known = known_tokens(registry, network);
-    let lookalikes: Vec<_> = known
+    let lookalikes: Vec<_> = registry
+        .tokens
         .iter()
         .filter(|known| {
-            symbol_folds(&known.symbol)
-                .iter()
-                .any(|fold| folds.contains(fold))
+            known.network_id == network_code(network)
+                && symbol_folds(&known.symbol)
+                    .iter()
+                    .any(|fold| folds.contains(fold))
         })
         .collect();
     // A curated contract is never a spoof of a curated sibling whose ticker folds alike (native

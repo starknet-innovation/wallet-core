@@ -35,6 +35,23 @@ pub fn token_fiat_value(formatted: &str, price: Option<f64>) -> Option<f64> {
 }
 
 fn group_thousands(whole: &str) -> String {
+    // Plain digits need no matcher. Longer runs keep it, whose depth bound leaves some ungrouped.
+    if whole.len() <= MAX_PLAIN_DIGITS && whole.bytes().all(|b| b.is_ascii_digit()) {
+        let mut out = String::with_capacity(whole.len() + whole.len() / 3);
+        for (at, digit) in whole.char_indices() {
+            if at > 0 && (whole.len() - at) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(digit);
+        }
+        return out;
+    }
+    group_matched(whole)
+}
+
+const MAX_PLAIN_DIGITS: usize = 78;
+
+fn group_matched(whole: &str) -> String {
     static GROUP: OnceLock<Regex> = OnceLock::new();
     GROUP
         .get_or_init(|| Regex::new(r"\B(?=(\d{3})+(?!\d))", false))
@@ -349,6 +366,16 @@ mod tests {
         assert_eq!(c("0.000000001", None), "<0.00000001");
         assert_eq!(c("12.300", None), "12.3");
         assert_eq!(c("0.000", None), "0");
+    }
+
+    #[test]
+    fn plain_digits_group_as_the_pattern_does() {
+        let digits = "9".repeat(MAX_PLAIN_DIGITS);
+        for len in 0..=MAX_PLAIN_DIGITS {
+            let whole = &digits[..len];
+            assert_eq!(group_thousands(whole), group_matched(whole), "{len}");
+        }
+        assert_eq!(group_thousands("-1234"), "-1,234");
     }
 
     #[test]
