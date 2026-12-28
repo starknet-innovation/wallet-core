@@ -97,6 +97,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
     site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
     NFT gallery (`nft_gallery` with its id).
+- **Removing a multisig asks before deleting its viewing key**: the key can never be derived again,
+  so `remove_multisig` without confirmation refuses while the vault holds one, with three new
+  `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. No FFI
+  change. Mobile, at the bump that carries it: show the reason through `friendlyError` (its table
+  has the three sentences), then call again with `true`.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.

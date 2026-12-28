@@ -179,6 +179,15 @@ impl WalletCore {
         .flatten()
     }
 
+    /// Whether the vault holds a viewing key for multisig `id`, under any chain or pool: what
+    /// `remove_multisig_and_keys` would delete for good.
+    pub(crate) fn holds_multisig_key(&self, id: &str) -> Result<bool, CoreError> {
+        self.with_session(false, |session| {
+            let rows = &session.payload.kept.multisig_strk20_viewing_keys;
+            Ok(rows.iter().any(|row| row.multisig_id == id))
+        })
+    }
+
     /// The keys first: a failure after them leaves the record, which removal can retry, never
     /// keys a later add of the same multisig would find again. The caller holds the maturity
     /// lock (`maturity::lock_file`).

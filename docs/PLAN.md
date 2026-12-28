@@ -400,7 +400,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   no active network and the id names its network. Removal (`WalletCore::remove_multisig`) is the
   extension's `removeMultisig`: an open intent, a submission under way or a live STRK20 relay
   (`callsets::has_live_relay`) refuses it; then, unless `confirm_history_removal`, an undeployed
-  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`. *Departures*:
+  commitment and then terminal history are `CoreError::MultisigRemovalUnconfirmed`; a held STRK20
+  viewing key is too, with a reason that names the key and either of those. *Departures*:
   no chain read, so a record with a deployment commitment counts as deployed only once a refresh
   stored its `currentConfig`, else as undeployed (the extension's failed-read rule, Sherlock 214);
   mobile journals no deployment claim (a deployment is the deployer's own plan) and its operation
