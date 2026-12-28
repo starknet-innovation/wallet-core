@@ -546,7 +546,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   token only. The plan re-applies the context-free rules at start. Approvals are filed once, under
   the signed hash, for any answer but a node's refusal. A write error with no numeric code is
   `Indeterminate` (the write may have gone). The wallet gateway's documented pre-forward refusals
-  (A3) are `SendFailureCode::GatewayRefused` and drop the pending record; the host must pass
+  (A3) are `SendFailureCode::GatewayRefused` and drop the pending record the plan created; when an
+  earlier identical send already held that hash (`PendingRow::Existing`), its row stays and the
+  resend ends outcome-unknown, naming the hash (a multisig resend likewise). The host must pass
   `status` and `url` on every write or it never sees one. The node's own reason (A12) is kept only
   when it names a limit or fee, from `message` only, never logged, and never chooses a dapp's
   error code (the core keeps UNKNOWN_ERROR where the extension's `errorForMessage` may pick

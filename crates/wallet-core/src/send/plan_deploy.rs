@@ -12,7 +12,7 @@ use super::fees::{Bounds, FeeQuote, FeeRefusal};
 use super::judge::TxStatus;
 use super::judge::{self, Answer, EstimateAnswer, Observation, WriteAnswer};
 use super::plan::{
-    AfterWait, Authorization, Expect, Plan, PlanHost, Stage, DEPLOY_POLL_ATTEMPTS,
+    AfterWait, Authorization, Expect, PendingRow, Plan, PlanHost, Stage, DEPLOY_POLL_ATTEMPTS,
     DEPLOY_POLL_INTERVAL_MS,
 };
 use super::plan_device::{DeployWrite, SignFor};
@@ -385,9 +385,10 @@ impl Plan {
     }
 
     /// A write whose HTTP status settles it (`judge::write_refusal`); `None` for any other reply.
-    /// HTTP 429 is the node's refusal. The gateway's coded refusal reached no node: its pending
-    /// record is dropped and the plan fails with nothing submitted (beyond a deployment already
-    /// accepted before the invoke, whose hash it names).
+    /// HTTP 429 is the node's refusal. The gateway's coded refusal reached no node: the pending
+    /// record this plan created is dropped and it fails with nothing submitted (beyond a deployment
+    /// already accepted before the invoke, whose hash it names). When an earlier send already held
+    /// the hash, its row stays and the plan ends as for a lost answer.
     pub(super) fn on_refused_write(
         &mut self,
         host: &dyn PlanHost,
@@ -415,7 +416,22 @@ impl Plan {
             }
             judge::WriteRefusal::Gateway(code) => code,
         };
-        host.drop_pending(&hash);
+        match self.work.pending_row {
+            PendingRow::Created => host.drop_pending(&hash),
+            // The first copy may be on chain. A proof's journal stays to resolve it, and its
+            // allowance changes are the first send's to file: a relative one counts once.
+            PendingRow::Existing => {
+                return Some(match expect {
+                    Expect::DeployWrite { hash, purpose } => {
+                        self.on_deploy_write(hash, purpose, None)
+                    }
+                    _ => {
+                        self.after_deployment(deployment, Code::SubmissionIndeterminate, Some(hash))
+                    }
+                });
+            }
+            PendingRow::Unsaved => {}
+        }
         // A proof's journal goes back to the record read before it, as for any refusal.
         self.record_write(host, &hash, &WriteAnswer::NodeError);
         let mut step = self.fail(Code::GatewayRefused, deployment);

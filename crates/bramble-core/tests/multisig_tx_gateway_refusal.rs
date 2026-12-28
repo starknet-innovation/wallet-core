@@ -82,3 +82,18 @@ fn the_same_answer_from_another_host_stays_unknown() {
     // Filed under the hash it would carry, as any write whose outcome is unknown.
     assert!(filed(&wallet, &ready.transaction_hash));
 }
+
+/// The frozen hash was sent once with its outcome unknown: a refused resend proves nothing about
+/// that copy.
+#[test]
+fn a_gateway_refused_resend_of_a_filed_submission_stays_unknown() {
+    let wallet = wallet(&fixture()["networks"][0]);
+    let ready = wallet.ready();
+    let unknown = MultisigTxStep::Failed {
+        failure: MultisigTxFailure::SubmissionIndeterminate,
+    };
+    let lost = answer_write(&wallet, &ready, 403, "https://rpc.example/key");
+    assert_eq!(lost, unknown);
+    assert_eq!(answer_write(&wallet, &ready, 403, GATEWAY), unknown);
+    assert!(filed(&wallet, &ready.transaction_hash));
+}

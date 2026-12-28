@@ -8,7 +8,10 @@
 
 use crate::send_support;
 
-use bramble_core::{ReviewFlag, SendError, SendFailureCode, SendStep, StepReply, TxStatus};
+use bramble_core::{
+    ReviewFlag, SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferPlan,
+    TxStatus, WalletCore,
+};
 use send_support::*;
 
 #[test]
@@ -250,4 +253,65 @@ fn braavos_records_plan_like_other_families() {
         assert!(core.activity(record.id.clone()).unwrap().is_empty());
     }
     assert!(core.clone().prepare_transfer(request(ACCOUNT_1)).is_ok());
+}
+
+/// The gateway's refusal of `plan`'s write, reached from its review.
+fn gateway_refused(core: &WalletCore, plan: &TransferPlan) -> SendFailure {
+    let step = plan.advance(StepReply::Confirm).unwrap();
+    let write = run_until(plan, core, &mut sepolia(true), step, |_, write| write);
+    let refusal = StepReply::Rpc {
+        id: rpc_parts(&write).0,
+        body: r#"{"error":"screening_pending"}"#.into(),
+        now_ms: NOW,
+        status: Some(503),
+        url: Some("https://wallet.nodes.starknet.org/rpc/sepolia/v0_10".into()),
+    };
+    failure(plan.advance(refusal).unwrap())
+}
+
+#[test]
+fn a_gateway_refusal_drops_only_the_row_its_own_send_wrote() {
+    let (_dir, core) = wallet();
+    let mut node = sepolia(true);
+    let rows = || {
+        core.activity(oz_id(&core, bramble_core::NetworkId::Sepolia, 0))
+            .unwrap()
+    };
+    let plan = reviewed(&core, &mut node, ACCOUNT_1);
+    let failed = gateway_refused(&core, &plan);
+    assert_eq!(failed.code, SendFailureCode::GatewayRefused);
+    assert!(rows().is_empty());
+
+    // The same send twice before the first is in a block signs one hash.
+    let first = reviewed(&core, &mut node, ACCOUNT_1);
+    let step = first.advance(StepReply::Confirm).unwrap();
+    let SendStep::Broadcast { hash } = run_until(&first, &core, &mut node, step, never) else {
+        panic!("no broadcast");
+    };
+    let resend = reviewed(&core, &mut node, ACCOUNT_1);
+    let failed = gateway_refused(&core, &resend);
+    assert_eq!(
+        (failed.code, failed.hash),
+        (SendFailureCode::SubmissionIndeterminate, Some(hash.clone()))
+    );
+    assert_eq!(rows().len(), 1);
+    assert_eq!(
+        (&rows()[0].hash, rows()[0].status),
+        (&hash, TxStatus::Pending)
+    );
+}
+
+/// A row that could not be saved is not an earlier send's: the refusal still sent nothing.
+#[test]
+fn a_gateway_refusal_after_a_failed_save_is_still_a_refusal() {
+    let (dir, core) = wallet();
+    let plan = reviewed(&core, &mut sepolia(true), ACCOUNT_1);
+    // The write-then-rename temporary cannot be written over a directory.
+    let blocked = dir.path().join("activity.v1.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+    let failed = gateway_refused(&core, &plan);
+    assert_eq!(failed.code, SendFailureCode::GatewayRefused);
+    assert_eq!(failed.hash, None);
+    assert!(!dir.path().join("activity.v1.json").exists());
+    assert!(blocked.is_dir(), "the save did fail");
 }
