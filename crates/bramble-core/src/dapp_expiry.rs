@@ -72,10 +72,7 @@ impl DappSession {
                 .waiters
                 .retain(|waiter| !request_ids.contains(&waiter.request_id));
             // Its relay write may land: kept for the answer, which records it.
-            if flight.dispatched() {
-                return true;
-            }
-            !flight.waiters.is_empty()
+            flight.dispatched() || !flight.waiters.is_empty()
         });
         let mut emptied = Vec::new();
         for (id, waiters) in state.waiters.iter_mut() {
