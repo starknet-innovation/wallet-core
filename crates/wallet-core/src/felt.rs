@@ -27,16 +27,12 @@ pub fn parse(value: &str) -> Option<Felt> {
     {
         return None;
     }
-    // `Felt::from_hex` reduces modulo the prime; a value that does not round-trip was out of range.
-    let felt = Felt::from_hex(value).ok()?;
-    let trimmed = digits.trim_start_matches('0');
-    let canonical_digits = format!("{felt:x}");
-    let same = if trimmed.is_empty() {
-        felt == Felt::ZERO
-    } else {
-        canonical_digits == trimmed
-    };
-    same.then_some(felt)
+    let mut bytes = [0u8; 32];
+    for (at, digit) in digits.bytes().rev().enumerate() {
+        let nibble = digit - if digit <= b'9' { b'0' } else { b'a' - 10 };
+        bytes[31 - at / 2] |= nibble << (4 * (at % 2));
+    }
+    from_be_bytes(&bytes)
 }
 
 /// Parses a non-zero felt.
@@ -46,7 +42,18 @@ pub fn parse_non_zero(value: &str) -> Option<Felt> {
 
 /// The extension's canonical spelling: `0x` plus minimal lowercase hex (`0x0` for zero).
 pub fn canonical(felt: &Felt) -> String {
-    format!("{felt:#x}")
+    let mut text = String::with_capacity(66);
+    text.push_str("0x");
+    let bytes = felt.to_bytes_be();
+    let nibbles = bytes.iter().flat_map(|byte| [byte >> 4, byte & 0xf]);
+    for nibble in nibbles.skip_while(|nibble| *nibble == 0) {
+        let digit = nibble + if nibble < 10 { b'0' } else { b'a' - 10 };
+        text.push(char::from(digit));
+    }
+    if text.len() == 2 {
+        text.push('0');
+    }
+    text
 }
 
 /// Parses a felt already in its [`canonical`] spelling (no leading zeros), as stored records and
@@ -128,6 +135,28 @@ mod tests {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
         assert_eq!(parse(&format!("0x{}", "0".repeat(65))), None);
+    }
+
+    /// `parse` and `canonical` against the field library's own hex reader and writer, at every
+    /// length and either side of the prime.
+    #[test]
+    fn spelling_matches_the_field_library() {
+        let mut value = Felt::from(0x9e37_79b9_7f4a_7c15u64);
+        for round in 0..2_000usize {
+            value = value * value + Felt::from(round as u64);
+            let digits = &format!("{value:064x}")[round % 65..];
+            // The same digits with the top ones raised, so most are at or above the prime.
+            let raised = digits.replacen('0', "f", 2);
+            for text in [format!("0x{digits}"), format!("0x{raised}")] {
+                let expected = Felt::from_hex(&text).ok().filter(|felt| {
+                    let significant = text[2..].trim_start_matches('0');
+                    text.len() > 2 && format!("{felt:064x}").trim_start_matches('0') == significant
+                });
+                assert_eq!(parse(&text), expected, "{text}");
+            }
+            assert_eq!(canonical(&value), format!("{value:#x}"));
+        }
+        assert_eq!(canonical(&Felt::ZERO), "0x0");
     }
 
     #[test]
