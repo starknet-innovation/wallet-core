@@ -19,9 +19,10 @@ impl WalletCore {
         self.with_session(false, |session| Ok(session.payload.backup_pending))
     }
 
-    /// Records that the Confirm backup step succeeded: clears the flag and re-seals the vault.
-    /// Idempotent (no write when already clear). A failed write leaves the flag set in memory and
-    /// on disk, so the step is offered again. Renews the idle window.
+    /// Records that the Confirm backup step succeeded: clears the flag in the preferences.
+    /// Idempotent (no write when already clear). After an error `backup_pending` says what is on
+    /// disk: still set, so the step is offered again, unless the write landed and only its sync
+    /// failed (`commit`). Renews the idle window.
     pub fn confirm_backup(&self) -> Result<(), CoreError> {
         self.with_session(true, |session| {
             if !session.payload.backup_pending {

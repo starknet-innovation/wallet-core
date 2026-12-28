@@ -207,6 +207,7 @@ mod transactions_rules_parity;
 mod transactions_wire_parity;
 mod ui_coordination_fixture;
 mod ui_parity;
+mod unsynced_saves;
 mod vault_match;
 mod vault_migration;
 mod vault_parity;
