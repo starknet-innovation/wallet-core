@@ -76,7 +76,8 @@ struct Sweep {
     phase: Phase,
 }
 
-/// One sweep, bound to the session it was prepared in: a lock ends it. Single use.
+/// One sweep, bound to the session it was prepared in: a lock ends it, except that the answer to
+/// a relay write already handed off is still recorded. Single use.
 #[derive(uniffi::Object)]
 pub struct Strk20ShadowSweep {
     core: Weak<WalletCore>,
@@ -199,12 +200,13 @@ impl Strk20ShadowSweep {
             sweep
         });
         // A relay write already handed off still settles as unknown, never as refused, whatever
-        // call ends the sweep.
+        // call ends the sweep. Its only step left records the relay's answer, which needs no
+        // session: the write may land after a lock too.
         let dispatched = sweep.dispatched();
         let core = self.core.upgrade();
-        let current = core
-            .as_ref()
-            .filter(|core| core.session_generation() == Some(sweep.acting.generation));
+        let current = core.as_ref().filter(|core| {
+            dispatched || core.session_generation() == Some(sweep.acting.generation)
+        });
         let Some(core) = current else {
             sweep.phase = Phase::Closed;
             return if dispatched {

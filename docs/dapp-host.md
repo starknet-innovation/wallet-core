@@ -204,7 +204,10 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   Proof and read POST bodies are opaque and can contain the viewing key. Relay them only to
   the specified URL, with logging, redirects and caching disabled. Never send them to the page.
   A page withdrawal discards outstanding approval work. A relay write already handed to the host
-  can still land.
+  can still land, so always pass its answer (or `TransportFailure`) to `advance_strk20`, even
+  after a withdrawal, a lock or a revoked grant: the core records the transaction hash and the
+  activity row, and a site no longer authorized gets only the unknown-outcome refusal. The flow
+  holds the account's claim on private sends until that answer or `cancel_strk20`.
 
 - **SignTypedData**: `approve_sign_typed_data(approval_id, reviewed_account_id, now_ms)`
   returns a `DappSignStep`; loop until `Settled`:
@@ -245,9 +248,10 @@ kind, answers nothing (an empty list, `Settled { settled: [] }`, or `Ignored` fo
 When a page navigates away, reloads or closes, call `withdraw(request_ids)` with every request
 id that page still holds. Its requests are dropped unanswered. A card no other page waits on is
 withdrawn along with any NFT ownership read. A typed-data signing in progress is dropped (the
-device is sent nothing more), and an invoke plan no page waits on is closed. A `Pending` reply
-that arrives after its page has gone must also be withdrawn. Otherwise its card stays approvable
-until it expires.
+device is sent nothing more), and an invoke plan no page waits on is closed. A private invoke
+whose relay write is already out is kept, answering no page, until that write's answer. A
+`Pending` reply that arrives after its page has gone must also be withdrawn. Otherwise its card
+stays approvable until it expires.
 
 ## What is not here
 
