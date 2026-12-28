@@ -17,6 +17,8 @@
 //! class or index mobile does not derive, one whose address or key does not match, or past
 //! `MAX_ACCOUNT_RECORDS`) is kept: listed as not usable here, never signed with.
 
+use std::collections::HashMap;
+
 use wallet_core::SecretFelt;
 
 use crate::account_catalog::{deployment_classes, AccountFamily};
@@ -36,6 +38,15 @@ pub(crate) enum Admission {
     Device,
     /// Kept unused.
     Kept,
+}
+
+/// The key an operated record's coordinate derives, as the vault being opened spells it: records
+/// that share a coordinate (one account on both networks) are each held to it, derived once.
+pub(crate) struct Proven<'a> {
+    /// The first such record's sealed key, which equalled the derived one.
+    private_key: &'a str,
+    public_key_x: String,
+    public_key_y: Option<String>,
 }
 
 /// Whether `record` is what `public_key` places under its family, class, salt and network.
@@ -95,12 +106,14 @@ fn held(record: &StoredAccount, sealed: &SigningKey) -> Result<Option<Box<Secret
 }
 
 /// Decides one record: `mnemonic` is the vault's phrase (`None` in a Ledger-only vault), `keys`
-/// its `signingKeys`, `public_key_y` the record's own.
-pub(crate) fn admit(
+/// its `signingKeys`, `public_key_y` the record's own, `proven` the coordinates already derived
+/// from that phrase while opening this vault.
+pub(crate) fn admit<'a>(
     mnemonic: Option<&str>,
     record: &StoredAccount,
-    keys: &[SigningKey],
+    keys: &'a [SigningKey],
     public_key_y: Option<&String>,
+    proven: &mut HashMap<(Ladder, u32), Proven<'a>>,
 ) -> Result<Admission, CoreError> {
     if !is_well_formed(record) {
         return Ok(Admission::Kept);
@@ -131,14 +144,35 @@ pub(crate) fn admit(
     let Some(mnemonic) = mnemonic else {
         return Ok(Admission::Kept);
     };
-    let (pair, derived_y) =
-        wallet_core::account_keypair(mnemonic, None, ladder, record.account_index)?;
-    let placed =
-        placed_by(record, &pair.public_key_x) || placed_elsewhere(record, &pair.public_key_x);
-    if placed
-        && *sealed.private_key == *pair.private_key.expose_secret_hex()
-        && public_key_y == derived_y.as_ref()
-    {
+    let matches = |x: &str, y: Option<&String>, private_key: &str| {
+        (placed_by(record, x) || placed_elsewhere(record, x))
+            && *sealed.private_key == *private_key
+            && public_key_y == y
+    };
+    let coordinate = (ladder, record.account_index);
+    let derived = match proven.get(&coordinate) {
+        Some(key) => matches(
+            &key.public_key_x,
+            key.public_key_y.as_ref(),
+            key.private_key,
+        ),
+        None => {
+            let (pair, y) =
+                wallet_core::account_keypair(mnemonic, None, ladder, record.account_index)?;
+            let private_key = pair.private_key.expose_secret_hex();
+            let derived = matches(&pair.public_key_x, y.as_ref(), &private_key);
+            if derived {
+                let key = Proven {
+                    private_key: &sealed.private_key,
+                    public_key_x: pair.public_key_x,
+                    public_key_y: y,
+                };
+                proven.insert(coordinate, key);
+            }
+            derived
+        }
+    };
+    if derived {
         return Ok(Admission::Derived);
     }
     // Only Ready's derivation changed under an earlier Krusty.

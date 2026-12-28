@@ -32,7 +32,7 @@
 //! 1 to 5 were developer builds holding no funds (`docs/PLAN.md`, Vault switch): any of them fails
 //! closed with `outdated()`, after the password is proven, and the user resets the wallet.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 
 use zeroize::Zeroizing;
@@ -186,20 +186,41 @@ impl io::Write for Counter {
 pub(crate) fn encode(payload: &VaultPayload) -> Result<Zeroizing<Vec<u8>>, CoreError> {
     let kept = &payload.kept;
     let mut accounts = Vec::with_capacity(payload.accounts.len() + kept.accounts.len());
-    let mut signing_keys = Vec::with_capacity(payload.accounts.len() + kept.signing_keys.len());
+    let mut signing_keys: Vec<SigningKey> =
+        Vec::with_capacity(payload.accounts.len() + kept.signing_keys.len());
+    // Where each phrase coordinate's key already sits in `signing_keys`, and its y-coordinate: an
+    // account on both networks, or under two classes, has one key, derived once per call.
+    let mut derived: HashMap<(Ladder, u32), (usize, Option<String>)> = HashMap::new();
     let mut kept_accounts = kept.accounts.iter().peekable();
     for (at, record) in payload.accounts.iter().enumerate() {
         while let Some((_, account)) = kept_accounts.next_if(|(before, _)| *before <= at) {
             accounts.push(account.clone());
         }
+        // A held key is the record's own, whatever its coordinate derives.
+        let coordinate = record
+            .phrase_path()
+            .filter(|_| !payload.held_keys.contains_key(&record.id));
+        let earlier = coordinate.and_then(|at| derived.get(&at));
         // A Ledger record holds no key: written with neither a y-coordinate nor a sealed key.
-        let (pair, public_key_y) = match record.key {
-            KeySource::Ledger(_) => (None, None),
-            _ => {
+        let (private_key, public_key_y) = match (record.key, earlier) {
+            (KeySource::Ledger(_), _) => (None, None),
+            (_, Some((at, y))) => (Some(signing_keys[*at].private_key.clone()), y.clone()),
+            (_, None) => {
                 let (pair, y) = payload.signing_key(record)?;
-                (Some(pair), y)
+                if let Some(at) = coordinate {
+                    derived.insert(at, (signing_keys.len(), y.clone()));
+                }
+                // Moved out of the wiped buffer, not copied; the field is zeroized with the vault.
+                let key = std::mem::take(&mut *pair.private_key.expose_secret_hex());
+                (Some(key), y)
             }
         };
+        if let Some(private_key) = private_key {
+            signing_keys.push(SigningKey {
+                account_id: record.id.clone(),
+                private_key,
+            });
+        }
         accounts.push(Account {
             account_contract_type: record.family.clone(),
             address: record.address.clone(),
@@ -211,13 +232,6 @@ pub(crate) fn encode(payload: &VaultPayload) -> Result<Zeroizing<Vec<u8>>, CoreE
             public_key_x: record.public_key.clone(),
             public_key_y,
         });
-        if let Some(pair) = pair {
-            signing_keys.push(SigningKey {
-                account_id: record.id.clone(),
-                // Moved out of the wiped buffer, not copied; the field is zeroized with the vault.
-                private_key: std::mem::take(&mut *pair.private_key.expose_secret_hex()),
-            });
-        }
     }
     accounts.extend(kept_accounts.map(|(_, account)| account.clone()));
     signing_keys.extend(kept.signing_keys.iter().cloned());
@@ -295,6 +309,7 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
     // is kept. Only the first `MAX_ACCOUNT_RECORDS` are re-derived, which bounds unlock work.
     let mut accounts = Vec::with_capacity(vault.accounts.len().min(MAX_ACCOUNT_RECORDS));
     let mut held_keys = BTreeMap::new();
+    let mut proven = HashMap::new();
     for account in std::mem::take(&mut vault.accounts) {
         let candidate = (vault_rules::is_operable(&account)
             && !kept.quantum_protected(&account.id)
@@ -307,6 +322,7 @@ pub(crate) fn decode(plaintext: &[u8]) -> Result<VaultPayload, CoreError> {
                 record,
                 &vault.signing_keys,
                 account.public_key_y.as_ref(),
+                &mut proven,
             )?,
             None => Admission::Kept,
         };
