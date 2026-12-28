@@ -215,7 +215,8 @@ pub fn is_lookalike_address(candidate: &Felt, trusted: &Felt) -> bool {
 
 /// `verifyCalls` flags for a transfer from `account`, in the extension's order. `trusted` is
 /// every other address the person can be expected to recognise on this network (their other
-/// accounts and saved contacts); a lookalike of any of them, or of `account`, is refused.
+/// accounts, saved contacts and recipients the wallet paid); a lookalike of any of them, or of
+/// `account`, is refused.
 /// `tokens` are the token contracts the wallet knows here: paying one is warned, not refused.
 pub fn transfer_flags(
     recipient: &Felt,

@@ -1,10 +1,12 @@
 //! Signing a gasless transfer's checked outside execution (`gasless.rs`): with the account's key
-//! (`WalletCore::plan_sign`), or, for a Ledger account, on its device inside its plan
+//! (`WalletCore::plan_sign_scoped`), or, for a Ledger account, on its device inside its plan
 //! (`Plan::sign_relay`, over `plan_device`'s exchange: app version, the stored key, the
 //! signature verified on it, a lock stopping the APDUs). Either way the signature is over the hash
 //! of the build the core checked against the reviewed call, and the transfer's row is journaled
 //! before its execute is handed out (`recordRequiredRelaySignature`), so a lost answer cannot pay
-//! twice; the relay's answer settles it.
+//! twice; the relay's answer settles it, and files a batch's allowance changes. The plan the send
+//! was taken from keeps where it stands (`GaslessRun`), which is how a site's page is answered
+//! (`DappSession::settle_invoke`).
 
 use std::sync::PoisonError;
 
@@ -15,13 +17,14 @@ use wallet_core::gasless::{
 };
 use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
-use wallet_core::send::plan::{PendingKind, PendingRecord};
+use wallet_core::send::plan::{PendingRecord, PlanHost};
 use wallet_core::send::plan_gasless::RelayStep;
 use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
 use super::gasless::{GaslessFee, GaslessFeeError, GaslessSubmitStep, Stage};
+use super::plan::TransferPlan;
 use super::types::{SendCancelOutcome, SendStep, StepReply};
 use crate::activity::relay_signatures::{self, RelayRecord};
 use crate::activity::with_log;
@@ -35,6 +38,69 @@ const INVOKE_NOT_JOURNALED: &str =
 /// The extension's `ledgerStarkHashSigner` refusal for a device signature that did not verify.
 const LEDGER_VERIFY_FAILED: &str = "Ledger signature verification failed";
 
+/// Where a gasless send taken from a plan stands. Only `Running` moves, and only once: to the
+/// relay's hash, or to `Ended` (refused, lost, cancelled or locked; never paid in STRK instead).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GaslessRun {
+    Idle,
+    Running,
+    Submitted(Felt),
+    Ended,
+}
+
+/// How a plan has ended, read under one hold of its lock: what a site's page is answered from.
+pub(crate) struct PlanEnd {
+    pub(crate) run: GaslessRun,
+    pub(crate) accepted: Option<Felt>,
+    pub(crate) closed: bool,
+    pub(crate) multisig_changed: bool,
+    /// The node refused it (`SendFailureCode::NodeError`).
+    pub(crate) node_refused: bool,
+    pub(crate) signatures: u32,
+}
+
+impl TransferPlan {
+    /// The plan's end and its gasless run together, so a take for gasless (which closes the
+    /// plan and starts the run under the same lock) is never read half done.
+    pub(crate) fn end_state(&self) -> PlanEnd {
+        let plan = self.lock_plan();
+        PlanEnd {
+            run: self.gasless_run(),
+            accepted: plan.accepted_invoke(),
+            closed: plan.is_closed(),
+            multisig_changed: plan.multisig_changed(),
+            node_refused: plan.failure() == Some(SendFailureCode::NodeError),
+            signatures: plan.signatures_made(),
+        }
+    }
+
+    /// Where a gasless send taken from this plan stands. Locks the run alone; a caller holding
+    /// the plan's lock may call it (order: plan, then run), never the reverse.
+    pub(crate) fn gasless_run(&self) -> GaslessRun {
+        *self
+            .gasless_run
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn set_gasless_run(&self, next: GaslessRun) {
+        let mut run = self
+            .gasless_run
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if matches!(
+            (*run, next),
+            (GaslessRun::Idle, GaslessRun::Running)
+                | (
+                    GaslessRun::Running,
+                    GaslessRun::Submitted(_) | GaslessRun::Ended
+                )
+        ) {
+            *run = next;
+        }
+    }
+}
+
 impl GaslessFee {
     /// Signs the checked hash for the plan's record, still in its session, and serialises the
     /// account's signature (`serializeAccountSignature`).
@@ -43,9 +109,18 @@ impl GaslessFee {
         core: &WalletCore,
         hash: &Felt,
     ) -> Result<Vec<Felt>, GaslessFeeError> {
+        // Under the same session hold as the signature: a site's grant still names the account.
         let signature = core
-            .plan_sign(self.plan.generation, &self.plan.account_id, hash, true)
-            .map_err(|_| GaslessFeeError::Locked)?;
+            .plan_sign_scoped(
+                self.plan.generation,
+                &self.plan.signer_id,
+                &self.plan.account_id,
+                hash,
+                true,
+                self.basis.origin.as_deref(),
+            )
+            // A refusal names its cause: a site's grant gone, or the lock.
+            .map_err(|_| self.core().err().unwrap_or(GaslessFeeError::Locked))?;
         let (r, s) = (felt::parse(&signature.r), felt::parse(&signature.s));
         let (Some(r), Some(s)) = (r, s) else {
             return Err(GaslessFeeError::Locked);
@@ -73,7 +148,7 @@ impl GaslessFee {
                 Authorization::StarkPair | Authorization::ArgentSignerArray { .. }
             ),
             message_hash: quote.message_hash(),
-            origin: "Bramble",
+            origin: self.basis.origin.as_deref().unwrap_or("Bramble"),
             typed_data: quote.typed_data(),
             user_fee: Some(RelayUserFee {
                 amount: quote.user_fee().amount.clone(),
@@ -96,12 +171,7 @@ impl GaslessFee {
         let amount = U256::from_decimal(&user_fee.amount).unwrap_or(U256::ZERO);
         let record = PendingRecord {
             hash: quote.message_hash(),
-            kind: PendingKind::Transfer {
-                amount: basis.amount_text.clone(),
-                recipient: basis.recipient,
-                symbol: basis.symbol.clone(),
-                token_address: basis.token_address,
-            },
+            kind: basis.row.clone(),
             summary: gasless_fee_summary(&basis.summary, &amount, offer.decimals, &user_fee.token),
             submitted_at: now_ms,
         };
@@ -138,8 +208,11 @@ impl GaslessFee {
         Ok(next)
     }
 
-    /// The relay accepted: the journal row takes the transaction hash, one row, never two.
+    /// The relay accepted: the journal row takes the transaction hash, one row, never two, and a
+    /// batch's allowance changes are filed against it (`recordApproveAllowances`).
     pub(super) fn settle(&self, core: &WalletCore, submission: &GaslessSubmission) {
+        self.plan
+            .record_allowances(&submission.transaction_hash, &self.basis.allowances);
         let journaled = self
             .journaled
             .lock()
@@ -203,7 +276,10 @@ impl GaslessFee {
             return SendCancelOutcome::Inactive;
         }
         *stage = Stage::Spent;
-        plan.cancel()
+        let outcome = plan.cancel();
+        drop(plan);
+        self.plan.set_gasless_run(GaslessRun::Ended);
+        outcome
     }
 
     /// A Ledger account's device answer to the last `Device` step (`StepReply::Device` or
@@ -211,6 +287,18 @@ impl GaslessFee {
     /// clock). Once the device's signature verified on the account's key, the execute to post.
     /// Any other reply, a lock, or a signature that does not verify ends the submission.
     pub fn advance_device(
+        &self,
+        reply: StepReply,
+        now_ms: u64,
+    ) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.advance_device_step(reply, now_ms);
+        self.end_if_spent();
+        step
+    }
+}
+
+impl GaslessFee {
+    fn advance_device_step(
         &self,
         reply: StepReply,
         now_ms: u64,

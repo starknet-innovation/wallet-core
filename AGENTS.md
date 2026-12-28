@@ -135,7 +135,9 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
   hold `gasless::sponsored_pending`; the deployment body is `gasless::request`'s, shared with the
   gasless deploy-and-invoke. A plan refuses its deploy routes during a hold through
   `PlanHost::deployment_held`. Bramble's side is `sponsored_deploy.rs` and
-  `sponsored_deploy_submit.rs`.
+  `sponsored_deploy_submit.rs`. A gasless fee (a transfer, or a site's batch) starts only from
+  `send::plan_gasless`'s `Plan::gasless_basis`, the reviewed calls; Bramble's offers and
+  submission are `send/gasless*.rs`, and a site's page is answered from the plan's `GaslessRun`.
 - **Starknet ID names.** `stark_name`; Bramble's contracts and exports are `stark_name.rs`.
 - **Accounts.** Ladders, families, addresses and constructor calldata: `accounts/`; an account's
   key is `kms::account_key(.., ladder, index)`. The recovery scan is `accounts::scan::Scan` (its

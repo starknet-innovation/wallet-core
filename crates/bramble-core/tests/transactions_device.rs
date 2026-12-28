@@ -350,7 +350,7 @@ fn a_ledger_send_is_offered_gasless_as_any_other() {
             run_until(&mut plan, &host, &mut node, first, never),
             SendStep::Review
         );
-        plan.gasless_basis().is_some()
+        plan.gasless_basis(&f(STRK)).is_some()
     };
     assert!(short(false));
     assert!(short(true));

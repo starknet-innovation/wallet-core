@@ -41,12 +41,14 @@ the multisig's own, so the vault account behind it is never served in its place.
 `remove_multisig` drops its grants and the selection.
 
 The selection and the multisig's grants live in one file sealed under the vault's key. If that
-file exists but cannot be opened, sites see no account at all until the person clears the
-selection (`set_selected_multisig(None)`) or removes the multisig. Either of those replaces the
-file; the vault account behind the multisig is never shown in the meantime. Like the vault (and
-the extension's ledger), the file has no anti-rollback: someone who can write the app's storage
-can restore an older sealed copy for the same vault and bring back grants removed since. This is
-an accepted property.
+file exists but cannot be opened or does not validate (a newer `schemaVersion` after a
+downgrade, a damaged body), `selected_multisig()` returns `Storage` and sites see no account at
+all until the person clears the selection (`set_selected_multisig(None)`) or removes the
+multisig. Either of those replaces the file; selecting a multisig or connecting a site is refused
+until then, and the vault account behind the multisig is never shown in the meantime. Like the
+vault (and the extension's ledger), the file has no anti-rollback: someone who can write the
+app's storage can restore an older sealed copy for the same vault and bring back grants removed
+since. This is an accepted property.
 
 While a multisig is presented, `wallet_signTypedData` queues a card only at threshold 1 with a
 signer this wallet holds; approving it starts the multisig's authority read in the usual
@@ -87,8 +89,8 @@ account with its name (`account_display_name`, or the multisig's name) and
 `account_label(address)`, with a Disconnect button. When a site has two or more accounts, also
 show Disconnect all. `revoke_origin(origin, Some(id))` disconnects one account, and
 `revoke_origin(origin, None)` disconnects the site. Each returns the new list. Both need the
-wallet unlocked. A multisig side file that cannot be opened lists vault accounts only, and a
-revoke then removes the vault grant and refuses (`Storage`); re-read the list.
+wallet unlocked. A multisig side file that cannot be opened or validated lists vault accounts
+only, and a revoke then removes the vault grant and refuses (`Storage`); re-read the list.
 
 ## accountsChanged
 
@@ -161,7 +163,12 @@ Approving, by card kind. Each returns the settled replies, or a step loop:
   steps. After each step the host handles, call `settle_invoke(approval_id)`. It returns
   nothing while the plan runs, then the page's answer: `{ transaction_hash }` once the node
   accepted it, USER_REFUSED_OP if the plan closed with nothing signed, UNKNOWN_ERROR if it
-  closed after.
+  closed after. At the review, `plan.gasless_offers(...)` offers paying the fee in another
+  token exactly as for a transfer (Mainnet, deployed, STRK short of the fee plus the STRK the
+  calls spend; never a pool batch). Once the person chooses one, the plan is closed and the
+  `GaslessFee` runs the submission; `settle_invoke` waits for it, then answers the relay's
+  `{ transaction_hash }`, or UNKNOWN_ERROR if it was refused or lost (it never falls back to
+  STRK).
 - **STRK20 approvals.** Show the origin and the reviewed account. On a
   registration card, disclose that registration publicly links the account and its viewing
   public key. On a balances card, show the requested tokens or that an empty list means all

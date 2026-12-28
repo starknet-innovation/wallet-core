@@ -2,7 +2,7 @@
 //! extension does. The mechanism is `wallet_core::send`: it builds every JSON-RPC body and judges
 //! every reply, and its `Plan` sequences the steps; the host moves bytes. Mobile holds the FFI
 //! (`types`, the `TransferPlan` wrapper in `plan`), the plan's host (its session, signing through
-//! `WalletCore::plan_sign`, the activity store) and preparing plans from vault records, contacts
+//! `WalletCore::plan_sign_bound`, the activity store) and preparing plans from vault records, contacts
 //! and catalogs (`wallet_ext`).
 //!
 //! Design and review resolutions: `mobile/docs/transactions.md`. Parity with the extension is

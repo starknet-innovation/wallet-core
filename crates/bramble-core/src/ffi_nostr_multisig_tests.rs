@@ -3,6 +3,7 @@
 //! fixed (Bramble's `mobile/docs/nostr-multisig.md` §4, §5).
 
 use super::*;
+use crate::coordination;
 use crate::ffi_coordination::{CoordinationSyncOutcome, CoordinationSyncStep};
 use crate::multisig_signer_read::{UnsupportedSigner, UnsupportedSignerKind};
 use crate::portfolio::tokens::TokenPreferences;
@@ -242,7 +243,7 @@ fn setups_require_a_local_deployment_signer_and_rederive() {
         .is_err());
     assert_eq!(core.multisigs(NetworkId::Sepolia).unwrap().len(), 1);
     assert!(core.multisigs(NetworkId::Mainnet).unwrap().is_empty());
-    core.remove_multisig(saved.id).unwrap();
+    core.remove_multisig(saved.id, true).unwrap();
     assert!(core.multisigs(NetworkId::Sepolia).unwrap().is_empty());
 }
 

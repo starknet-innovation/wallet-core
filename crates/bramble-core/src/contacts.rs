@@ -4,6 +4,7 @@
 //! file is what decides whose gift wraps can count as co-signer updates.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +12,7 @@ use crate::contact_card::{canonical_address, js_trim, lenient_hex_felt};
 use crate::networks::NetworkId;
 use crate::{felt, nostr, public_store, CoreError};
 use wallet_core::dapp::sign_rows::moves_or_hides_text;
+use wallet_core::js::felt::same_felt;
 
 /// The extension's address book has no count limit; mobile bounds the file.
 const MAX_CONTACTS: usize = 200;
@@ -43,6 +45,33 @@ pub struct Entry {
 struct File {
     version: u32,
     entries: Vec<Entry>,
+}
+
+/// Serialises every read-check-write of the address book, so two saves racing on one contact
+/// cannot each pass the key check and the later silently replace the earlier's key.
+static WRITE: Mutex<()> = Mutex::new(());
+
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    WRITE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `CONTACT_KEYS_CHANGED`: a save would replace a stored contact's signer or coordination key.
+const CONTACT_KEYS_CHANGED: &str = "Contact keys changed";
+
+/// `contactKeysChange` (Sherlock 258): whether saving `incoming` over `previous` would replace a
+/// key `previous` holds with a different one. The multisig flow trusts these keys, so a card for
+/// a known address must not swap them under the label the user trusts; replacing one takes
+/// removing the contact first. An omitted key, or one `previous` lacks, does not count.
+fn contact_keys_change(previous: &Entry, incoming: &Entry) -> bool {
+    let signer = matches!(
+        (&previous.public_key_x, &incoming.public_key_x),
+        (Some(stored), Some(new)) if !same_felt(stored, new)
+    );
+    let coordination = matches!(
+        (&previous.nostr_public_key, &incoming.nostr_public_key),
+        (Some(stored), Some(new)) if !stored.eq_ignore_ascii_case(new)
+    );
+    signer || coordination
 }
 
 fn invalid() -> CoreError {
@@ -151,7 +180,8 @@ pub fn list(dir: &Path, network: NetworkId) -> Result<Vec<Contact>, CoreError> {
         .collect())
 }
 
-/// `saveAddress`: canonicalises, validates, and keeps previously saved keys a re-save omits.
+/// `saveAddress`: canonicalises, validates, refuses a re-save that would change a stored key
+/// ([`CONTACT_KEYS_CHANGED`]), and keeps previously saved keys a re-save omits.
 pub fn save(
     dir: &Path,
     network: NetworkId,
@@ -181,8 +211,14 @@ pub fn save(
     if !is_entry(&entry) {
         return Err(invalid());
     }
+    let _write = write_lock();
     let mut entries = load(dir)?;
     if let Some(previous) = entries.iter().find(|stored| stored.id == entry.id) {
+        if contact_keys_change(previous, &entry) {
+            return Err(CoreError::InvalidInput {
+                reason: CONTACT_KEYS_CHANGED.into(),
+            });
+        }
         entry.nostr_public_key = entry
             .nostr_public_key
             .or_else(|| previous.nostr_public_key.clone());
@@ -200,6 +236,7 @@ pub fn save(
 
 /// Removes one contact by id; removing an unknown id is not an error.
 pub fn remove(dir: &Path, id: &str) -> Result<(), CoreError> {
+    let _write = write_lock();
     let mut entries = load(dir)?;
     let before = entries.len();
     entries.retain(|entry| entry.id != id);
@@ -312,5 +349,124 @@ mod tests {
         )
         .unwrap();
         assert!(list(dir.path(), NetworkId::Sepolia).is_err());
+    }
+
+    /// `preferences-contact-keys.test.ts`: a contact saved with both keys on mainnet.
+    fn with_contact(dir: &Path) {
+        save(
+            dir,
+            NetworkId::Mainnet,
+            "Ada",
+            "0x123",
+            Some("0xabc"),
+            Some(&"a".repeat(64)),
+        )
+        .unwrap();
+    }
+
+    fn stored(dir: &Path) -> Contact {
+        list(dir, NetworkId::Mainnet).unwrap().remove(0)
+    }
+
+    fn refused(result: Result<Contact, CoreError>) -> bool {
+        matches!(result, Err(CoreError::InvalidInput { reason }) if reason == CONTACT_KEYS_CHANGED)
+    }
+
+    #[test]
+    fn refuses_a_different_coordination_key_and_keeps_the_stored_one() {
+        let dir = tempfile::tempdir().unwrap();
+        with_contact(dir.path());
+        let other = "b".repeat(64);
+        let result = save(
+            dir.path(),
+            NetworkId::Mainnet,
+            "Ada",
+            "0x123",
+            Some("0xabc"),
+            Some(&other),
+        );
+        assert!(refused(result));
+        assert_eq!(stored(dir.path()).nostr_public_key, Some("a".repeat(64)));
+    }
+
+    #[test]
+    fn refuses_a_different_signer_key_and_keeps_the_stored_one() {
+        let dir = tempfile::tempdir().unwrap();
+        with_contact(dir.path());
+        let result = save(
+            dir.path(),
+            NetworkId::Mainnet,
+            "Ada",
+            "0x123",
+            Some("0xdef"),
+            None,
+        );
+        assert!(refused(result));
+        assert_eq!(stored(dir.path()).public_key_x.as_deref(), Some("0xabc"));
+    }
+
+    #[test]
+    fn still_relabels_and_keeps_keys_the_save_omits() {
+        let dir = tempfile::tempdir().unwrap();
+        with_contact(dir.path());
+        save(
+            dir.path(),
+            NetworkId::Mainnet,
+            "Ada (work)",
+            "0x123",
+            None,
+            None,
+        )
+        .unwrap();
+        let contact = stored(dir.path());
+        assert_eq!(contact.label, "Ada (work)");
+        assert_eq!(contact.nostr_public_key, Some("a".repeat(64)));
+        assert_eq!(contact.public_key_x.as_deref(), Some("0xabc"));
+    }
+
+    #[test]
+    fn accepts_the_same_keys_however_spelled() {
+        let dir = tempfile::tempdir().unwrap();
+        with_contact(dir.path());
+        let padded = format!("0x{}abc", "0".repeat(10));
+        let nostr = "a".repeat(64);
+        save(
+            dir.path(),
+            NetworkId::Mainnet,
+            "Ada",
+            "0x123",
+            Some(&padded),
+            Some(&nostr),
+        )
+        .unwrap();
+        assert_eq!(stored(dir.path()).label, "Ada");
+    }
+
+    #[test]
+    fn adds_a_key_the_contact_lacked() {
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), NetworkId::Mainnet, "Ada", "0x123", None, None).unwrap();
+        with_contact(dir.path());
+        let contact = stored(dir.path());
+        assert_eq!(contact.nostr_public_key, Some("a".repeat(64)));
+        assert_eq!(contact.public_key_x.as_deref(), Some("0xabc"));
+    }
+
+    #[test]
+    fn replaces_keys_after_the_contact_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        with_contact(dir.path());
+        remove(dir.path(), &stored(dir.path()).id).unwrap();
+        let other = "b".repeat(64);
+        save(
+            dir.path(),
+            NetworkId::Mainnet,
+            "Ada",
+            "0x123",
+            None,
+            Some(&other),
+        )
+        .unwrap();
+        assert_eq!(stored(dir.path()).nostr_public_key, Some(other));
     }
 }

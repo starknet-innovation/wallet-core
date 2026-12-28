@@ -423,7 +423,10 @@ fn an_import_needs_the_chain_a_saved_multisig_and_a_bounded_package() {
         .unwrap();
     assert_eq!(reason(refused), "invalid Argent multisig intent package");
 
-    wallet.core.remove_multisig(wallet.multisig_id()).unwrap();
+    wallet
+        .core
+        .remove_multisig(wallet.multisig_id(), true)
+        .unwrap();
     let refused = wallet
         .core
         .import_multisig_intent(package, state, wallet.tokens())

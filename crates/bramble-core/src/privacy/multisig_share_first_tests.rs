@@ -127,10 +127,10 @@ fn a_failed_key_removal_keeps_the_multisig_for_a_retry() {
     let vault = pair.dirs[0].path().join("vault.json");
     let moved = pair.dirs[0].path().join("vault-test.json");
     std::fs::rename(&vault, &moved).unwrap();
-    assert!(sender.remove_multisig(id.clone()).is_err());
+    assert!(sender.remove_multisig(id.clone(), true).is_err());
     std::fs::rename(moved, vault).unwrap();
     assert_eq!(sender.multisig_strk20_key_status(id.clone()).unwrap(), Held);
-    sender.remove_multisig(id.clone()).unwrap();
+    sender.remove_multisig(id.clone(), true).unwrap();
     assert_eq!(shared_keys(&pair, 0), None);
     sender.add_multisig(pair.read.clone(), None).unwrap();
     assert_eq!(

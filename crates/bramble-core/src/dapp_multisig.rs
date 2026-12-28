@@ -10,10 +10,11 @@
 //! `{"grants":[{"multisigIds":[..],"origin":..}],"schemaVersion":1,"selectedMultisigId":..}`.
 //!
 //! Reads fail closed. A missing file grants and selects nothing. A file that exists but cannot be
-//! opened, or whose document does not validate, presents an unknown multisig with nothing granted:
+//! opened, or whose document does not validate, is one state (`GRANTS_UNREADABLE`): the host's
+//! `selected_multisig` reports it, and sites see an unknown multisig with nothing granted:
 //! the person may have moved sites to a multisig, so the vault account is never served again in
 //! its place (the extension keeps the selection outside its ledger for the same effect). A writer
-//! is refused on a file it cannot open (`GRANTS_UNREADABLE`), so a grant built from it never drops
+//! is refused on a file it cannot use (`GRANTS_UNREADABLE`), so a grant built from it never drops
 //! every other site's; removing a multisig and clearing the selection overwrite it instead, so
 //! the person is never stuck (nothing in it is readable to lose).
 //!
@@ -108,25 +109,27 @@ fn unreadable() -> CoreError {
     }
 }
 
-/// The file's state: empty when there is none, `Ok(None)` for a document that does not validate,
-/// and an error for a file that cannot be read or opened.
-fn load(dir: &Path, session: &Session) -> Result<Option<MultisigDapp>, CoreError> {
+fn not_written() -> CoreError {
+    CoreError::Storage {
+        reason: format!("{MULTISIG_DAPP_FILE} not written"),
+    }
+}
+
+/// The file's state: empty when there is none, and `GRANTS_UNREADABLE` for a file that exists but
+/// cannot be read, opened, or validated. Every reader goes through here, so the host's
+/// `selected_multisig` and what sites are shown never disagree about a broken file.
+fn load(dir: &Path, session: &Session) -> Result<MultisigDapp, CoreError> {
     let sealed =
         public_store::read::<SealedPayload>(dir, MULTISIG_DAPP_FILE).map_err(|_| unreadable())?;
     let Some(sealed) = sealed else {
-        return Ok(Some(MultisigDapp::default()));
+        return Ok(MultisigDapp::default());
     };
     let lineage = &session.password_slot.lineage;
     let plain = side_file::open(&session.dek, lineage, SCOPE, &sealed).map_err(|_| unreadable())?;
-    Ok(serde_json::from_slice::<Document>(&plain)
+    serde_json::from_slice::<Document>(&plain)
         .ok()
-        .and_then(parse))
-}
-
-/// The state for a write: a document that does not validate is empty; a file that cannot be
-/// opened is an error.
-fn read(dir: &Path, session: &Session) -> Result<MultisigDapp, CoreError> {
-    Ok(load(dir, session)?.unwrap_or_default())
+        .and_then(parse)
+        .ok_or_else(unreadable)
 }
 
 /// Whether a write may replace a file it cannot use, or must refuse it.
@@ -137,7 +140,7 @@ enum Unreadable {
 }
 
 /// Applies `change` to the state read for a write and seals the result, if it moved. With
-/// `Overwrite`, a file that cannot be opened or does not validate is replaced from empty.
+/// `Overwrite`, a file that cannot be used is replaced from empty; with `Refuse`, it is an error.
 fn update(
     dir: &Path,
     session: &Session,
@@ -145,8 +148,7 @@ fn update(
     change: impl FnOnce(&mut MultisigDapp),
 ) -> Result<(), CoreError> {
     let (before, broken) = match load(dir, session) {
-        Ok(Some(state)) => (state, false),
-        Ok(None) => (MultisigDapp::default(), true),
+        Ok(state) => (state, false),
         Err(_) if unreadable == Unreadable::Overwrite => (MultisigDapp::default(), true),
         Err(error) => return Err(error),
     };
@@ -172,12 +174,16 @@ fn seal(dir: &Path, session: &Session, state: &MultisigDapp) -> Result<(), CoreE
         schema_version: 1,
         selected_multisig_id: state.selected.clone(),
     };
-    let failed = || CoreError::Storage {
-        reason: format!("{MULTISIG_DAPP_FILE} not written"),
-    };
-    let plain = wallet_core::Zeroizing::new(serde_json::to_vec(&document).map_err(|_| failed())?);
+    let plain =
+        wallet_core::Zeroizing::new(serde_json::to_vec(&document).map_err(|_| not_written())?);
+    seal_plain(dir, session, &plain)
+}
+
+/// Seals `plain` as the side file as given; `seal` and the integration suite's
+/// `testing::seal_multisig_dapp` (a document the core would never write) only.
+pub(crate) fn seal_plain(dir: &Path, session: &Session, plain: &[u8]) -> Result<(), CoreError> {
     let lineage = &session.password_slot.lineage;
-    let sealed = side_file::seal(&session.dek, lineage, SCOPE, &plain).map_err(|_| failed())?;
+    let sealed = side_file::seal(&session.dek, lineage, SCOPE, plain).map_err(|_| not_written())?;
     public_store::write(dir, MULTISIG_DAPP_FILE, &sealed)
 }
 
@@ -215,25 +221,21 @@ pub(crate) fn forget(dir: &Path, session: &Session, multisig_id: &str) -> Result
 pub(crate) fn site_grants(dir: &Path, session: &Session) -> Vec<OriginGrant> {
     load(dir, session)
         .ok()
-        .flatten()
         .map(|state| state.grants)
         .unwrap_or_default()
 }
 
 /// `multisigGrants.revoke`: `origin`'s grant without `multisig_id`, or without the site, the
 /// selection kept; returns every site's multisig grant after it. Nothing is written when nothing
-/// changes, or when the document does not validate (it grants nothing, and rewriting it would
-/// drop the unknown selection that keeps the vault account hidden). A file that cannot be opened
-/// is refused (`GRANTS_UNREADABLE`).
+/// changes. A file that cannot be used is refused (`GRANTS_UNREADABLE`) and kept: rewriting it
+/// would drop the unknown selection that keeps the vault account hidden.
 pub(crate) fn revoke(
     dir: &Path,
     session: &Session,
     origin: &str,
     multisig_id: Option<&str>,
 ) -> Result<Vec<OriginGrant>, CoreError> {
-    let Some(state) = load(dir, session)? else {
-        return Ok(Vec::new());
-    };
+    let state = load(dir, session)?;
     let Some(grants) = without_origin_access(&state.grants, origin, multisig_id) else {
         return Ok(state.grants);
     };
@@ -270,7 +272,7 @@ pub(crate) fn presented(dir: &Path, session: &Session) -> Option<Presented> {
         .as_deref()
         .and_then(|id| payload.record(id))?
         .network();
-    let Some(state) = load(dir, session).ok().flatten() else {
+    let Ok(state) = load(dir, session) else {
         return Some(Presented {
             record: None,
             grants: Vec::new(),
@@ -358,11 +360,13 @@ impl WalletCore {
     }
 
     /// The multisig selected for sites, whichever network is active; `None` presents the active
-    /// account. Refused while locked.
+    /// account. Refused while locked. A side file that exists but cannot be used is `Storage`:
+    /// sites are then shown no account until `set_selected_multisig(None)` or `remove_multisig`
+    /// replaces it.
     pub fn selected_multisig(&self) -> Result<Option<String>, CoreError> {
         self.with_session(
             false,
-            |session| Ok(read(self.data_dir(), session)?.selected),
+            |session| Ok(load(self.data_dir(), session)?.selected),
         )
     }
 }

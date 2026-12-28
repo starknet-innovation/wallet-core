@@ -11,6 +11,7 @@
 
 pub mod activity;
 pub mod advisory;
+pub mod class_verify;
 pub mod multisig;
 pub mod multisig_change;
 pub mod multisig_declared;

@@ -1,23 +1,28 @@
-//! The reviewed transfer a gasless fee may pay for (`handleReviewTransfer`'s offers and
-//! `submitChosenTransfer`'s gasless branch): what the offer round and the submission need from a
-//! plan, and the one hand-over from its STRK path to the gasless one. Only a transfer the review
-//! found short of STRK (`Insufficient`, an FRI fee) qualifies, as the extension offers gasless
-//! only then; its recipient passed the review's poisoning check, as a Confirm would require.
+//! The reviewed send a gasless fee may pay for (`handleReviewTransfer`'s offers and
+//! `submitChosenTransfer`'s gasless branch; a site's batch through `estimateInvokeApprovalFee`'s
+//! offers and `applyGaslessInvoke`): what the offer round and the submission need from a plan,
+//! and the one hand-over from its STRK path to the gasless one. Only a send the review found short
+//! of STRK (an FRI fee) qualifies, as the extension offers gasless only then. A transfer's
+//! recipient passed the review's poisoning check, as a Confirm would require; a site's batch was
+//! built by `Invoke::reviewed`, which refuses a poisoned payee or spender, and its calls are the
+//! outside execution's calls exactly (`gasless::typed_data` binds them in order).
 //!
 //! A Ledger account (`Plan::with_device`) signs the outside execution on its device, as the
 //! extension's `accountHashSigner` routes it: the plan taken for gasless stays open only to sign
-//! the hash of a `CheckedQuote` (the gateway's build, checked against the reviewed call), through
+//! the hash of a `CheckedQuote` (the gateway's build, checked against the reviewed calls), through
 //! the same device exchange its invoke would use (`plan_device`), and hands the account's
 //! signature back (`sign_relay`, `advance_relay`). It never signs a hash the host names.
 
 use super::calls::{execute_calldata, Call, ReviewFlag};
-use super::fees::{self, FeeUnit};
-use super::plan::{Kind, Plan, PlanHost, Stage};
+use super::fees::{self, FeeQuote, FeeUnit};
+use super::invoke::Invoke;
+use super::plan::{Kind, PendingKind, Plan, PlanHost, Stage};
 use super::plan_device::SignFor;
 use super::types::{FeeAffordability, SendError, SendStep, StepReply};
 use super::u256::U256;
-use crate::gasless::CheckedQuote;
-use crate::Felt;
+use crate::allowances::calls::AllowanceChange;
+use crate::gasless::{strk_affordability, CheckedQuote};
+use crate::{felt, Felt};
 
 /// Where a device plan's relay signature stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,30 +33,32 @@ pub enum RelayStep {
     Signed(Vec<Felt>),
 }
 
-/// One reviewed transfer, as the gasless path takes it.
+/// One reviewed send, as the gasless path takes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GaslessBasis {
-    /// `buildErc20TransferCall`: the one call the outside execution must carry.
-    pub call: Call,
+    /// The calls the outside execution must carry, in order: a transfer's one
+    /// `buildErc20TransferCall`, or a site's batch exactly as `Invoke::reviewed` checked it.
+    pub calls: Vec<Call>,
     /// The review's STRK fee (`fees.totalFee`), which the token reference converts.
     pub strk_fee: U256,
     /// Whether the review found the account deployed.
     pub deployed: bool,
-    /// The transfer's own row: its summary, amount as typed, recipient, token and symbol.
+    /// The send's activity row: its kind and its text before the fee is named.
+    pub row: PendingKind,
     pub summary: String,
-    pub amount_text: String,
-    pub recipient: Felt,
-    pub token_address: Felt,
-    pub symbol: String,
+    /// The allowance changes the batch carries, filed once the relay accepts it.
+    pub allowances: Vec<AllowanceChange>,
+    /// The site that asked for the batch, whose relay row it is; `None` for the wallet's own.
+    pub origin: Option<String>,
 }
 
 impl Plan {
-    /// The gasless basis while this plan is a reviewed transfer, not confirmed, whose recipient
-    /// is not poisoned and whose STRK falls short of its FRI fee; `None` otherwise.
-    pub fn gasless_basis(&self) -> Option<GaslessBasis> {
-        let Kind::Transfer(transfer) = &self.kind else {
-            return None;
-        };
+    /// The gasless basis while this plan is reviewed, not confirmed, and short of STRK for its
+    /// FRI fee; `None` otherwise. `strk` is the network's STRK, whose spend by a site's batch
+    /// counts toward its shortfall (`gaslessStrkAffordability`). A transfer's recipient must not
+    /// be poisoned. A batch qualifies only when a site asked for it (`with_dapp_origin`), it
+    /// carries no proof and is no recovery, and the account is deployed: the relay cannot deploy.
+    pub fn gasless_basis(&self, strk: &Felt) -> Option<GaslessBasis> {
         let review = self.current_review()?;
         let work = &self.work;
         let fee = match (work.requires_deployment, &work.fee, &work.deploy_fee) {
@@ -59,42 +66,55 @@ impl Plan {
             (true, Some(fee), Some(deploy)) => fees::sum(fee, deploy)?,
             _ => return None,
         };
-        let call = Call {
-            contract_address: transfer.token_address,
-            entrypoint: "transfer".into(),
-            calldata: vec![
-                transfer.recipient,
-                Felt::from(transfer.amount.low),
-                Felt::from(transfer.amount.high),
-            ],
-        };
+        let deployed = work.deployed == Some(true) && !work.requires_deployment;
         let qualifies = matches!(self.stage, Stage::Reviewed)
-            // `execute_calldata` names the entrypoint (always by name); the outside execution takes
-            // a felt entrypoint as its own selector (`selector_of`). Equal for this one "transfer";
-            // a batch with felt entrypoints would need both to agree before it is widened to.
-            && execute_calldata(std::slice::from_ref(&call)) == transfer.calldata
-            && !transfer.flags.contains(&ReviewFlag::AddressPoisoning)
-            && review.affordability == FeeAffordability::Insufficient
             && fee.unit == FeeUnit::Fri
             && fee.spend != U256::ZERO;
-        qualifies.then(|| GaslessBasis {
-            call,
-            strk_fee: fee.spend,
-            deployed: work.deployed == Some(true) && !work.requires_deployment,
-            summary: transfer.summary.clone(),
-            amount_text: transfer.amount_text.clone(),
-            recipient: transfer.recipient,
-            token_address: transfer.token_address,
-            symbol: transfer.symbol.clone(),
-        })
+        let basis = match &self.kind {
+            Kind::Transfer(transfer) => {
+                let call = Call {
+                    contract_address: transfer.token_address,
+                    entrypoint: "transfer".into(),
+                    calldata: vec![
+                        transfer.recipient,
+                        Felt::from(transfer.amount.low),
+                        Felt::from(transfer.amount.high),
+                    ],
+                };
+                // `execute_calldata` names the entrypoint (always by name); the outside execution
+                // takes a felt entrypoint as its own selector (`selector_of`). Equal for this one
+                // "transfer"; `invoke_basis` checks a batch's.
+                let short = execute_calldata(std::slice::from_ref(&call)) == transfer.calldata
+                    && !transfer.flags.contains(&ReviewFlag::AddressPoisoning)
+                    && review.affordability == FeeAffordability::Insufficient;
+                short.then(|| GaslessBasis {
+                    calls: vec![call],
+                    strk_fee: fee.spend,
+                    deployed,
+                    row: PendingKind::Transfer {
+                        amount: transfer.amount_text.clone(),
+                        recipient: transfer.recipient,
+                        symbol: transfer.symbol.clone(),
+                        token_address: transfer.token_address,
+                    },
+                    summary: transfer.summary.clone(),
+                    allowances: Vec::new(),
+                    origin: None,
+                })?
+            }
+            Kind::Invoke(invoke) if deployed => invoke_basis(invoke, &fee, strk)?,
+            _ => return None,
+        };
+        qualifies.then_some(basis)
     }
 
-    /// Hands the reviewed transfer over to the gasless path, once: its basis, with the plan
-    /// closed so its STRK path can never also be confirmed (the extension's held review is
-    /// consumed the same way). `None`, and the plan untouched, when it does not qualify.
-    /// A device plan stays open for its relay signature alone (`sign_relay`).
-    pub fn take_for_gasless(&mut self) -> Option<GaslessBasis> {
-        let basis = self.gasless_basis()?;
+    /// Hands the reviewed send over to the gasless path, once: its basis, with the plan closed so
+    /// its STRK path can never also be confirmed (the extension's held review is consumed the
+    /// same way, and a failed gasless send never falls back to STRK). `None`, and the plan
+    /// untouched, when it does not qualify. A device plan stays open for its relay signature
+    /// alone (`sign_relay`).
+    pub fn take_for_gasless(&mut self, strk: &Felt) -> Option<GaslessBasis> {
+        let basis = self.gasless_basis(strk)?;
         self.stage = match self.device {
             Some(_) => Stage::Relay,
             None => Stage::Closed,
@@ -169,4 +189,31 @@ impl Plan {
             _ => Err(SendError::OutOfOrder),
         }
     }
+}
+
+/// A site's reviewed batch as the gasless path takes it: its calls exactly as signed, when STRK
+/// cannot cover the fee plus the STRK the calls spend.
+fn invoke_basis(invoke: &Invoke, fee: &FeeQuote, strk: &Felt) -> Option<GaslessBasis> {
+    let origin = invoke.dapp_origin.clone()?;
+    let short = invoke.proof.is_none()
+        && invoke.recovery.is_none()
+        && execute_calldata(&invoke.calls) == invoke.calldata
+        // `Invoke::reviewed`'s grammar admits no felt spelling, so the outside execution's
+        // selector (`selector_of`) is the one `execute_calldata` signs.
+        && invoke.calls.iter().all(|call| felt::parse(&call.entrypoint).is_none())
+        && strk_affordability(
+            &invoke.calls,
+            strk,
+            invoke.fee_balance,
+            Some((fee.spend, fee.unit)),
+        ) == FeeAffordability::Insufficient;
+    short.then(|| GaslessBasis {
+        calls: invoke.calls.clone(),
+        strk_fee: fee.spend,
+        deployed: true,
+        row: invoke.pending_kind(),
+        summary: invoke.activity_summary().to_string(),
+        allowances: invoke.allowances.clone(),
+        origin: Some(origin),
+    })
 }

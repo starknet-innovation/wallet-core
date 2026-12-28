@@ -249,6 +249,7 @@ impl Invoke {
             activity_summary: None,
             activity_asset: None,
             activity_counterparty: None,
+            dapp_origin: None,
             allowances: Vec::new(),
             fee_balance: None,
             proof: None,

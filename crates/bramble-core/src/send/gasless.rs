@@ -27,6 +27,7 @@ use wallet_core::send::types::Account;
 use wallet_core::send::u256::U256;
 use wallet_core::Felt;
 
+use super::gasless_sign::GaslessRun;
 use super::plan::TransferPlan;
 use crate::felt;
 use crate::gasless::GASLESS_POLICY;
@@ -36,6 +37,9 @@ use crate::portfolio::wire::{HttpOutcome, HttpRequest};
 use crate::wallet::WalletCore;
 
 pub(super) static POLICY: GaslessPolicy = GASLESS_POLICY;
+
+/// `resolveOriginAccount`'s refusal once a site's grant is gone; the page reads UNKNOWN_ERROR.
+const ORIGIN_NOT_CONNECTED: &str = "origin not connected";
 
 /// Why a gasless step was refused. Each is a fixed sentence (the extension's); none carries an
 /// address, an amount or reply text.
@@ -224,11 +228,38 @@ impl GaslessFee {
     }
 
     pub(super) fn core(&self) -> Result<Arc<WalletCore>, GaslessFeeError> {
+        // A plan closed since `choose` (a site's page gone) ends its gasless send too.
+        if self.plan.gasless_run() == GaslessRun::Ended {
+            return Err(GaslessFeeError::Locked);
+        }
         let core = self.plan.core.upgrade().ok_or(GaslessFeeError::Locked)?;
         match core.session_generation() {
-            Some(generation) if generation == self.plan.generation => Ok(core),
-            _ => Err(GaslessFeeError::Locked),
+            Some(generation) if generation == self.plan.generation => {}
+            _ => return Err(GaslessFeeError::Locked),
         }
+        // A site's batch: its grant must still hold (`resolveOriginAccount` before the gasless
+        // lane signs), checked as the multisig's dapp plan checks it (`still_granted`). The
+        // wallet's own transfer has no grant; a lock here is `Locked`, never the grant's refusal.
+        let Some(origin) = self.basis.origin.as_deref() else {
+            return Ok(core);
+        };
+        let granted = core
+            .with_session(false, |session| {
+                Ok(crate::dapp_multisig::still_granted(
+                    core.data_dir(),
+                    session,
+                    &self.plan.account_id,
+                    Some(origin),
+                ))
+            })
+            .map_err(|_| GaslessFeeError::Locked)?;
+        if !granted {
+            return Err(GaslessFeeError::Refused {
+                reason: ORIGIN_NOT_CONNECTED.into(),
+                retryable: false,
+            });
+        }
+        Ok(core)
     }
 }
 
@@ -257,6 +288,47 @@ impl GaslessFee {
     /// `NotFound` and nothing changed for an offer not made or a second choice; a refusal (no
     /// reference: "This token's network fee could not be checked.") ends the choice.
     pub fn choose(
+        &self,
+        offer: GaslessOffer,
+        prices: Option<PriceView>,
+        now_ms: u64,
+    ) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.choose_step(offer, prices, now_ms);
+        self.end_if_spent();
+        step
+    }
+
+    /// After a `Wait`: the execute posted again, or `Locked` (and the submission over) when the
+    /// wallet locked during the pause.
+    pub fn resume(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.resume_step();
+        self.end_if_spent();
+        step
+    }
+
+    /// Judges the outcome of the submission's last `Post`, at `now_ms`. A checked build is
+    /// signed here, in the plan's session, and its execute returned; a submitted one files its
+    /// row. Every refusal ends the submission.
+    pub fn accept_submit_reply(
+        &self,
+        outcome: HttpOutcome,
+        now_ms: u64,
+    ) -> Result<GaslessSubmitStep, GaslessFeeError> {
+        let step = self.accept_submit_step(outcome, now_ms);
+        self.end_if_spent();
+        step
+    }
+}
+
+impl GaslessFee {
+    /// A submission that is over without the relay's hash ends the plan's gasless send.
+    pub(super) fn end_if_spent(&self) {
+        if matches!(*self.stage(), Stage::Spent) {
+            self.plan.set_gasless_run(GaslessRun::Ended);
+        }
+    }
+
+    fn choose_step(
         &self,
         offer: GaslessOffer,
         prices: Option<PriceView>,
@@ -292,9 +364,7 @@ impl GaslessFee {
         self.submit_step(step, now_ms)
     }
 
-    /// After a `Wait`: the execute posted again, or `Locked` (and the submission over) when the
-    /// wallet locked during the pause.
-    pub fn resume(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
+    fn resume_step(&self) -> Result<GaslessSubmitStep, GaslessFeeError> {
         let mut stage = self.stage();
         if !matches!(*stage, Stage::Paused(..)) {
             return Err(GaslessFeeError::NotFound);
@@ -313,10 +383,7 @@ impl GaslessFee {
         })
     }
 
-    /// Judges the outcome of the submission's last `Post`, at `now_ms`. A checked build is
-    /// signed here, in the plan's session, and its execute returned; a submitted one files its
-    /// row. Every refusal ends the submission.
-    pub fn accept_submit_reply(
+    fn accept_submit_step(
         &self,
         outcome: HttpOutcome,
         now_ms: u64,
@@ -359,8 +426,10 @@ impl GaslessFee {
                     delay_ms,
                     executes,
                 } => {
-                    if executes && self.core().is_err() {
-                        break Err(GaslessFeeError::Locked);
+                    if executes {
+                        if let Err(error) = self.core() {
+                            break Err(error);
+                        }
                     }
                     if executes && delay_ms > 0 {
                         if let Stage::Submitting(round, chosen) =
@@ -377,9 +446,13 @@ impl GaslessFee {
                 // A Ledger account signs on its device, inside its plan (`gasless_sign.rs`),
                 // never through the key path; a plan cancelled since `choose` refuses there.
                 SubmitStep::Sign { .. } if self.plan.signs_on_device() => {
-                    let started = round
-                        .checked()
-                        .ok_or(GaslessFeeError::NotFound)
+                    // A site's grant is checked before the device is asked (`core`).
+                    let site = match self.basis.origin {
+                        Some(_) => self.core().map(drop),
+                        None => Ok(()),
+                    };
+                    let started = site
+                        .and_then(|()| round.checked().ok_or(GaslessFeeError::NotFound))
                         .and_then(|quote| self.relay(self.plan.sign_relay(quote)));
                     let next = started.and_then(|started| match started {
                         Ok(signature) => {
@@ -401,6 +474,8 @@ impl GaslessFee {
                     }
                 }
                 SubmitStep::Submitted(submission) => {
+                    self.plan
+                        .set_gasless_run(GaslessRun::Submitted(submission.transaction_hash));
                     // Settled even if the wallet locked meanwhile: the relay has it either way.
                     if let Some(core) = self.plan.core.upgrade() {
                         self.settle(&core, &submission);

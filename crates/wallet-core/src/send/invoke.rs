@@ -68,6 +68,8 @@ pub struct Invoke {
     pub(crate) activity_summary: Option<String>,
     pub(crate) activity_asset: Option<ActivityAsset>,
     pub(crate) activity_counterparty: Option<Felt>,
+    /// The site that asked for the batch (`with_dapp_origin`); `None` for the wallet's own.
+    pub(crate) dapp_origin: Option<String>,
     pub(crate) allowances: Vec<AllowanceChange>,
     pub(crate) fee_balance: Option<U256>,
     pub(crate) proof: Option<ProofSubmission>,
@@ -272,6 +274,7 @@ impl Invoke {
             activity_summary: None,
             activity_asset: None,
             activity_counterparty: None,
+            dapp_origin: None,
             allowances,
             fee_balance: None,
             proof: None,
@@ -360,13 +363,15 @@ impl Invoke {
     }
 
     /// The activity text of a dapp's batch: `<origin> submitted N call(s)`, N this batch's own
-    /// count and the origin as `activityOrigin` cuts it. `origin` is the one the wallet saw the
+    /// count and the origin as `activityOrigin` cuts it; the origin is kept whole, for the relay
+    /// row a gasless fee files (`plan_gasless`). `origin` is the one the wallet saw the
     /// request come from, never a name the dapp gave itself.
     #[must_use]
-    pub fn with_dapp_origin(self, origin: &str) -> Self {
+    pub fn with_dapp_origin(mut self, origin: &str) -> Self {
         let count = self.calls.len();
         let plural = if count == 1 { "" } else { "s" };
         let text = format!("{} submitted {count} call{plural}", activity_origin(origin));
+        self.dapp_origin = Some(origin.into());
         self.with_activity_summary(&text)
     }
 

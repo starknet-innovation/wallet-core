@@ -266,3 +266,14 @@ pub fn strk20_invoke_poisoned(
     let trusted: Vec<_> = trusted.iter().map(|text| felt(text)).collect();
     crate::privacy::private_invoke::poisoned(&request.actions, &felt(sender), &trusted, tokens)
 }
+
+/// Seals `plaintext` as the multisig side file under the unlocked vault's key, so the suite can
+/// write a document the core itself never would (a newer schema, a bad body).
+pub fn seal_multisig_dapp(
+    core: &crate::WalletCore,
+    plaintext: &str,
+) -> Result<(), crate::CoreError> {
+    core.with_session(false, |session| {
+        crate::dapp_multisig::seal_plain(core.data_dir(), session, plaintext.as_bytes())
+    })
+}

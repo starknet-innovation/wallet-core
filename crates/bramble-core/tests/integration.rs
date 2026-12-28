@@ -28,6 +28,7 @@ mod vault_v13_support;
 #[cfg(feature = "testing")]
 mod wallet_privacy_support;
 
+mod account_class_verify;
 mod accounts;
 mod accounts_parity;
 mod accounts_scan_mechanism;
@@ -55,6 +56,7 @@ mod create_lock_race;
 mod dapp_chain;
 mod dapp_connect_parity;
 mod dapp_connected_sites;
+mod dapp_gasless;
 mod dapp_invoke;
 mod dapp_multisig;
 mod dapp_multisig_invoke;
@@ -193,6 +195,7 @@ mod transactions_device;
 mod transactions_gateway_refusal;
 mod transactions_invoke;
 mod transactions_invoke_fee;
+mod transactions_invoke_gasless;
 mod transactions_lifecycle;
 mod transactions_not_found_parity;
 mod transactions_plan;

@@ -5,8 +5,9 @@ extension, is [PLAN.md](PLAN.md). Done items are one line each; the PR, its desc
 `git log -p docs/PLAN.md` (before 2026-12-10, when this file was split out) hold the detail.
 Update this file in the PR that changes it.
 
-Written 2026-12-08, last updated 2026-12-17 (last extension sweep: Bramble `cb33b7230`; nothing in
-`7113427e0..cb33b7230` changes the extension's behaviour, only mobile, its tests and fixtures).
+Written 2026-12-08, last updated 2026-12-22 (last extension sweep: Bramble `00fbc0a33`; nothing in
+`cb33b7230..00fbc0a33` changes the extension's behaviour, only mobile, its generators, CI and a
+`vite` bump).
 
 ## Status
 
@@ -17,9 +18,9 @@ Written 2026-12-08, last updated 2026-12-17 (last extension sweep: Bramble `cb33
 | [Parity](PLAN.md#parity) P7–P14 | done and exported | shipped (P7's kept accounts, P10, the screens for P11–P14) |
 | P8 Ledger | done and exported, no core follow-up left | shipped (#1072, #1101) |
 | P15 STRK20 | the SDK's client ported to Rust and every extension action exported; 4c's typed-data relay mechanism in (#340; no flow requests it yet); left: `CAPABILITIES`, a deposit-bearing private invoke to request it, the authorized live relay smoke | journeys merged (#1121–#1123) |
-| P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged |
+| P16 Dapp connect | core done; the STRK20 methods are A19 | browser, connect, sign, invoke, switch-chain and watch-asset cards merged; a saved multisig can be presented (#1254) |
 | P17 NFTs | done and exported | release builds while pre-launch (#1245); launch waits on legal (3.1.1) |
-| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; ships behind `pq.accounts` (decided 2026-12-16); composite signing is draft #381, held for a Krusty release that signs Falcon-512 from crates.io | not started |
+| P18 Post-quantum accounts | vault v15 reader (#353, #354), recovery's refusal (#355–#357) and the Stark signer's refusal (#371) in; ships behind `pq.accounts` (decided 2026-12-16); composite signing is draft #381 (its replay #405, stacked on it), held for a Krusty release that signs Falcon-512 from crates.io | not started |
 | [Parity audit](#parity-audit-2026-12-04) | A1–A20 done | adopts each with its pin bump |
 | 3 Extension | not started, and waits for parity; `js/package.json` is private | n/a |
 
@@ -29,9 +30,12 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.21.0` (2026-12-16,
-#370–#372, #375–#377, #379, #380, #394: P18's Stark-signer refusal, A8's `SignerLinked` replay,
-A5's pool-key cache, fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.22.0` (2026-12-22,
+#378, #396–#404, #406: the 2026-12-21 gap audit's multisig removal guards, contact keys, paid
+recipients, account class check, gasless site invokes and grant re-check, a saved multisig's NFT
+gallery, and the A10 and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
+#379, #380, #394 (P18's Stark-signer refusal, A8's `SignerLinked` replay, A5's pool-key cache,
+fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
 (2026-12-15) carried #351–#368 (the vault v15 reader, P18's recovery refusal, A21–A22's gasless
 charged fee, the STRK20 capability gate, the Shadow accounts reads and sweep, shadow-invoke review
 facts and the multisig STRK20 CallSet lifecycle); `v0.19.0` (2026-12-11) carried #329, #335–#349 (Krusty 4.2.0, wrap
@@ -40,7 +44,7 @@ code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.20.0` (Bramble #1226).
+change when they bump to it. Mobile pins `v0.21.0` (Bramble #1253).
 
 crates.io holds `0.2.2` and `0.19.0` of both crates (`0.19.0` published 2026-12-14 through
 trusted publishing). The runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on
@@ -59,22 +63,39 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile's screens for `v0.16.0` to `v0.20.0`** (Bramble): mobile pins `v0.20.0` and took every
-  shape change (Bramble #1172, #1199, #1226), gating STRK20 writes on `strk20Capabilities()`. Done:
-  A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a (#1194), A11b (#1204), A14
-  (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live Sepolia run (#1205), A18
-  (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's relay invites (#1225), and
-  the Shadow accounts balance and sweep (#1226). Left: A11c's private held tokens (no Bramble PR
-  found).
+- **Mobile's screens for `v0.16.0` to `v0.21.0`** (Bramble): mobile pins `v0.21.0` and took every
+  shape change (Bramble #1172, #1199, #1226, #1253), gating STRK20 writes on
+  `strk20Capabilities()`. Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a
+  (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live
+  Sepolia run (#1205), A18 (#1203), the multisig STRK20 screens (#1220), its share APIs and 4c's
+  relay invites (#1225), the Shadow accounts balance and sweep (#1226), and the typed STRK20
+  prior-write refusals (#1253). Left: A11c's private held tokens (no Bramble PR found).
 - **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): ported in
   `send::multisig_consumed` and `refresh_multisig`, with both fixtures copied from
   `8b3d2dbe2` and unchanged at its head `61268404e`, whose re-read of a short
   `rejected-nonce-unused` intent is ported too; held until it merges, then the fixtures README
   cites its merge commit. Its stale marks now drop `notFoundCount` in the store, as ours do.
-- **Mobile adopts `v0.21.0`** (Bramble): `CoreError` gains `Strk20PriorWriteUnresolved` (offer
-  "Unlock anyway") and `Strk20PriorWriteInFlight` (do not: unlock refuses it too), both carrying
-  the old `reason` text. Replace the multisig relay's `HELD_SCOPE` / `heldScope` substring match
-  with them and add describe arms in the same PR, or both fall through to the generic error.
+- **A site's grant is checked again before its invoke signs** (2026-12-21 gap audit): as the
+  extension's `executeInvokeApproval` (`resolveOriginAccount`), a vault account's dapp plan
+  (`TransferPlan::for_site`) now re-checks the grant at every session check and signature, as
+  the multisig's already did; a grant revoked between approval and Confirm signs nothing and the
+  page gets UNKNOWN_ERROR (163), not USER_REFUSED_OP, whether Confirm's check or the signature's
+  own hold catches it. No FFI change. *Departure*: `dapp_multisig::still_granted` refuses every
+  vault account while a multisig is presented, so presenting one after approving a vault card
+  voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
+  approval only when it names the presented multisig, so it would still sign. Fails closed; the
+  same rule already governs the vault's STRK20 and typed-data paths.
+- **Mobile adopts `v0.22.0`** (Bramble):
+  - Breaking: `remove_multisig(id, confirm_history_removal)` now refuses with `InvalidInput`
+    "Argent multisig has a pending or unresolved operation" (open intent, submission under way,
+    live STRK20 relay), and with the new `CoreError::MultisigRemovalUnconfirmed` ("confirm removal
+    of an undeployed Argent multisig", then "... of terminal Argent multisig history"). On the
+    latter, ask the person and call again with `true`; add a describe arm in the same PR. Mirrors
+    the extension's `removeMultisig`.
+  - Show the `Contact keys changed` refusal and offer remove-then-add (below).
+  - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
+    site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
+    NFT gallery (`nft_gallery` with its id).
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
@@ -100,7 +121,18 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     create.
   - Done: the fixture drift check. At Bramble `cb33b7230` (2026-12-17) every fixture here is
     byte-identical to Bramble's copy but `extension-dapp.jsonl`, which the fixtures README
-    explains (it predates #1038's regeneration; #378 recopies it).
+    explains (now copied from #1229's merge, later than that check).
+  - Done: **Contact keys stay put** (Sherlock 258). Re-saving a contact with a different
+    `publicKeyX` (as felts) or `nostrPublicKey` (any case) is refused, `Contact keys changed`;
+    relabelling, an omitted key or a key the contact lacked still saves. Apps: show the refusal and offer
+    remove-then-add, since a re-save can no longer update a key.
+  - Done: **Paid recipients in the poisoning check** (audit #163). `trusted_recipients` adds the
+    newest 50 distinct counterparties of wallet-origin activity rows on the network
+    (`activity::paid_recipients`); an unreadable log adds nothing, as in the extension.
+- **Account class check** (the extension's `wallet.verifyClassHash`, PLAN.md, Parity): new
+  export `WalletCore::verify_account_class(account_id)` → `AccountClassVerify` (`next_calls`,
+  `accept`, `restart` on the next endpoint, `finish` → `ClassVerification`). Mobile owes the
+  receive screen's alert on `Mismatch` (Bramble).
 - **M1–M3 follow-ups** (the 2026-12-09 audit's medium findings, #315, #316, #318):
   - The extension owes the M1 and M2 fixes (Bramble): a scope keeps the wallet's own rows before
     discovered ones and drops Starkscan rows dated more than an hour ahead, and a sync receipts
@@ -117,11 +149,8 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - Done: bramble-core enforces `CAPABILITIES` itself (2026-12-14). Every STRK20 write entry,
     single-signer, multisig and dapp, refuses while its capability is off, behind the apps' gating
     (PLAN.md, P15 port, *Capabilities*).
-- **`MultisigTxFailure` text** (from M18): five variants are still hand-copied in the apps'
-  `MultisigTxText.failure`. They belong in Bramble's generator (`scripts/mobile-send-copy.ts`,
-  from `review-steps-multisig.ts` and `friendly-error-copy-multisig.ts`). The core keeps a code,
-  as `SendFailureCode` does. `.locked` there reads "The wallet is locked", not the extension's "The
-  wallet is locked or unavailable. Unlock it and try again."
+- Done: **`MultisigTxFailure` text** (from M18). The apps' last hand-copied variants come from
+  Bramble's generator (Bramble #1228).
 - **M-QR**: scanning a QR code to fill the recipient, on both apps ([PLAN.md](PLAN.md), "QR scan
   for recipients"). Nothing needed here; unblocked.
 
@@ -133,9 +162,8 @@ generator (a fixture is never written by hand):
 - P16: every PR here rests on unit tests ported from the extension's own.
 - Multisig class check: Bramble's catalog to carry `ARGENT_MULTISIG_CONTRACT.compiledClassHash`;
   until then `class_declared.rs`'s literal is the pin.
-- A10: the Bramble `connect` line (a switch to the active network answers `true`, to another
-  queues a card) is being added in `scripts/mobile-parity-dapp/connect.ts`; routing it through
-  `chain::switch_chain` in `dapp_connect_parity.rs` follows.
+- A10: done. The generator is Bramble #1229 (merged as `a13f314af`; the `connect` block's switch
+  lines); `dapp_connect_parity.rs` replays them through `chain::switch_chain`.
 
 Smaller follow-ups here:
 
@@ -167,8 +195,7 @@ Scope and departures: [PLAN.md](PLAN.md#parity). Fix first (A1–A5) and missing
 - A8 Multisig refresh's next configuration: #278, `SignerLinked` read #283 (replayed by
   `multisig_signers_read_parity.rs`).
 - A9 Connected sites: #282.
-- A10 Switching to the current network: #279; the replay is draft #378, held for its generator
-  (Bramble #1229).
+- A10 Switching to the current network: #279; generator Bramble #1229, replayed by `dapp_connect_parity.rs`.
 - A11 Removing tokens and tracking held ones: A11a #301, A11b #302, A11c #328.
 - A12 The node's reason for a refusal: #288 (Bramble #1151); a refused dapp estimate's code #348.
 - A13 Activity upkeep: A13a fee backfill #289 (Bramble #1152), A13b reverted legs #294, A13c
@@ -195,6 +222,8 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
 - P4 Custom RPC, P5 Stark names, P6 Hidden accounts: done; `settings_parity.rs`,
   `stark_name_parity.rs`.
 - P7 Vault: v13 (G7b Bramble #1033), v14 #92, raised to 14 on unlock #116 (`v0.8.0`); A15.
+  G7b at 15 (Bramble `29ab4afcd`, `asV14` retired): `vault-v15.json`, `vault-v13-to-v15.json`
+  and P18's `vault-v15-pq.json` replace the v14 pair; mobile still raises v13 to 14.
 - P8 Ledger: `v0.9.0` (#101, #123, #126, #132, #135, #138), OS gate #199 (`v0.11.0`), golden
   transcripts #162 (Bramble #1061), multisig co-signing #163, gasless on device #164, Braavos
   Ledger (Bramble #1079); screens Bramble #1072, #1101.
@@ -299,8 +328,9 @@ The audit's open decisions are in [PLAN.md](PLAN.md)'s Open questions.
   feed and warnings #141, wired #152; typed data and its signing #156, #158, #160, #161; `withdraw`
   #166; `is_blocked_site` #170; chain methods #176; `wallet_watchAsset` #179; invoke #181; sign
   rows #183 (for #180; golden rows Bramble #1078); live class read #188; Ledger typed data #200;
-  the full export #202; a presented Argent multisig (`dapp_multisig*.rs`). Audit A4, A9, A10,
-  A18, A19.
+  the full export #202; a presented Argent multisig (`dapp_multisig*.rs`), whose side file is one
+  `Storage` state whether it cannot be opened or does not validate (Bramble #1254's review). Audit
+  A4, A9, A10, A18, A19.
 - Bramble: in-app browser and connect #1064, dapp generator #1066, sign card and blocked-site
   check #1069, #1070, invoke, switch-chain and watch-asset cards #1091.
 - **Owed outside this repo**: P16's generator coverage (above); a `provider` key on the app's

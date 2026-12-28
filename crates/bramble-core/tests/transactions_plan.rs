@@ -90,6 +90,40 @@ fn a_twin_of_a_saved_contact_is_refused() {
     );
 }
 
+/// `walletPaidRecipients` (audit #163): an unsaved address this wallet itself paid is trusted, so
+/// its twin is refused; a row merged from chain history (no `origin`) trusts nothing.
+#[test]
+fn a_twin_of_a_wallet_paid_recipient_is_refused_but_not_of_a_chain_row() {
+    let (dir, core) = wallet();
+    let paid = "0x0555aa7890abcdef1234567890abcdef1234567890abcdef1234567890aabbcc";
+    let seen = "0x0666aa7890abcdef1234567890abcdef1234567890abcdef1234567890ddeeff";
+    let row = |hash: &str, counterparty: &str| {
+        serde_json::json!({
+            "accountId": "SN_SEPOLIA:0x1", "counterparty": counterparty, "hash": hash,
+            "kind": "transfer", "networkId": "SN_SEPOLIA", "status": "accepted",
+            "submittedAt": 1, "summary": "Sent 1 STRK",
+        })
+    };
+    let mut wallet_row = row("0xa1", paid);
+    wallet_row["origin"] = "wallet".into();
+    let file = serde_json::json!({
+        "version": 1,
+        "scopes": { "SN_SEPOLIA:0x1": [wallet_row, row("0xa2", seen)] },
+    });
+    std::fs::write(dir.path().join("activity.v1.json"), file.to_string()).unwrap();
+    let mut node = sepolia(true);
+    let paid_twin = format!("0x555af{}bbcc", "0".repeat(54));
+    let review = reviewed(&core, &mut node, &paid_twin)
+        .current_review()
+        .unwrap();
+    assert!(review.flags.contains(&ReviewFlag::AddressPoisoning) && !review.can_confirm);
+    let seen_twin = format!("0x666af{}eeff", "0".repeat(54));
+    let review = reviewed(&core, &mut node, &seen_twin)
+        .current_review()
+        .unwrap();
+    assert!(review.flags.is_empty() && review.can_confirm, "{review:?}");
+}
+
 #[test]
 fn self_transfer_is_flagged_but_allowed() {
     let (_dir, core) = wallet();
