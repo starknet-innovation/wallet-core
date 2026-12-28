@@ -15,8 +15,10 @@ impl ActivityLog<'_> {
     /// Turns the journal row for `message_hash` into the submitted transaction `transaction`:
     /// one row, never two. A history read may have found the transaction before the relay's
     /// answer: the legs it stored give way to this row, as the extension's `entriesAfterRecord`
-    /// drops them, and only a row this wallet recorded stays. False (nothing written) when the
-    /// scope holds no such journal row.
+    /// drops them, and only a row this wallet recorded stays. The row stays `pending`, whatever a
+    /// leg said: a reverted transaction still emits its fee `Transfer`, so only a status read
+    /// settles a local row (`merge_activity`, #653). False (nothing written) when the scope holds
+    /// no such journal row.
     pub fn settle_relay(
         &mut self,
         account_id: &str,

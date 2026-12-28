@@ -121,6 +121,8 @@ fn settling_replaces_the_legs_history_found_first() {
         (rows[0].hash.as_str(), rows[0].origin.as_deref()),
         ("0x7a1ce5", Some("wallet"))
     );
+    // A leg's `accepted` proves no outcome (a revert emits its fee leg too): a status read does.
+    assert_eq!(rows[0].status, "pending");
     // The next read finds the legs again and adds none.
     assert_eq!(log.merge(SCOPE, &legs, 6).len(), 1);
 }
