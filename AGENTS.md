@@ -31,6 +31,9 @@ cargo test -p bramble-core <name>   # narrow loop while iterating
   equal `wasm-bindgen` in `Cargo.lock` (a guardrail checks every place it is written).
 - The toolchain is pinned in `rust-toolchain.toml` and repeated as `RUST_TOOLCHAIN` in each
   workflow; change them together (also checked).
+- `push`, `rust` and `all` lint beside the tests, in `target/lint` so cargo's lock on `target/`
+  does not serialise them: two lanes, each building with half the cores (`CARGO_BUILD_JOBS`
+  overrides).
 - `deny` needs network for the advisory DB. Offline, run the rest and say so.
 - A fresh worktree starts with an empty `target/`. To reuse the main checkout's build, set
   `CARGO_TARGET_DIR=<main checkout>/target` for checks and pushes. Cargo locks the shared
