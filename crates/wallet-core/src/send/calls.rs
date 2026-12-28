@@ -199,7 +199,9 @@ fn display_prefixes(canonical: &str) -> Vec<String> {
 /// every spelling keeps a padded contact from letting the attacker choose the compared window
 /// (extension audit #242).
 pub fn is_lookalike_address(candidate: &Felt, trusted: &Felt) -> bool {
-    if candidate == trusted {
+    // Different accounts can end in the same four digits only if their low sixteen bits agree;
+    // almost none do, so nothing is spelled out for the rest.
+    if candidate == trusted || candidate.to_bytes_be()[30..] != trusted.to_bytes_be()[30..] {
         return false;
     }
     let (left, right) = (felt::canonical(candidate), felt::canonical(trusted));
@@ -315,6 +317,41 @@ mod poisoning_trusted_set {
             &felt("0x555b0000000000000000000000000000000000000000000000000000000bbcd"),
             &felt(CONTACT)
         ));
+    }
+
+    /// The low-bits shortcut never changes the verdict: the rule spelled out in full, over
+    /// addresses short enough for the four-digit tail to reach the `0x`.
+    #[test]
+    fn lookalikes_are_judged_as_their_spellings_are() {
+        let spelled = |left: &Felt, right: &Felt| {
+            let (a, b) = (crate::felt::canonical(left), crate::felt::canonical(right));
+            let tail = |text: &str| text[text.len().saturating_sub(4)..].to_string();
+            left != right
+                && tail(&a) == tail(&b)
+                && display_prefixes(&a)
+                    .iter()
+                    .any(|prefix| display_prefixes(&b).contains(prefix))
+        };
+        let mut values: Vec<Felt> = [0u64, 1, 0x12, 0x112, 0x123, 0x0fff, 0x1000, 0x1123]
+            .into_iter()
+            .chain([0x1_0012, 0x1_0123, 0x5_0123, 0x1234_0123, 0x1234_0000_0123])
+            .map(Felt::from)
+            .collect();
+        values.extend([
+            felt(CONTACT),
+            felt("0x555af000000000000000000000000000000000000000000000000000000bbcc"),
+            felt("0x555b0000000000000000000000000000000000000000000000000000000bbcc"),
+            felt("0x555b0000000000000000000000000000000000000000000000000000000bbcd"),
+        ]);
+        let mut twins = 0;
+        for left in &values {
+            for right in &values {
+                let verdict = is_lookalike_address(left, right);
+                assert_eq!(verdict, spelled(left, right), "{left:#x} {right:#x}");
+                twins += usize::from(verdict);
+            }
+        }
+        assert!(twins >= 4, "{twins}");
     }
 
     #[test]
