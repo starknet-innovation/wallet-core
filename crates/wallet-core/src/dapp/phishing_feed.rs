@@ -1,8 +1,9 @@
 //! The live phishing feed: the extension's `packages/features/permissions/src/phishing-feed.ts`
-//! and its cache (`phishing-feed-cache.ts`), sans-IO. `refresh` promotes the cached list and
-//! returns the request to make when it is older than the TTL; `answer` judges the reply, keeps
-//! the last good list on any failure, and caches a new one. The bundled list in `SiteLists` is
-//! consulted apart from this, so protection never drops below it.
+//! and its cache (`phishing-feed-cache.ts`), sans-IO. `refresh` promotes the cached list, unless
+//! the one in use is newer, and returns the request to make when the list in use is older than the
+//! TTL; `answer` judges the reply, keeps the last good list on any failure, and caches a new one.
+//! The bundled list in `SiteLists` is consulted apart from this, so protection never drops below
+//! it.
 //!
 //! The wire format is `{ "blocklist": string[] }`, or MetaMask's `eth-phishing-detect`
 //! `config.json`, whose `blacklist` is read as an alias and whose other fields are ignored. Each
@@ -135,16 +136,30 @@ impl PhishingFeed {
         &self.domains
     }
 
-    /// `refresh`'s first half: promotes the cached list, then returns the request to make when
-    /// there is none or it is older than the TTL. The host makes it with no cookies, no referrer
-    /// and no redirects, and passes the outcome to `answer`.
+    /// `refresh`'s first half: promotes the cached list unless the one in use is newer, then
+    /// returns the request to make when none is in use, or it is older than the TTL or dated
+    /// after `now_ms`. The host makes it with no cookies, no referrer and no redirects, and passes
+    /// the outcome to `answer`. A fresh list whose cache write failed is written again instead.
     pub fn refresh(&mut self, storage: &dyn Storage, now_ms: f64) -> Option<HttpRequest> {
-        if let Some(cache) = self.read_cache(storage, now_ms) {
-            let fresh = now_ms - cache.fetched_at < self.policy.ttl_ms;
+        // A failed write leaves an older list in the cache: it must not replace the one in use.
+        let cache = self
+            .read_cache(storage, now_ms)
+            .filter(|cache| self.loaded_at.is_none_or(|at| cache.fetched_at >= at));
+        if let Some(cache) = cache {
             self.set(cache.domains, cache.fetched_at);
-            if fresh {
-                return None;
+            // The cache now holds the list in use, whatever an earlier write reported.
+            self.write_failed = false;
+        }
+        // A list dated after `now_ms` (the clock moved back) has no known age, so it is not fresh.
+        let fresh_since = self
+            .loaded_at
+            .filter(|at| (0.0..self.policy.ttl_ms).contains(&(now_ms - at)));
+        if let Some(fetched_at) = fresh_since {
+            if self.write_failed {
+                let domains = self.domains.iter().cloned().collect();
+                self.keep(storage, domains, fetched_at);
             }
+            return None;
         }
         Some(HttpRequest {
             method: HttpMethod::Get,
@@ -173,16 +188,7 @@ impl PhishingFeed {
             return;
         };
         self.failures = 0;
-        let cache = Cache {
-            schema_version: CACHE_SCHEMA,
-            source: self.policy.url.to_owned(),
-            fetched_at: now_ms,
-            domains,
-        };
-        self.write_failed = serde_json::to_vec(&cache)
-            .ok()
-            .is_none_or(|body| storage.write(self.policy.file, &body).is_err());
-        self.set(cache.domains, now_ms);
+        self.keep(storage, domains, now_ms);
     }
 
     /// `health`.
@@ -196,6 +202,20 @@ impl PhishingFeed {
             domains: self.domains.len(),
             stale: age.is_none_or(|age| age > self.policy.stale_after_ms),
         }
+    }
+
+    // Caches the list, recording whether that failed, and uses it either way.
+    fn keep(&mut self, storage: &dyn Storage, domains: Vec<String>, fetched_at: f64) {
+        let cache = Cache {
+            schema_version: CACHE_SCHEMA,
+            source: self.policy.url.to_owned(),
+            fetched_at,
+            domains,
+        };
+        self.write_failed = serde_json::to_vec(&cache)
+            .ok()
+            .is_none_or(|body| storage.write(self.policy.file, &body).is_err());
+        self.set(cache.domains, fetched_at);
     }
 
     fn set(&mut self, domains: Vec<String>, fetched_at: f64) {

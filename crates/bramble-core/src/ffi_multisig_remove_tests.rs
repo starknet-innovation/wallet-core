@@ -215,3 +215,96 @@ fn an_intent_stored_after_the_check_is_not_deleted_unseen() {
     );
     assert!(multisig_intents::load(core.data_dir()).unwrap().is_empty());
 }
+
+/// Seals a viewing key row for `id`, and one of another multisig, under a pool this build does
+/// not configure: every pool's row counts, and only this multisig's.
+fn hold_viewing_key(core: &WalletCore, id: &str) {
+    use crate::vault_wire::MultisigKey;
+    let chain_id = crate::felt::canonical(&crate::NetworkId::Sepolia.chain_id());
+    core.with_session(false, |session| {
+        core.commit(session, |vault| {
+            for multisig_id in [id, "SN_SEPOLIA:0xabc"] {
+                vault.kept.multisig_strk20_viewing_keys.push(MultisigKey {
+                    chain_id: chain_id.clone(),
+                    multisig_id: multisig_id.into(),
+                    pool_address: "0x456".into(),
+                    scheme: crate::vault_rules::MULTISIG_VIEWING_KEY_SCHEME.into(),
+                    viewing_key: "0x7".into(),
+                });
+            }
+            // The vault holds its rows in scope order.
+            vault
+                .kept
+                .multisig_strk20_viewing_keys
+                .sort_by(|a, b| a.multisig_id.cmp(&b.multisig_id));
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+/// The multisigs this wallet holds a viewing key for.
+fn keys_held(core: &WalletCore) -> Vec<String> {
+    core.with_session(false, |session| {
+        let rows = &session.payload.kept.multisig_strk20_viewing_keys;
+        Ok(rows.iter().map(|row| row.multisig_id.clone()).collect())
+    })
+    .unwrap()
+}
+
+/// The key comes from a throwaway phrase, so removal asks before deleting it, and the one
+/// confirmation names every other thing it deletes.
+#[test]
+fn a_held_viewing_key_needs_confirmation_that_names_what_else_goes() {
+    for (deployed, history, expected) in [
+        (
+            true,
+            false,
+            "confirm removal of an Argent multisig and its STRK20 viewing key",
+        ),
+        (
+            true,
+            true,
+            "confirm removal of an Argent multisig, its STRK20 viewing key and terminal history",
+        ),
+        (
+            false,
+            false,
+            "confirm removal of an undeployed Argent multisig and its STRK20 viewing key",
+        ),
+        (
+            false,
+            true,
+            "confirm removal of an undeployed Argent multisig and its STRK20 viewing key",
+        ),
+    ] {
+        let (_dir, core, ready) = wallet(deployed);
+        let id = ready.account_id.clone();
+        if history {
+            store(&core, &ready.marked_stale(StaleReason::Nonce));
+        }
+        hold_viewing_key(&core, &id);
+        assert_eq!(
+            reason(core.remove_multisig(id.clone(), false)),
+            (true, expected.into())
+        );
+        assert!(present(&core));
+        assert_eq!(keys_held(&core).len(), 2);
+        assert_eq!(
+            multisig_intents::load(core.data_dir()).unwrap().len(),
+            usize::from(history)
+        );
+        core.remove_multisig(id, true).unwrap();
+        assert!(!present(&core));
+        assert_eq!(keys_held(&core), ["SN_SEPOLIA:0xabc"]);
+    }
+}
+
+#[test]
+fn another_multisigs_viewing_key_asks_nothing() {
+    let (_dir, core, ready) = wallet(true);
+    hold_viewing_key(&core, "SN_SEPOLIA:0xdef");
+    core.remove_multisig(ready.account_id, false).unwrap();
+    assert!(!present(&core));
+    assert_eq!(keys_held(&core).len(), 2);
+}

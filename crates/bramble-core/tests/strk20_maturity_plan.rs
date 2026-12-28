@@ -15,10 +15,10 @@ use starknet_wallet_core::send::maturity_store::{MaturityStore, MATURITY_FILE};
 use starknet_wallet_core::send::plan::{Invoke, Kind, PendingRecord, Plan, PlanHost, SignRefusal};
 use starknet_wallet_core::send::proof_invoke::ProofSubmission;
 use starknet_wallet_core::send::review_flags::ReviewContext;
-use starknet_wallet_core::send::rpc_bodies;
 use starknet_wallet_core::send::types::{
     SendFailure, SendFailureCode as Code, SendStep, StepReply,
 };
+use starknet_wallet_core::send::{plan, rpc_bodies};
 use starknet_wallet_core::{felt, Felt, StarkSignature};
 
 use crate::plan_support::{f, Host, NOW};
@@ -474,8 +474,8 @@ impl PlanHost for NoStore<'_> {
     fn sign(&self, hash: &Felt, renew: bool) -> Result<StarkSignature, SignRefusal> {
         self.0.sign(hash, renew)
     }
-    fn record_pending(&self, record: PendingRecord) {
-        self.0.record_pending(record);
+    fn record_pending(&self, record: PendingRecord) -> plan::PendingRow {
+        self.0.record_pending(record)
     }
     fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]) {
         self.0.record_allowances(hash, changes);

@@ -1,6 +1,7 @@
 //! Removing a saved shared account (`removeMultisig` in `multisig-account-ops.ts`): refused while
-//! anything of it is under way, and held for the person's confirmation while the record is the
-//! only copy of an undeployed account's deployment or holds terminal history.
+//! anything of it is under way, and held for the person's confirmation while this wallet holds its
+//! STRK20 viewing key, or the record is the only copy of an undeployed account's deployment or
+//! holds terminal history.
 
 use wallet_core::send::multisig_intent::IntentState;
 
@@ -13,6 +14,14 @@ pub(crate) const REMOVAL_BLOCKED: &str = "Argent multisig has a pending or unres
 /// The extension's `UNDEPLOYED_REMOVAL_UNCONFIRMED`.
 pub(crate) const UNDEPLOYED_UNCONFIRMED: &str = "confirm removal of an undeployed Argent multisig";
 pub(crate) const HISTORY_UNCONFIRMED: &str = "confirm removal of terminal Argent multisig history";
+// The viewing key comes from a throwaway phrase and can never be derived again. One confirmation
+// removes everything, so each of these also names what else goes.
+pub(crate) const KEY_UNCONFIRMED: &str =
+    "confirm removal of an Argent multisig and its STRK20 viewing key";
+pub(crate) const KEY_AND_HISTORY_UNCONFIRMED: &str =
+    "confirm removal of an Argent multisig, its STRK20 viewing key and terminal history";
+pub(crate) const KEY_AND_UNDEPLOYED_UNCONFIRMED: &str =
+    "confirm removal of an undeployed Argent multisig and its STRK20 viewing key";
 
 fn unconfirmed(reason: &str) -> CoreError {
     CoreError::MultisigRemovalUnconfirmed {
@@ -30,10 +39,12 @@ impl WalletCore {
     /// submitted (submitted intents settle from their activity rows first, as `multisig_intents`
     /// does), while a submission of one of its intents is under way in this process, or while
     /// this wallet holds a proved send or unshield the relay has not accepted. Then, unless
-    /// `confirm_history_removal`, refused with `MultisigRemovalUnconfirmed`: first when the
+    /// `confirm_history_removal`, refused with `MultisigRemovalUnconfirmed`: when the
     /// record carries a deployment commitment the chain has not been seen to match (no refresh
     /// stored its `currentConfig`, which counts as undeployed, as the extension's failed read
-    /// does), else when any intent of it is stored. No network is read here.
+    /// does), else when any intent of it is stored; and whenever this wallet holds a viewing key
+    /// for it, under any pool, with a reason that names the key and whichever of those applies.
+    /// No network is read here.
     pub fn remove_multisig(
         &self,
         id: String,
@@ -66,11 +77,21 @@ impl WalletCore {
             return Err(refused(REMOVAL_BLOCKED));
         }
         if !confirm_history_removal {
-            if record.deployment.is_some() && record.current_config.is_none() {
-                return Err(unconfirmed(UNDEPLOYED_UNCONFIRMED));
-            }
-            if !intents.is_empty() {
-                return Err(unconfirmed(HISTORY_UNCONFIRMED));
+            let undeployed = record.deployment.is_some() && record.current_config.is_none();
+            let reason = match (
+                self.holds_multisig_key(&id)?,
+                undeployed,
+                intents.is_empty(),
+            ) {
+                (true, true, _) => Some(KEY_AND_UNDEPLOYED_UNCONFIRMED),
+                (true, false, false) => Some(KEY_AND_HISTORY_UNCONFIRMED),
+                (true, false, true) => Some(KEY_UNCONFIRMED),
+                (false, true, _) => Some(UNDEPLOYED_UNCONFIRMED),
+                (false, false, false) => Some(HISTORY_UNCONFIRMED),
+                (false, false, true) => None,
+            };
+            if let Some(reason) = reason {
+                return Err(unconfirmed(reason));
             }
         }
         // The intents first, and only those judged above: one stored since (a proposal, an

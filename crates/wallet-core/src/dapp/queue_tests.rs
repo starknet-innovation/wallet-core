@@ -72,6 +72,22 @@ fn at_most_eight_requests_wait_on_one_approval() {
     assert_eq!(connect(&mut queue, VICTIM, T0), Err(Refusal::QueueFull));
 }
 
+// A request that stops waiting gives its place back, and only its own: the cap still holds.
+#[test]
+fn a_request_that_leaves_makes_room_for_one_more() {
+    let mut queue = ApprovalQueue::new(LIMITS);
+    let card = connect(&mut queue, VICTIM, T0).unwrap();
+    for _ in 1..LIMITS.max_waiters {
+        connect(&mut queue, VICTIM, T0).unwrap();
+    }
+    queue.leave(&ApprovalId("unknown".into()), 1, T0);
+    assert_eq!(connect(&mut queue, VICTIM, T0), Err(Refusal::QueueFull));
+    queue.leave(&card.id, 1, T0);
+    let rejoined = connect(&mut queue, VICTIM, T0).unwrap();
+    assert_eq!((rejoined.id, rejoined.joined), (card.id, true));
+    assert_eq!(connect(&mut queue, VICTIM, T0), Err(Refusal::QueueFull));
+}
+
 // "claims requests exactly once"
 #[test]
 fn an_approval_is_claimed_once() {

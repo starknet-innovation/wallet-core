@@ -59,6 +59,13 @@ pub(crate) struct PendingStrk20 {
     work: Work,
 }
 
+impl PendingStrk20 {
+    /// Whether a private invoke's relay write was handed to the host and is unanswered.
+    pub(crate) fn dispatched(&self) -> bool {
+        matches!(&self.work, Work::Invoke(plan) if plan.dispatched())
+    }
+}
+
 #[derive(uniffi::Enum)]
 pub enum DappStrk20Reply {
     Privacy {
@@ -99,7 +106,9 @@ pub enum DappStrk20Step {
     InvokeFeeReview {
         fee: Strk20InvokeFee,
     },
-    /// POST at most once. The claim is durable and a lost reply has an unknown outcome.
+    /// POST at most once. The claim is durable and a lost reply has an unknown outcome. Always
+    /// pass the answer to `advance_strk20`, even once the page is withdrawn or the wallet locked:
+    /// it is recorded, and the account's claim on private sends is held until then.
     InvokeExecute {
         request: Strk20RelayRequest,
     },
@@ -412,9 +421,15 @@ impl DappSession {
             wipe(reply);
             return finish(Vec::new(), refused());
         };
-        let dispatched = matches!(&flight.work, Work::Invoke(plan) if plan.dispatched());
+        let dispatched = flight.dispatched();
         if !self.strk20_authorized(&flight.origin, &flight.card, false) {
-            wipe(reply);
+            // The write may land all the same: a dispatched invoke's only step left is recording
+            // the relay's answer. The site never gets the hash.
+            if dispatched {
+                let _ = self.advance_strk20_work(&mut flight, reply);
+            } else {
+                wipe(reply);
+            }
             return finish_advance(flight.waiters, refused(), dispatched);
         }
         match self.advance_strk20_work(&mut flight, reply) {
@@ -433,7 +448,7 @@ impl DappSession {
         };
         let reply = match &flight.work {
             Work::Send(plan) if plan.signatures_made() > 0 => refused(),
-            Work::Invoke(plan) if plan.dispatched() => {
+            _ if flight.dispatched() => {
                 return finish_advance(flight.waiters, refused(), true);
             }
             _ => error(WalletRpcError::user_refused_op()),

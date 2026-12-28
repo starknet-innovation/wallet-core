@@ -29,7 +29,7 @@ use starknet_wallet_core::allowances::calls::AllowanceChange;
 use starknet_wallet_core::send::escape::PendingChangeKind;
 use starknet_wallet_core::send::judge::{Observation, TxStatus};
 use starknet_wallet_core::send::plan::{
-    Invoke, Kind, PendingKind, PendingRecord, Plan, PlanHost, SignRefusal,
+    Invoke, Kind, PendingKind, PendingRecord, PendingRow, Plan, PlanHost, SignRefusal,
 };
 use starknet_wallet_core::send::recovery::{Recovery, RecoveryRefusal};
 use starknet_wallet_core::send::types::{SendFailureCode, SendStep, StepReply};
@@ -68,8 +68,9 @@ impl PlanHost for Host {
         self.signed.borrow_mut().push((*hash, signature.clone()));
         Ok(signature)
     }
-    fn record_pending(&self, record: PendingRecord) {
+    fn record_pending(&self, record: PendingRecord) -> PendingRow {
         self.records.borrow_mut().push(record);
+        PendingRow::Created
     }
     fn record_allowances(&self, _hash: &Felt, _changes: &[AllowanceChange]) {}
     fn observe(&self, _hash: &Felt, _observation: Observation) -> Option<TxStatus> {

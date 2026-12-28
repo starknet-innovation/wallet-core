@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroizing;
 
 use crate::account_catalog::AccountFamily;
-use crate::account_store::{self, PayloadSnapshot, VaultPayload};
+use crate::account_store::{self, VaultPayload};
 use crate::clock::{ClockReading, HostClock};
 use crate::container::{self, Dek, Randomness, StoredVault, VaultFile};
 use crate::files::{storage, Directory};
@@ -151,8 +151,9 @@ impl WalletCore {
     /// A v13 vault is first raised to 14 and written back, as the extension's unlock does
     /// (`schema/migrations.ts`, the `fromVersion: 13` step: the version alone, no provenance
     /// inferred; `schema/store-migration.ts`'s `readMigratedVault` writes it back before the
-    /// vault is used). The write is `persist_payload`'s single atomic file, so a failure leaves
-    /// the v13 vault on disk and the unlock fails, as the extension's does.
+    /// vault is used). The write is one atomic file, so a failure leaves a whole vault on disk (the
+    /// v13 one, or the raised one when only its sync failed) and the unlock fails, as the
+    /// extension's does.
     pub(crate) fn install(&self, epoch: u64, mut opened: Opened) -> Result<(), CoreError> {
         let now = self.now();
         let mut session = self.lock_session();
@@ -171,7 +172,8 @@ impl WalletCore {
         if opened.payload.schema_version < PROVENANCE_SCHEMA {
             opened.payload.schema_version = PROVENANCE_SCHEMA;
             let slot = &opened.container.password_slot;
-            self.reseal(&opened.dek, slot, &opened.payload)?;
+            self.reseal(&opened.dek, slot, &opened.payload)
+                .map_err(|unsaved| unsaved.error)?;
         }
         public_store::load_preferences(&self.data_dir, &mut opened.payload)?;
         *session = Some(Session {
@@ -207,39 +209,6 @@ impl WalletCore {
             None if self.vault_path().exists() => Err(CoreError::Locked),
             None => Err(CoreError::NoWallet),
         }
-    }
-
-    /// Writes what moved since `before`: the preferences file, and the vault, re-sealed under
-    /// its DEK (no KDF) with the file's slots kept. Every mutation today moves one or the other,
-    /// so each write is one atomic file and a failed write leaves the disk as `before`. Were both
-    /// to move, the preferences go first: their failure changes nothing on disk, and a vault
-    /// failure after them leaves names for accounts the vault lacks, which loading drops. Checks
-    /// every structural invariant first, so a write can never store a payload `open` would refuse.
-    pub(crate) fn persist_payload(
-        &self,
-        session: &mut Session,
-        before: &PayloadSnapshot,
-    ) -> Result<(), CoreError> {
-        account_store::check_consistent(&session.payload)?;
-        if session.payload.preferences_changed(before) {
-            public_store::save_preferences(&self.data_dir, &session.payload)?;
-        }
-        if !session.payload.vault_changed(before) {
-            return Ok(());
-        }
-        self.reseal(&session.dek, &session.password_slot, &session.payload)
-    }
-
-    /// Re-seals `payload` at its schema under `dek` (no KDF) into the file on disk, one atomic
-    /// write with the file's slots kept; refuses a file whose passphrase slot is not `slot`.
-    fn reseal(&self, dek: &Dek, slot: &Envelope, payload: &VaultPayload) -> Result<(), CoreError> {
-        let json = vault_v13::encode(payload)?;
-        let _file = self.lock_file();
-        let base = match self.read_vault()? {
-            StoredVault::Container(file) if file.password_slot == *slot => *file,
-            _ => return Err(storage("vault changed on disk")),
-        };
-        self.write_vault(&base.with_payload(dek, payload.schema_version, &json)?)
     }
 
     /// The app-private directory the vault and the public metadata files live in.

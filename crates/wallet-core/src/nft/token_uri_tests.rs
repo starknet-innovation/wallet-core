@@ -240,6 +240,19 @@ fn a_byte_array_is_bounded_and_decodes_bytes_as_latin1() {
 }
 
 #[test]
+fn a_legacy_uri_is_read_under_the_largest_bound() {
+    // One piece, "http", through the public read: a bound of `usize::MAX` must not overflow.
+    let contract = crate::felt::parse(CONTRACT).unwrap();
+    for max in [MAX, usize::MAX] {
+        let read = TokenUriRead::new(contract, U256::from_u128(1), max).unwrap();
+        let reply = ["0x1".to_string(), hex(b"http")];
+        let (step, seen) = drive(read, |id, _| result(id, &reply));
+        assert_eq!(step, ReadStep::Done("http".into()), "{max}");
+        assert_eq!(seen, ["token_uri"], "{max}");
+    }
+}
+
+#[test]
 fn refuses_a_zero_contract() {
     assert!(TokenUriRead::new(Felt::ZERO, U256::ZERO, MAX).is_err());
 }
