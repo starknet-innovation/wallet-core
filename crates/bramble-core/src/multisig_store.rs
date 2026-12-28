@@ -5,11 +5,13 @@
 //! did not all resolve to Stark keys. It never feeds `currentConfig`, and an export drops it.
 
 use std::path::Path;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use wallet_core::accounts::multisig_records;
 
 use crate::networks::NetworkId;
+use crate::wallet::guard;
 use crate::{multisig_constants, public_store, CoreError};
 
 pub use wallet_core::accounts::multisig_records::{
@@ -40,12 +42,26 @@ fn unreadable() -> CoreError {
 }
 
 /// `isArgentMultisigRecord` on the pinned class and name limit.
+///
+/// Checking a deployment derives its address, and with a multisig presented every request a site
+/// makes reads the registry, so the records that last passed are remembered. Only an equal record
+/// is taken as checked: the verdict depends on nothing else, and a record is public data.
 pub fn is_record(record: &Record) -> bool {
-    multisig_records::is_record(
-        record,
-        multisig_constants::argent_multisig_class(),
-        multisig_constants::get().limits.name_length,
-    )
+    static PASSED: Mutex<Vec<Record>> = Mutex::new(Vec::new());
+    if guard(&PASSED).contains(record) {
+        return true;
+    }
+    let limits = &multisig_constants::get().limits;
+    let class = multisig_constants::argent_multisig_class();
+    let ok = multisig_records::is_record(record, class, limits.name_length);
+    if ok {
+        let mut passed = guard(&PASSED);
+        if passed.len() >= limits.multisigs {
+            passed.remove(0);
+        }
+        passed.push(record.clone());
+    }
+    ok
 }
 
 /// `isMultisigName` on Bramble's name limit.
@@ -316,5 +332,56 @@ mod tests {
             load(dir.path()).unwrap().records[0].current_config,
             Some(one)
         );
+    }
+
+    /// A record that passed is remembered; one that differs from it anywhere is checked afresh.
+    #[test]
+    fn a_remembered_record_admits_only_its_equal() {
+        let predicted = crate::argent_multisig::predict(
+            &crate::argent_multisig::ArgentMultisigConfig {
+                threshold: 1,
+                signer_public_keys: vec!["0x111".into(), "0x222".into()],
+            },
+            "0x7",
+        )
+        .unwrap();
+        let good = Record {
+            address: predicted.address.clone(),
+            id: format!("SN_SEPOLIA:{}", predicted.address),
+            deployment: Some(Deployment {
+                salt: predicted.salt,
+                signer_public_keys: predicted.config.signer_public_keys,
+                threshold: 1,
+            }),
+            ..record(None, None)
+        };
+        let edited = |edit: fn(&mut Record)| {
+            let mut other = good.clone();
+            edit(&mut other);
+            other
+        };
+        let bad = [
+            edited(|r| r.deployment.as_mut().unwrap().salt = "0x8".into()),
+            edited(|r| r.deployment.as_mut().unwrap().threshold = 2),
+            edited(|r| r.address = "0x123".into()),
+            edited(|r| r.class_hash = "0x1".into()),
+            edited(|r| r.name = Some(String::new())),
+        ];
+        for _ in 0..2 {
+            assert!(is_record(&good));
+            assert!(!bad.iter().any(is_record));
+        }
+        // Edited on disk after it loaded, the registry is judged again and refused.
+        let dir = tempfile::tempdir().unwrap();
+        upsert_setup(dir.path(), good.clone()).unwrap();
+        assert!(load(dir.path()).is_ok());
+        let path = dir.path().join(public_store::MULTISIGS);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let salt = r#""salt":"0x7""#;
+        assert!(text.contains(salt));
+        std::fs::write(&path, text.replace(salt, r#""salt":"0x8""#)).unwrap();
+        assert!(load(dir.path()).is_err());
+        std::fs::write(&path, text).unwrap();
+        assert!(load(dir.path()).is_ok());
     }
 }
