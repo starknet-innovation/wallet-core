@@ -1,6 +1,6 @@
 //! A proof-bearing write answered by a JSON-RPC error that is no refusal: one with no numeric
-//! code, or DUPLICATE_TX (59). The extension reads both as an unknown outcome
-//! (`runRpcBroadcast`): the write may have gone, so the maturity journal stays for a later resolution, never restored as a refusal would be.
+//! code, or DUPLICATE_TX (59). Either way the write may have gone, so its outcome is unknown and
+//! the maturity journal stays for a later resolution, never restored as a refusal would be.
 
 use serde_json::json;
 use starknet_wallet_core::felt;
