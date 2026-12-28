@@ -31,7 +31,7 @@ const RELEASES: [&str; 2] = [
 ];
 const GET_SIGNERS: &str = "0x2b8faca80de28f81027b46c4f3cb534c44616e721ae9f1e96539c6b54a1d932";
 
-fn finds() -> Vec<Value> {
+pub(crate) fn finds() -> Vec<Value> {
     include_str!("fixtures/extension-address-import.jsonl")
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())

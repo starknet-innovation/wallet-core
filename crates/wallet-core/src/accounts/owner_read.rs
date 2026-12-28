@@ -150,6 +150,11 @@ impl OwnerRead {
         ))
     }
 
+    /// The first id this read has not used, for requests the caller sends the same source after it.
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
     /// Judges the reply to the pending request; an empty body (the host's failed POST) is
     /// unreadable. A body for another id is refused and changes nothing.
     pub fn accept_response(&mut self, id: u64, body: &str) -> Result<(), Error> {
