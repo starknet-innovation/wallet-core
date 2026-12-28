@@ -34,6 +34,9 @@ impl DappSession {
     /// A card another page of the same site still waits on stays. Request ids must be unique
     /// across the host's pages.
     ///
+    /// A private invoke whose relay write was already handed out stays, unanswered, until
+    /// `advance_strk20` takes the relay's answer (or `cancel_strk20`), so the write is recorded.
+    ///
     /// A request answered `Read` is dropped too: `answer_read` then refuses it.
     ///
     /// Only a request already answered `Pending` is held, so only that one can be withdrawn: a
@@ -68,6 +71,10 @@ impl DappSession {
             flight
                 .waiters
                 .retain(|waiter| !request_ids.contains(&waiter.request_id));
+            // Its relay write may land: kept for the answer, which records it.
+            if flight.dispatched() {
+                return true;
+            }
             !flight.waiters.is_empty()
         });
         let mut emptied = Vec::new();
