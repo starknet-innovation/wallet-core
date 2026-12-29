@@ -30,10 +30,13 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.22.0` (2026-12-22,
-#378, #396–#404, #406: the 2026-12-21 gap audit's multisig removal guards, contact keys, paid
-recipients, account class check, gasless site invokes and grant re-check, a saved multisig's NFT
-gallery, and the A10 and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.23.0` (2026-12-29,
+#408–#427: Krusty 4.3.0 with the merkle roots and string hashes on the sign card, and fixes for
+resends, duplicate transactions, refused gasless sends, relay writes, saves whose sync failed, the
+phishing cache and a multisig's viewing key at removal); `v0.22.0` (2026-12-22) carried #378,
+#396–#404, #406 (the 2026-12-21 gap audit's multisig removal guards, contact keys, paid recipients, account
+class check, gasless site invokes and grant re-check, a saved multisig's NFT gallery, and the A10
+and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
 #379, #380, #394 (P18's Stark-signer refusal, A8's `SignerLinked` replay, A5's pool-key cache,
 fixture recopies and typed STRK20 prior-write refusals); `v0.20.0`
 (2026-12-15) carried #351–#368 (the vault v15 reader, P18's recovery refusal, A21–A22's gasless
@@ -44,7 +47,7 @@ code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.21.0` (Bramble #1253).
+change when they bump to it. Mobile pins `v0.22.0` (Bramble #1260).
 
 crates.io holds `0.2.2` and `0.19.0` of both crates (`0.19.0` published 2026-12-14 through
 trusted publishing). The runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on
@@ -63,7 +66,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile's screens for `v0.16.0` to `v0.21.0`** (Bramble): mobile pins `v0.21.0` and took every
+- **Mobile's screens for `v0.16.0` to `v0.21.0`** (Bramble): mobile took every
   shape change (Bramble #1172, #1199, #1226, #1253), gating STRK20 writes on
   `strk20Capabilities()`. Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a
   (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live
@@ -103,23 +106,25 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
   approval only when it names the presented multisig, so it would still sign. Fails closed; the
   same rule already governs the vault's STRK20 and typed-data paths.
-- **Mobile adopts `v0.22.0`** (Bramble #1260, open: takes the bump, the removal guards and the contact
-  key refusal, not the three under "New to wire"):
-  - Breaking: `remove_multisig(id, confirm_history_removal)` now refuses with `InvalidInput`
-    "Argent multisig has a pending or unresolved operation" (open intent, submission under way,
-    live STRK20 relay), and with the new `CoreError::MultisigRemovalUnconfirmed` ("confirm removal
-    of an undeployed Argent multisig", then "... of terminal Argent multisig history"). On the
-    latter, ask the person and call again with `true`; add a describe arm in the same PR. Mirrors
-    the extension's `removeMultisig`.
-  - Show the `Contact keys changed` refusal and offer remove-then-add (below).
-  - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
-    site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
-    NFT gallery (`nft_gallery` with its id).
-- **Removing a multisig asks before deleting its viewing key**: the key can never be derived again,
-  so `remove_multisig` without confirmation refuses while the vault holds one, with three new
-  `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. No FFI
-  change. Mobile, at the bump that carries it: show the reason through `friendlyError` (its table
-  has the three sentences), then call again with `true`.
+- **Mobile still to wire from `v0.22.0`** (Bramble #1260 took the bump, the removal guards and the
+  `Contact keys changed` refusal): the receive screen's alert (`verify_account_class`, below); fee
+  offers on a site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved
+  multisig's NFT gallery (`nft_gallery` with its id).
+- **Mobile adopts `v0.23.0`** (Bramble). No FFI signature change:
+  - Removing a multisig asks before deleting its viewing key, which can never be derived again:
+    `remove_multisig` without confirmation refuses while the vault holds one, with three new
+    `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. Show the
+    reason through `friendlyError` (Bramble #1268 adds the three sentences), then call again with
+    `true`.
+  - Re-read state after a `Storage` error: a save whose file landed but whose sync failed is now in
+    force at once, not from the next restart.
+  - Always pass a STRK20 relay write's answer to `advance_strk20`, even after a withdrawal, a lock
+    or a revoked grant ([dapp-host.md](dapp-host.md)).
+  - A resend refused by the gateway, or a node's DUPLICATE_TX (59), ends outcome-unknown and names
+    the hash: show it as pending, not as not sent.
+  - Take it only on a Bramble with #1267 (merged 2026-12-29): a gasless send the gateway refused
+    now drops its activity row, and before #1267 Android could post a body twice and report only
+    the second answer.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.

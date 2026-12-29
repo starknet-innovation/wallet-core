@@ -157,9 +157,19 @@ impl PlanHost for TransferPlan {
     }
 
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus> {
-        let core = self.core.upgrade()?;
+        self.try_observe(hash, observation).ok().flatten()
+    }
+
+    fn try_observe(
+        &self,
+        hash: &Felt,
+        observation: Observation,
+    ) -> Result<Option<TxStatus>, wallet_core::Error> {
+        let Some(core) = self.core.upgrade() else {
+            return Ok(None);
+        };
         with_log(&core.data_dir, |log| {
-            log.observe(&self.account_id, hash, observation)
+            log.try_observe(&self.account_id, hash, observation)
         })
     }
 

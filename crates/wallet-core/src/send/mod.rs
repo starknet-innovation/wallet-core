@@ -35,6 +35,7 @@ pub mod multisig_stale;
 mod multisig_submit_plan;
 pub mod node_rejection;
 pub mod plan;
+mod plan_ahead;
 pub mod plan_authorize;
 mod plan_confirm;
 mod plan_deploy;

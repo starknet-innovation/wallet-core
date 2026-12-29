@@ -309,10 +309,10 @@ fn the_conditional_releases_touch_only_their_own_marker() {
 }
 
 #[test]
-fn eviction_drops_other_scopes_earliest_settled_rows_and_never_the_write() {
+fn writes_past_the_legacy_cap_preserve_prior_blocks_and_guards() {
     let memory = Memory::default();
     let store = MaturityStore::new(&memory);
-    // A pending receipt, a floor and a marker first, then settled rows up to the cap.
+    // A pending receipt, a floor and a marker first, then settled rows up to the old cap.
     store.write(&other(1), Some(&submitted(1, None))).unwrap();
     let floor = MaturityRecord::Released { accepted_block: 1 };
     store.write(&other(2), Some(&floor)).unwrap();
@@ -324,18 +324,14 @@ fn eviction_drops_other_scopes_earliest_settled_rows_and_never_the_write() {
     }
     assert_eq!(stored(&memory).as_array().unwrap().len(), MAX_RECORDS);
     store.write(&scope(), Some(&submitted(7, Some(7)))).unwrap();
-    assert_eq!(stored(&memory).as_array().unwrap().len(), MAX_RECORDS);
-    assert_eq!(
-        store.read(&other(4)).unwrap(),
-        None,
-        "the earliest settled row goes"
-    );
+    assert_eq!(stored(&memory).as_array().unwrap().len(), MAX_RECORDS + 1);
+    assert_eq!(store.read(&other(4)).unwrap(), Some(submitted(4, Some(4))));
     for guard in 1..=3 {
         assert!(store.read(&other(guard)).unwrap().is_some());
     }
     assert_eq!(store.read(&scope()).unwrap(), Some(submitted(7, Some(7))));
 
-    // With nothing else settled, the list exceeds the cap rather than drop a guard or the write.
+    // A new settled row also survives a full journal of guards.
     let memory = Memory::default();
     let store = MaturityStore::new(&memory);
     for account in 1..=cap {
@@ -431,4 +427,51 @@ fn the_refusals_read_as_the_extensions_messages() {
         MaturityRefusal::wait_exceeded(1_500),
         MaturityRefusal::WaitExceeded(2)
     );
+}
+
+#[test]
+fn duplicate_scope_refuses_reads_and_writes_until_explicit_unlock() {
+    let memory = Memory::default();
+    let store = MaturityStore::new(&memory);
+    let live = Arc::new(LiveSends::default());
+    let _other = live.claim(&other(1)).unwrap();
+    let floor = row(json!({"state":"released","acceptedBlock":1}));
+    for second in [
+        row(json!({"state":"released","acceptedBlock":3})),
+        row(json!({"state":"submitting"})),
+    ] {
+        let rows = json!([floor, mainnet_floor("0x1"), second]);
+        put(&memory, rows.clone());
+        assert_eq!(store.read(&scope()), Err(StoreError::Unreadable));
+        assert_eq!(store.write(&scope(), None), Err(StoreError::Unreadable));
+        assert_eq!(stored(&memory), rows);
+        assert_eq!(release_pending_write(&memory, &live, &scope()), Ok(true));
+        assert_eq!(stored(&memory), json!([mainnet_floor("0x1")]));
+    }
+}
+
+#[test]
+fn whole_file_unlock_waits_for_other_live_claims() {
+    let memory = Memory::default();
+    let live = Arc::new(LiveSends::default());
+    let store = MaturityStore::new(&memory);
+    store.write(&scope(), Some(&signed(123))).unwrap();
+    let mut rows = stored(&memory);
+    rows.as_array_mut().unwrap().push(json!({}));
+    for bytes in [serde_json::to_vec(&rows).unwrap(), b"broken".to_vec()] {
+        memory
+            .0
+            .borrow_mut()
+            .insert(MATURITY_FILE.into(), bytes.clone());
+        let claim = live.claim(&scope()).unwrap();
+        let before = memory.0.borrow().clone();
+        assert_eq!(
+            release_pending_write(&memory, &live, &other(2)),
+            Err(MaturityRefusal::Unresolved)
+        );
+        assert_eq!(*memory.0.borrow(), before);
+        drop(claim);
+        assert_eq!(release_pending_write(&memory, &live, &other(2)), Ok(true));
+        assert_eq!(memory.0.borrow()[UNREADABLE_FILE], bytes);
+    }
 }

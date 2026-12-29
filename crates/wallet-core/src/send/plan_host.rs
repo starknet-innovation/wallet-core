@@ -44,6 +44,15 @@ pub trait PlanHost {
     fn record_allowances(&self, hash: &Felt, changes: &[AllowanceChange]);
     /// Merges a status observation into the record for `hash`; its settled status, if recorded.
     fn observe(&self, hash: &Felt, observation: Observation) -> Option<TxStatus>;
+    /// A failed save must not take the fallback for an untracked hash. Hosts with fallible
+    /// storage override this to report a write failure separately from a missing row.
+    fn try_observe(
+        &self,
+        hash: &Felt,
+        observation: Observation,
+    ) -> Result<Option<TxStatus>, crate::Error> {
+        Ok(self.observe(hash, observation))
+    }
     /// Whether the record for `hash` still wants the fee its receipt reports (`wantsFee`: this
     /// wallet's row, no fee yet, an outcome with a receipt). A host that keeps no fee says no.
     fn wants_fee(&self, _hash: &Felt) -> bool {

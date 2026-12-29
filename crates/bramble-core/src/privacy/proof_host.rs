@@ -119,6 +119,11 @@ pub(super) fn public_rpc(
     purpose: Strk20ProofPurpose,
     deadline_ms: u64,
 ) -> Strk20ProofStep {
+    // Spend reviews, shadow commitments and proof preparations start their
+    // own reads with a chain check outside the exported balance plan.
+    if matches!(purpose, Strk20ProofPurpose::ChainId) {
+        config::start_read();
+    }
     Strk20ProofStep::Rpc {
         id,
         body,

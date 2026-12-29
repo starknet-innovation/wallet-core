@@ -295,3 +295,93 @@ fn only_the_newest_fee_estimate_is_written() {
     assert!(!queue.update_fee(&second, T0, |card| *card = "late".into()));
     assert_eq!(queue.begin_fee_estimate(&id, T0), None);
 }
+
+#[test]
+fn list_orders_by_arrival_and_preserves_ties_when_preparation_finishes_out_of_order() {
+    let mut queue = ApprovalQueue::new(LIMITS);
+    let slow = queue.reserve(VICTIM, T0).unwrap();
+    let fast = queue.reserve(NEWCOMER, T0 + 1).unwrap();
+    let fast_card = queue
+        .enqueue(NEWCOMER, None, "fast", T0 + 2, Some(T0 + 1))
+        .unwrap()
+        .unwrap();
+    queue.release(fast);
+    let slow_card = queue
+        .enqueue(VICTIM, None, "slow", T0 + 3, Some(T0))
+        .unwrap()
+        .unwrap();
+    queue.release(slow);
+    let tied = queue
+        .enqueue(VICTIM, None, "tie", T0 + 4, Some(T0 + 1))
+        .unwrap()
+        .unwrap();
+    let ids: Vec<_> = queue.list(T0 + 4).iter().map(|card| &card.id).collect();
+    assert_eq!(ids, [&slow_card.id, &fast_card.id, &tied.id]);
+}
+
+#[test]
+fn a_direct_request_cannot_take_another_sites_reserved_place() {
+    let mut queue = ApprovalQueue::new(QueueLimits {
+        max_pending: 2,
+        ..LIMITS
+    });
+    connect(&mut queue, &site(0), T0).unwrap();
+    let held = queue.reserve(VICTIM, T0).unwrap();
+    assert_eq!(
+        invoke(&mut queue, NEWCOMER, T0 + 1),
+        Err(Refusal::QueueFull)
+    );
+    assert!(connect(&mut queue, &site(0), T0 + 1).unwrap().joined);
+    invoke(&mut queue, VICTIM, T0 + 2).unwrap();
+    queue.release(held);
+    assert_eq!(queue.list(T0 + 2).len(), 2);
+    assert!(queue.take_dropped().is_empty());
+}
+
+#[test]
+fn same_site_preparations_can_finish_in_reverse_order_without_losing_a_place() {
+    let mut queue = ApprovalQueue::new(QueueLimits {
+        max_pending: 2,
+        max_per_origin: 2,
+        ..LIMITS
+    });
+    let first = queue.reserve(VICTIM, T0).unwrap();
+    let second = queue.reserve(VICTIM, T0 + 1).unwrap();
+    // Two promises alone cannot supply an eviction victim.
+    assert_eq!(
+        queue.reserve(NEWCOMER, T0 + 1).unwrap_err(),
+        Refusal::QueueFull
+    );
+    assert_eq!(
+        invoke(&mut queue, NEWCOMER, T0 + 1),
+        Err(Refusal::QueueFull)
+    );
+    invoke(&mut queue, VICTIM, T0 + 2).unwrap();
+    assert_eq!(queue.can_admit(VICTIM, T0 + 2), Err(Refusal::SiteFull));
+    queue.release(second);
+    assert_eq!(
+        invoke(&mut queue, NEWCOMER, T0 + 3),
+        Err(Refusal::QueueFull)
+    );
+    invoke(&mut queue, VICTIM, T0 + 4).unwrap();
+    queue.release(first);
+    assert_eq!(queue.list(T0 + 4).len(), 2);
+    assert!(queue.take_dropped().is_empty());
+}
+
+#[test]
+fn fair_replacement_evicts_a_card_without_spending_a_reservation() {
+    let mut queue = ApprovalQueue::new(QueueLimits {
+        max_pending: 3,
+        ..LIMITS
+    });
+    let first = invoke(&mut queue, VICTIM, T0).unwrap();
+    invoke(&mut queue, VICTIM, T0).unwrap();
+    let held = queue.reserve(NEWCOMER, T0).unwrap();
+    invoke(&mut queue, &site(0), T0).unwrap();
+    assert_eq!(queue.take_dropped(), [first.id]);
+    invoke(&mut queue, NEWCOMER, T0).unwrap();
+    queue.release(held);
+    assert_eq!(queue.list(T0).len(), 3);
+    assert!(queue.take_dropped().is_empty());
+}

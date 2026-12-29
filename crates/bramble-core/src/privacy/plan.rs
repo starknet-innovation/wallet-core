@@ -170,7 +170,11 @@ impl PrivacyReadPlan {
             plan.close();
             return Err(PrivacyError::Locked);
         }
+        let starting = matches!(reply, PrivacyReply::Start { .. });
         let mut result = plan.advance(self, reply).map_err(PrivacyError::from)?;
+        if starting {
+            super::config::start_read();
+        }
         if !key_held() {
             plan.close();
             return Err(PrivacyError::Locked);

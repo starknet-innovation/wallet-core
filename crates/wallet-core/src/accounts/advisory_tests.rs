@@ -211,3 +211,18 @@ fn the_own_viewing_key_is_the_public_half_of_the_scoped_key() {
     );
     assert!(ready.is_err());
 }
+
+#[test]
+fn only_pool_key_reads_require_a_nonzero_pool() {
+    assert!(request(1, Read::PoolKey, &KEY, &Felt::ZERO).is_none());
+    for (read, pool, target) in [
+        (Read::PoolKey, Felt::from(123u8), "0x7b"),
+        (Read::Owner, Felt::ZERO, "0x77"),
+    ] {
+        let req = request(42, read, &KEY, &pool).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&req.body).unwrap();
+        assert_eq!(body["params"]["request"]["contract_address"], target);
+        assert_eq!(body["id"], 42);
+        assert!(req.optional);
+    }
+}

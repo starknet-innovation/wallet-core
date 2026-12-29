@@ -325,3 +325,148 @@ fn an_unreadable_store_fetches_nothing_and_is_read_again() {
     assert!(client.refresh(&storage, NOW, true).is_none());
     assert!(client.refresh(&storage, NOW, true).is_some());
 }
+
+#[test]
+fn cached_snapshots_recheck_the_issue_time_and_keep_kills_on_clock_rollback() {
+    let storage = Memory::default();
+    let mut client = FlagClient::new(policy());
+    let flags = r#"{"test.local":{"enabled":false},"test.toggle":{"enabled":true}}"#;
+    let reply = answered(Some(document(flags, 6)));
+    assert_eq!(client.answer(&storage, &reply, NOW), "accepted");
+
+    let boundary = NOW - DAY - 300_000.0;
+    let snapshot =
+        |c: &mut FlagClient, time| c.snapshot_drawing(&storage, None, None, time, || Some(42));
+    let current = snapshot(&mut client, boundary);
+    assert_eq!(current.source, FlagSource::Remote);
+    assert_eq!(current.sequence, Some(6));
+    assert!(current.flags.contains(&("test.toggle".into(), true)));
+
+    // A cached document and a fresh read must agree just outside the tolerated skew.
+    let early = boundary - 1.0;
+    let stale = snapshot(&mut client, early);
+    assert_eq!(stale, snapshot(&mut FlagClient::new(policy()), early));
+    assert_eq!(stale.source, FlagSource::Bundled);
+    assert_eq!(stale.sequence, None);
+    assert_eq!(stale.killed, ["test.local"]);
+    assert_eq!(
+        stale.flags.iter().map(|(_, v)| *v).collect::<Vec<_>>(),
+        [true, false, false]
+    );
+    assert_eq!(snapshot(&mut client, boundary), current);
+}
+
+#[test]
+fn a_reloaded_document_stays_subject_to_both_time_bounds() {
+    let storage = Memory::default();
+    let reply = answered(Some(document("{}", 5)));
+    assert_eq!(
+        FlagClient::new(policy()).answer(&storage, &reply, NOW),
+        "accepted"
+    );
+    let mut client = FlagClient::new(policy());
+    let mut source = |time| {
+        client
+            .snapshot_drawing(&storage, None, None, time, || None)
+            .source
+    };
+    assert_eq!(source(NOW), FlagSource::Remote);
+    assert_eq!(source(NOW - DAY - 300_001.0), FlagSource::Bundled);
+    assert_eq!(source(NOW + 30.0 * DAY - 1.0), FlagSource::Remote);
+    assert_eq!(source(NOW + 30.0 * DAY), FlagSource::Bundled);
+}
+
+fn shared_snapshot(client: &mut FlagClient, storage: &Memory) -> FlagSnapshot {
+    client.snapshot_drawing(storage, None, None, NOW + 10.0, || Some(42))
+}
+
+#[test]
+fn delayed_or_failed_answers_preserve_another_clients_newer_document() {
+    let newer = answered(Some(document(r#"{"test.toggle":{"enabled":true}}"#, 6)));
+    let older = answered(Some(document(r#"{"test.toggle":{"enabled":false}}"#, 5)));
+    for (outcome, expected) in [(older, "rollback"), (answered(None), "unreachable")] {
+        let storage = Memory::default();
+        let mut first = FlagClient::new(policy());
+        let mut delayed = FlagClient::new(policy());
+        assert!(delayed.refresh(&storage, NOW, true).is_some());
+        assert!(first.refresh(&storage, NOW + 1.0, true).is_some());
+        assert_eq!(first.answer(&storage, &newer, NOW + 2.0), "accepted");
+        let current = shared_snapshot(&mut first, &storage);
+        assert_eq!(current.sequence, Some(6));
+        assert_eq!(delayed.answer(&storage, &outcome, NOW + 3.0), expected);
+        assert_eq!(shared_snapshot(&mut delayed, &storage), current);
+        assert_eq!(
+            shared_snapshot(&mut FlagClient::new(policy()), &storage),
+            current
+        );
+        // Keep the newer request's check time too.
+        assert!(FlagClient::new(policy())
+            .refresh(&storage, NOW + policy().refresh_ms, false)
+            .is_none());
+    }
+}
+
+#[test]
+fn a_cached_client_does_not_write_when_the_shared_floor_cannot_be_read() {
+    let storage = Flaky {
+        memory: Memory::default(),
+        failures: Cell::new(0),
+    };
+    let mut client = FlagClient::new(policy());
+    assert!(client.refresh(&storage, NOW, true).is_some());
+    let newer = answered(Some(document("{}", 6)));
+    let older = answered(Some(document("{}", 5)));
+    assert_eq!(
+        FlagClient::new(policy()).answer(&storage, &newer, NOW),
+        "accepted"
+    );
+    storage.failures.set(1);
+    assert_eq!(client.answer(&storage, &older, NOW), "unreachable");
+    assert_eq!(
+        shared_snapshot(&mut FlagClient::new(policy()), &storage.memory).sequence,
+        Some(6)
+    );
+    assert_eq!(client.answer(&storage, &older, NOW), "rollback");
+    assert_eq!(client.answer(&storage, &newer, NOW), "accepted");
+}
+
+#[test]
+fn a_lower_stored_floor_cannot_replace_the_clients_higher_floor() {
+    let storage = Memory::default();
+    let mut client = FlagClient::new(policy());
+    let newer = answered(Some(document("{}", 6)));
+    let older = answered(Some(document("{}", 5)));
+    assert_eq!(client.answer(&storage, &newer, NOW), "accepted");
+    storage.0.borrow_mut().clear();
+    assert_eq!(client.answer(&storage, &older, NOW), "rollback");
+    assert_eq!(
+        shared_snapshot(&mut FlagClient::new(policy()), &storage).sequence,
+        Some(6)
+    );
+}
+
+#[test]
+fn an_invalid_replacement_does_not_evict_verified_kills_or_allow_a_lower_answer() {
+    let storage = Memory::default();
+    let mut client = FlagClient::new(policy());
+    let kills = answered(Some(document(r#"{"test.local":{"enabled":false}}"#, 5)));
+    assert_eq!(client.answer(&storage, &kills, NOW), "accepted");
+    storage
+        .write(
+            policy().state_file,
+            br#"{"checkedAt":0,"document":null,"schemaVersion":1,"sequence":6}"#,
+        )
+        .unwrap();
+    assert_eq!(client.answer(&storage, &kills, NOW), "rollback");
+    assert_eq!(
+        shared_snapshot(&mut client, &storage).killed,
+        ["test.local"]
+    );
+    assert_eq!(
+        FlagClient::new(policy()).answer(&storage, &kills, NOW),
+        "rollback"
+    );
+    let newer = answered(Some(document("{}", 7)));
+    assert_eq!(client.answer(&storage, &newer, NOW), "accepted");
+    assert_eq!(shared_snapshot(&mut client, &storage).sequence, Some(7));
+}

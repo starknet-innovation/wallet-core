@@ -10,6 +10,7 @@ pub mod csv;
 pub mod detail;
 pub mod feed;
 pub mod observation;
+mod observe;
 pub mod paid_recipients;
 pub mod record_new;
 pub mod relay;

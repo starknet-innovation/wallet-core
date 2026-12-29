@@ -1,14 +1,16 @@
 //! The gasless export's journal (`recordRequiredRelaySignature`) and its execute repeats: the row
 //! filed before the execute is posted, what a lost answer leaves, a row that cannot be stored,
-//! and the pause before a repeat.
+//! the pause before a repeat, and the row removed once it is certain the relay never had it.
 #![cfg(feature = "testing")] // Mobile's suite: `--features mobile,testing`.
 
 use crate::common::dapp::relay_rows;
 use crate::gasless_export_support;
 
+use std::sync::Arc;
+
 use bramble_core::{
-    activity_needs_observation, GaslessFeeError, GaslessSubmitStep, HttpOutcome, NetworkId,
-    PriceView, SendStep, StepReply,
+    activity_needs_observation, GaslessFee, GaslessFeeError, GaslessSubmitStep, HttpOutcome,
+    NetworkId, PriceView, SendStep, StepReply, WalletCore,
 };
 use gasless_export_support::*;
 use serde_json::json;
@@ -186,4 +188,152 @@ fn an_execute_repeat_waits_and_is_refused_if_the_wallet_locked_meanwhile() {
             assert_eq!(post(fee.resume().unwrap()), execute, "the same signed body");
         }
     }
+}
+
+/// The gateway's own `{"error": code}` answer.
+fn gateway(status: u16, code: &str) -> HttpOutcome {
+    HttpOutcome {
+        status,
+        retry_after: None,
+        body: Some(json!({ "error": code }).to_string().into_bytes()),
+        timed_out: false,
+    }
+}
+
+/// A send whose execute was just handed out, its row journaled.
+fn executing(core: &Arc<WalletCore>) -> Arc<GaslessFee> {
+    let (fee, offer) = offered(&transfer(core, ACCOUNT_1, "0"));
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    let typed = typed_data(AMOUNT, "0x3e8");
+    let execute = post(fee.accept_submit_reply(built(&typed), NOW).unwrap());
+    assert_eq!(method(&execute), "paymaster_executeTransaction");
+    assert_eq!(core.activity(account_id(core)).unwrap().len(), 1);
+    fee
+}
+
+/// Whether the send's row is kept, which must also be whether a new plan is refused gasless fees.
+/// The relay log keeps the signature either way: its nonce can still be read on chain.
+fn row_kept(dir: &tempfile::TempDir, core: &Arc<WalletCore>) -> bool {
+    let kept = !core.activity(account_id(core)).unwrap().is_empty();
+    let offers = transfer(core, ACCOUNT_1, "0").gasless_offers(Some(prices()), balances(), NOW);
+    assert_eq!(offers.is_none(), kept, "the row is the guard");
+    assert_eq!(relay_rows(dir.path()).len(), 1);
+    kept
+}
+
+#[test]
+fn an_execute_refused_before_the_relay_leaves_no_row_and_offers_gasless_again() {
+    let (dir, core) = wallet();
+    let fee = executing(&core);
+    assert!(matches!(
+        fee.accept_submit_reply(gateway(403, "address_not_allowed"), NOW),
+        Err(GaslessFeeError::Refused { .. })
+    ));
+    assert!(!row_kept(&dir, &core));
+}
+
+#[test]
+fn an_execute_never_screened_leaves_no_row_once_its_repeats_are_spent() {
+    let (dir, core) = wallet();
+    let fee = executing(&core);
+    for delay_ms in [250, 500] {
+        assert_eq!(
+            fee.accept_submit_reply(gateway(503, "screening_unavailable"), NOW),
+            Ok(GaslessSubmitStep::Wait { delay_ms })
+        );
+        post(fee.resume().unwrap());
+    }
+    assert!(matches!(
+        fee.accept_submit_reply(gateway(503, "screening_unavailable"), NOW),
+        Err(GaslessFeeError::Refused {
+            retryable: true,
+            ..
+        })
+    ));
+    assert!(!row_kept(&dir, &core));
+}
+
+#[test]
+fn a_lock_before_an_execute_repeat_leaves_no_row() {
+    let (dir, core) = wallet();
+    let fee = executing(&core);
+    assert_eq!(
+        fee.accept_submit_reply(gateway(503, "screening_unavailable"), NOW),
+        Ok(GaslessSubmitStep::Wait { delay_ms: 250 })
+    );
+    core.lock();
+    assert_eq!(fee.resume(), Err(GaslessFeeError::Locked));
+    core.unlock(PASSWORD.into()).unwrap();
+    assert!(!row_kept(&dir, &core));
+}
+
+// The execute is out when the wallet locks: only its answer can say the relay never had it.
+#[test]
+fn a_lock_with_an_execute_out_keeps_the_row_until_a_certain_refusal() {
+    for (answer, kept) in [
+        (gateway(503, "screening_unavailable"), false),
+        (gateway(502, "relay_unavailable"), true),
+    ] {
+        let (dir, core) = wallet();
+        let fee = executing(&core);
+        core.lock();
+        core.unlock(PASSWORD.into()).unwrap();
+        assert!(row_kept(&dir, &core), "unanswered");
+        assert!(fee.accept_submit_reply(answer, NOW).is_err());
+        assert_eq!(row_kept(&dir, &core), kept);
+    }
+}
+
+// Anything the relay may have seen keeps the row, a pre-forward code in a 2xx body included, and
+// also after a repeat; a stray second answer to a lost execute does not remove it.
+#[test]
+fn an_ambiguous_execute_answer_keeps_the_row() {
+    for answer in [
+        gateway(502, "address_not_allowed"),
+        gateway(200, "address_not_allowed"),
+        lost(),
+    ] {
+        for repeated in [false, true] {
+            let (dir, core) = wallet();
+            let fee = executing(&core);
+            if repeated {
+                fee.accept_submit_reply(gateway(503, "screening_unavailable"), NOW)
+                    .unwrap();
+                post(fee.resume().unwrap());
+            }
+            assert!(matches!(
+                fee.accept_submit_reply(answer.clone(), NOW),
+                Err(GaslessFeeError::Lost { .. })
+            ));
+            assert_eq!(
+                fee.accept_submit_reply(gateway(403, "address_not_allowed"), NOW),
+                Err(GaslessFeeError::NotFound)
+            );
+            assert!(row_kept(&dir, &core));
+        }
+    }
+}
+
+/// A gateway that repeats a nonce gives two submissions one message, so one row: the second is
+/// never posted, or one's refusal would remove the row guarding the other's lost execute.
+#[test]
+fn a_message_already_journaled_is_never_posted_again() {
+    let (_dir, core) = wallet();
+    let [first, second] = [(); 2].map(|()| {
+        let (fee, offer) = offered(&transfer(&core, ACCOUNT_1, "0"));
+        post(fee.choose(offer, Some(prices()), NOW).unwrap());
+        fee
+    });
+    let build = || built(&typed_data(AMOUNT, "0x3e8"));
+    post(first.accept_submit_reply(build(), NOW).unwrap());
+    assert!(matches!(
+        second.accept_submit_reply(build(), NOW),
+        Err(GaslessFeeError::Refused { .. })
+    ));
+    let rows = || core.activity(account_id(&core)).unwrap().len();
+    assert_eq!(rows(), 1, "the first submission's row stays");
+    assert!(first
+        .accept_submit_reply(gateway(403, "address_not_allowed"), NOW)
+        .is_err());
+    assert_eq!(rows(), 0);
 }

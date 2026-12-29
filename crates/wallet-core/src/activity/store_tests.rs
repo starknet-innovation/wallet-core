@@ -485,3 +485,6 @@ fn charged_fee_read_is_true_or_absent_and_survives_a_rewrite() {
     );
     assert_eq!(log.scope(SCOPE)[0].charged_fee_read, Some(true));
 }
+
+#[path = "observe_tests.rs"]
+mod observe_tests;

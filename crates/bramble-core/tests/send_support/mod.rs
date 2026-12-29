@@ -266,3 +266,27 @@ pub fn felts(value: &Value) -> Vec<String> {
     let items = value.as_array().unwrap();
     items.iter().map(|v| canon(v.as_str().unwrap())).collect()
 }
+
+/// The replies to what `TransferPlan::read_ahead` offers, each answered as the step it stands in
+/// for; none unless the test set `AHEAD`.
+pub fn reads_ahead(
+    plan: &TransferPlan,
+    mut answer: impl FnMut(&SendStep, &str) -> StepReply,
+) -> Vec<bramble_core::RpcResponse> {
+    if !crate::plan_support::ahead::AHEAD.get() {
+        return Vec::new();
+    }
+    let reply = |read: bramble_core::RpcRequest| {
+        let step = SendStep::Rpc {
+            id: read.id,
+            body: read.body.clone(),
+            purpose: bramble_core::RpcPurpose::AccountSigner,
+            is_write: false,
+        };
+        match answer(&step, &read.body) {
+            StepReply::Rpc { id, body, .. } => bramble_core::RpcResponse { id, body },
+            other => panic!("{other:?}"),
+        }
+    };
+    plan.read_ahead().into_iter().map(reply).collect()
+}

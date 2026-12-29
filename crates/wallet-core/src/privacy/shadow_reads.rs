@@ -82,7 +82,7 @@ pub struct ShadowScanLimits {
 /// Why a shadow-account read failed. Carries nothing the node sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowReadRefusal {
-    /// A nonce at or past the limit ("a nonce is outside the anonymizer's range").
+    /// A nonce cannot fit in a window under the configured limits.
     NonceOutOfRange,
     /// The node answered with an error, or not to this request ("the node did not answer
     /// get_shadow_accounts").
@@ -104,11 +104,14 @@ pub struct ShadowAccountInfo {
 
 /// `nonceWindows`: the distinct nonces, sorted, as contiguous `[start, end)` windows of at most
 /// `max_scan_range` each, so a gap between nonces costs nothing. Refused if any nonce is at or
-/// past `nonce_limit`.
+/// past `nonce_limit`, or if a nonempty scan has a zero `max_scan_range`.
 pub fn nonce_windows(
     nonces: &[Felt],
     limits: &ShadowScanLimits,
 ) -> Result<Vec<(u64, u64)>, ShadowReadRefusal> {
+    if limits.max_scan_range == 0 && !nonces.is_empty() {
+        return Err(ShadowReadRefusal::NonceOutOfRange);
+    }
     let mut sorted = nonces
         .iter()
         .map(|nonce| {

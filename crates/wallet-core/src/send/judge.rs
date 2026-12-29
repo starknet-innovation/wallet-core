@@ -280,6 +280,9 @@ pub fn estimate(answer: Option<Answer>) -> EstimateAnswer {
     }
 }
 
+/// DUPLICATE_TX: the node already holds a transaction with the signed hash.
+const DUPLICATE_TX: i64 = 59;
+
 /// A broadcast reply, judged against the hash the core signed (`matchingAcceptedRpcWriteHash`).
 #[derive(Debug, PartialEq, Eq)]
 pub enum WriteAnswer {
@@ -288,7 +291,8 @@ pub enum WriteAnswer {
     Mismatch,
     /// No usable answer: the node may or may not have accepted the write. A JSON-RPC error
     /// without an integer `code` is one: only a node that answered gives a code, so the extension
-    /// reads any other error as transport (`isTransportRpcError`, `runRpcBroadcast`).
+    /// reads any other error as transport (`isTransportRpcError`, `runRpcBroadcast`). So is
+    /// `DUPLICATE_TX` (59): only a status read says what became of the transaction the node holds.
     Indeterminate,
     /// A determinate JSON-RPC refusal.
     NodeError,
@@ -307,7 +311,10 @@ pub fn write(answer: Option<Answer>, signed: &Felt) -> WriteAnswer {
                 None => WriteAnswer::Indeterminate,
             }
         }
-        Some(Answer::Error { code: None, .. }) => WriteAnswer::Indeterminate,
+        Some(Answer::Error {
+            code: None | Some(DUPLICATE_TX),
+            ..
+        }) => WriteAnswer::Indeterminate,
         Some(Answer::Error { .. }) => WriteAnswer::NodeError,
         None => WriteAnswer::Indeterminate,
     }

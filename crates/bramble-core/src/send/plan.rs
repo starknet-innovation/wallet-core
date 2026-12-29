@@ -14,15 +14,14 @@ use wallet_core::allowances::retention::Ranking;
 use wallet_core::gasless::CheckedQuote;
 use wallet_core::history::activity::{RelayExecution, UserFee};
 use wallet_core::history::activity_rules::{price_json, relay_json, user_fee_json};
-use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, PendingRow, Plan, PlanHost};
+use wallet_core::send::plan::{Kind, PendingKind, PendingRecord, PendingRow, Plan};
 use wallet_core::send::plan_gasless::{GaslessBasis, RelayStep};
 use wallet_core::send::types::SendError as CoreSendError;
 use wallet_core::Felt;
 
 use super::gasless_sign::GaslessRun;
 use super::types::{
-    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendError, SendFailure, SendStep,
-    StepReply, TransferReview,
+    ActivityKind, ReviewedCall, RiskFlag, SendCancelOutcome, SendFailure, StepReply, TransferReview,
 };
 use super::wallet_ext::PlanAccount;
 use wallet_core::activity::store::{kind_text, Entry};
@@ -34,7 +33,7 @@ use crate::felt;
 use crate::networks::NetworkId;
 use crate::portfolio::model::DisplayCurrency;
 use crate::portfolio::prices::{PriceBook, PricePlan};
-use crate::privacy::maturity::{self, MaturityAccess};
+use crate::privacy::maturity::MaturityAccess;
 use crate::wallet::WalletCore;
 
 /// Bramble's send numbers, until 2.7 moves them to `bramble-core`: the same values as its
@@ -77,7 +76,7 @@ pub struct TransferPlan {
     prices: Mutex<Option<(Arc<PriceBook>, DisplayCurrency)>>,
     /// What a batch's allowance changes are evicted by (`allowances::ranking`).
     ranking: Ranking,
-    maturity: Option<MaturityAccess>,
+    pub(super) maturity: Option<MaturityAccess>,
     /// The site whose grant must still name `account_id` whenever the plan checks its session
     /// and signs (`resolveOriginAccount` before the extension's invoke signs); `None` for the
     /// wallet's own sends.
@@ -257,25 +256,6 @@ impl TransferPlan {
 
 #[uniffi::export]
 impl TransferPlan {
-    /// Feeds the last reply and returns the next thing the host must do. A reply whose id is not
-    /// the one outstanding, or a reply kind the current step does not expect, returns
-    /// `OutOfOrder` and closes the plan (fail closed). A `Failed` step also closes it.
-    // An error never means "nothing was sent": `interrupted_failure` says whether a signed write
-    // left (the hosts call it on every error; `transactions_lifecycle.rs` pins it).
-    pub fn advance(&self, reply: StepReply) -> Result<SendStep, SendError> {
-        let _maturity = self.maturity.as_ref().map(|_| maturity::lock_file());
-        let mut plan = self.lock_plan();
-        if self.core.upgrade().is_none() {
-            plan.close();
-            return Err(SendError::PlanClosed);
-        }
-        if self.maturity.is_some() && !self.session_current() {
-            plan.close();
-            return Err(SendError::Locked);
-        }
-        plan.advance(self, reply).map_err(SendError::from)
-    }
-
     /// The review the last `Review` step announced; `None` before the first review.
     pub fn current_review(&self) -> Option<TransferReview> {
         self.lock_plan().current_review().cloned()

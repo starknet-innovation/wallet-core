@@ -6,8 +6,8 @@
 //! What a wallet owns comes in from outside (`types`): its numbers as a `Policy`, its account
 //! catalog inside `Authorization`, and its session, key custody and activity log through `PlanHost`,
 //! which every `advance` borrows. Review steps live in `plan_review`, account-state reads in
-//! `plan_probe`, the submit path in `plan_submit`, the confirmation in `plan_confirm` and the
-//! deployment in `plan_deploy`.
+//! `plan_probe`, the reads a host may post early in `plan_ahead`, the submit path in `plan_submit`,
+//! the confirmation in `plan_confirm` and the deployment in `plan_deploy`.
 
 use super::fees::Bounds;
 pub use super::invoke::{ActivityAsset, Invoke, InvokeRefusal};
@@ -175,7 +175,11 @@ impl Plan {
         if matches!(self.stage, Stage::Closed) {
             return Err(SendError::PlanClosed);
         }
-        let result = self.step(host, reply);
+        let mut result = self.step(host, reply);
+        while let Some(reply) = self.take_ahead(&result) {
+            result = self.step(host, reply);
+        }
+        self.work.ahead.clear();
         if let Ok(SendStep::Failed { failure }) = &result {
             self.work.failure = Some(failure.code);
         }
@@ -392,16 +396,21 @@ impl Plan {
         }
     }
 
-    /// Emits one JSON-RPC step under a fresh id.
+    /// Emits one JSON-RPC step under a fresh id, or under the id its reply was read ahead with.
     pub(crate) fn rpc(
         &mut self,
         expect: Expect,
         purpose: RpcPurpose,
         is_write: bool,
-        body: impl FnOnce(&Self, u64) -> String,
+        body: impl Fn(&Self, u64) -> String,
     ) -> SendStep {
-        self.work.next_id += 1;
-        let id = self.work.next_id;
+        // The nonce an invoke is signed with is always read after the estimate, on its own.
+        let own = is_write || matches!(expect, Expect::InvokeNonce { .. });
+        let ahead = (!own).then(|| self.found_ahead(&body)).flatten();
+        let id = ahead.unwrap_or_else(|| {
+            self.work.next_id += 1;
+            self.work.next_id
+        });
         let body = body(self, id);
         self.stage = Stage::Awaiting { id, expect };
         SendStep::Rpc {

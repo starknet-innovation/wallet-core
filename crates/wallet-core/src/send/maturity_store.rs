@@ -27,7 +27,8 @@ use crate::{felt, Felt, NetworkId};
 pub const MATURITY_FILE: &str = "strk20-maturity.v1.json";
 /// Where "Unlock anyway" sets an unreadable file aside (replacing an earlier one).
 pub const UNREADABLE_FILE: &str = "strk20-maturity.v1.unreadable.json";
-/// `MAX_RECORDS`: settled rows of other scopes past this are evicted, earliest written first.
+/// Legacy eviction threshold retained for API compatibility. Settled rows still guard
+/// the next proving block. The file byte limit bounds storage instead.
 pub const MAX_RECORDS: usize = 100;
 /// `MAX_RELAY_CLAIM_SLOTS`.
 pub const MAX_RELAY_CLAIM_SLOTS: usize = 64;
@@ -310,20 +311,6 @@ fn encode(scope: &MaturityScope, record: &MaturityRecord) -> Value {
     row
 }
 
-/// A `submitted` row that has its block: the only kind eviction may drop (`isSettled`).
-fn is_settled(row: &Row) -> bool {
-    matches!(
-        row,
-        Row::Valid(
-            _,
-            MaturityRecord::Submitted {
-                accepted_block: Some(_),
-                ..
-            }
-        )
-    )
-}
-
 /// The maturity store over a host's storage. See the module docs for the host contract.
 pub struct MaturityStore<'a> {
     storage: &'a dyn Storage,
@@ -357,7 +344,11 @@ impl<'a> MaturityStore<'a> {
             match row {
                 Row::Malformed(None, _) => return Err(StoreError::Unreadable),
                 Row::Malformed(Some(own), _) if own == scope => return Err(StoreError::Unreadable),
-                Row::Valid(own, record) if own == scope && found.is_none() => {
+                Row::Valid(own, record) if own == scope => {
+                    // There is no ordering field to resolve conflicting markers or floors.
+                    if found.is_some() {
+                        return Err(StoreError::Unreadable);
+                    }
                     found = Some(record.clone());
                 }
                 _ => {}
@@ -372,8 +363,8 @@ impl<'a> MaturityStore<'a> {
     }
 
     /// Applies `next` to the scope when `decide` approves its current record (`writeScope`): the
-    /// scope's row is moved to the end, and other scopes' settled rows past `MAX_RECORDS` are
-    /// evicted, never the row written (#729). Returns whether it wrote.
+    /// scope's row moves to the end. Never discard another scope's accepted block
+    /// to make space. An oversized save fails before replacing the journal.
     pub(super) fn mutate(
         &self,
         scope: &MaturityScope,
@@ -393,15 +384,6 @@ impl<'a> MaturityStore<'a> {
             }
             rows.push(Row::Valid(scope.clone(), record.clone()));
         }
-        let protected = next.map(|_| rows.len() - 1);
-        let mut excess = rows.len().saturating_sub(MAX_RECORDS);
-        let mut index = 0;
-        rows.retain(|row| {
-            let keep = excess == 0 || !is_settled(row) || Some(index) == protected;
-            excess -= usize::from(!keep);
-            index += 1;
-            keep
-        });
         self.save(&rows)?;
         Ok(true)
     }

@@ -65,14 +65,15 @@ pub fn privacy_configured(network: NetworkId) -> bool {
 /// network must already be routed, so an override never re-enables Sepolia or an OHTTP network.
 /// A release build of the core refuses every call with `OverrideUnavailable`. Hosts call this
 /// only from a DEBUG launch argument or environment variable (mobile/README.md), before any read;
-/// a plan already prepared keeps the URL it was prepared with. A refusal changes nothing.
+/// a plan already prepared keeps the URL it was prepared with. Once the first read starts,
+/// setting or clearing an override returns `OverrideUnavailable` for the rest of the process.
 #[uniffi::export]
 pub fn set_privacy_discovery_override(
     network: NetworkId,
     url: Option<String>,
 ) -> Result<(), types::PrivacyError> {
     config::set_override(network, url.as_deref()).map_err(|refusal| match refusal {
-        config::OverrideRefusal::ReleaseBuild => types::PrivacyError::OverrideUnavailable,
+        config::OverrideRefusal::Unavailable => types::PrivacyError::OverrideUnavailable,
         config::OverrideRefusal::NotRouted => types::PrivacyError::NotConfigured,
         config::OverrideRefusal::InvalidUrl => types::PrivacyError::InvalidEndpoint,
     })

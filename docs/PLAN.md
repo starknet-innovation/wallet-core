@@ -553,8 +553,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `INVOKE_LIMITS`' bounds and grammar, then the per-call review (`decode_call`, `RiskFlag`s with
   the extension's sentences) and allowance changes seeded from the wallet's own log for a trusted
   token only. The plan re-applies the context-free rules at start. Approvals are filed once, under
-  the signed hash, for any answer but a node's refusal. A write error with no numeric code is
-  `Indeterminate` (the write may have gone). The wallet gateway's documented pre-forward refusals
+  the signed hash, for any answer but a node's refusal. A write error with no numeric code, or
+  with DUPLICATE_TX (59, the node already holds that hash), is `Indeterminate` (the write may
+  have gone). The wallet gateway's documented pre-forward refusals
   (A3) are `SendFailureCode::GatewayRefused` and drop the pending record the plan created; when an
   earlier identical send already held that hash (`PendingRow::Existing`), its row stays and the
   resend ends outcome-unknown, naming the hash (a multisig resend likewise). The host must pass
@@ -614,7 +615,8 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   `INVOKE_NOT_JOURNALED` with nothing posted. *Departures (A18)*: a site's row is stamped with the
   approval's `now_ms`; a nonce spelled `true` has no terms here; a failed POST of the block read
   ends the refresh with nothing read; mobile's journal row (the activity row under the message
-  hash) is kept.
+  hash) is kept, and removed when the submission ends with the relay certainly never asked (a
+  pre-forward refusal, or a lock with no execute out), as the extension then has no row.
 - **P15 STRK20 submission.** See "P15 port" below. A Ledger account is refused throughout, as the
   extension refuses it. Audit A1: a site's private invoke judges a shadow invoke's calls with
   `refuse_poisoned` and probes each concrete felt of a flat `invoke` as a payee; a placeholder is
