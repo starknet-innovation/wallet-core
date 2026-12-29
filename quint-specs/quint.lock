@@ -14879,7 +14879,7 @@ contractsResignedFrom = "[]"
 
 [[specs]]
 component = "wallet-contact-book"
-specSnapshot = "[[\"wallet-contact-book/wallet_contact_book.qnt\",\"b8d2d26fe9d5c4af83b537c0efb5eb1ba8d81397\"]]"
+specSnapshot = "[[\"wallet-contact-book/wallet_contact_book.qnt\",\"0d5060865efb40c24540c5eb5eef8c54950b0fde\"]]"
 codeBasis = "[[\"crates/bramble-core/src/contact_card.rs\",\"dc2144800538c940871c0510afe486509a5d106b\"],[\"crates/bramble-core/src/contacts.rs\",\"f6cf22ad1a3b898d06ab01e1802766791cd679fd\"]]"
 paths = "[\"wallet-contact-book/wallet_contact_book.qnt\"]"
 main = "wallet-contact-book/wallet_contact_book.qnt"
@@ -15230,7 +15230,7 @@ hash = "sha256:ff30f203446352930039c04c137ee20b5614a6e32c561453c281dc4c6606695c"
 
 [[artifacts]]
 path = "wallet-contact-book/wallet_contact_book.qnt"
-hash = "sha256:4c3d8462d3d8daf775d7c394c1bab34566095caef8b6253a479c79d16b97ba19"
+hash = "sha256:accf2c88609788c131c5bbf0b520acf8bba41fcbcb5b89436b9fad3a4ce0372b"
 
 [[artifacts]]
 path = "wallet-feature-flag-refresh/wallet_feature_flag_refresh.qnt"
