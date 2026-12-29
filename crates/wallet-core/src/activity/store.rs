@@ -45,8 +45,7 @@ pub const CORRUPT_FILE_PREFIX: &str = "activity.v1.corrupt-";
 pub(super) const MAX_ENTRIES_PER_SCOPE: usize = 200;
 pub(super) const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 200;
-/// `NOT_FOUND_FAILURE_THRESHOLD` in `tx-observation.ts`.
-pub const NOT_FOUND_FAILURE_THRESHOLD: u32 = 3;
+pub use crate::send::judge::NOT_FOUND_FAILURE_THRESHOLD;
 
 /// One stored entry, the extension's `ActivityEntry` shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

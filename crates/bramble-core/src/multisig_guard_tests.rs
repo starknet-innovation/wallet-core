@@ -115,3 +115,25 @@ fn an_operation_claim_is_held_until_dropped() {
     drop(claim);
     assert!(OperationClaim::submit(one, "claim-test").is_some());
 }
+
+#[test]
+fn an_observed_hash_is_filed_once_whatever_another_account_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (intent, record) = ready();
+    let hash = intent.prepared.transaction_hash.clone();
+    // The payee is one of the person's own accounts, and its history synced first.
+    let payee = Record {
+        id: format!("{}:0x2", record.network_id),
+        ..record.clone()
+    };
+    journal(dir.path(), &intent, &payee, &hash, 5);
+    journal(dir.path(), &intent, &record, &hash, 7);
+    // Seen again later (a co-signer's broadcast, a refresh): the row filed at 7 stays.
+    journal(dir.path(), &intent, &record, &hash, 9);
+    let filed = |id: &str| {
+        let rows = with_log(dir.path(), |log| log.list(id));
+        rows.iter().map(|row| row.submitted_at).collect::<Vec<_>>()
+    };
+    assert_eq!(filed(&record.id), [7]);
+    assert_eq!(filed(&payee.id), [5]);
+}

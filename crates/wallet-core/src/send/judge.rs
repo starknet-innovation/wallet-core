@@ -18,6 +18,9 @@ use crate::rpc::MAX_RESPONSE_BYTES;
 #[path = "judge_write_tests.rs"]
 mod write_tests;
 
+/// `NOT_FOUND_FAILURE_THRESHOLD` in `tx-observation.ts`: the not-found reads that end a wait.
+pub const NOT_FOUND_FAILURE_THRESHOLD: u32 = 3;
+
 /// A transaction's chain status as the wallet reports it: the extension's `TxStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TxStatus {

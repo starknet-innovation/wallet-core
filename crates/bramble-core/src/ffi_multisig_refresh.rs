@@ -24,8 +24,10 @@ impl WalletCore {
     /// `signers` (a finished `MultisigSignerRead` of the same read) helps only an account with no
     /// keys yet, as `enrichArgentAddressOnlyWatch` uses discovery; its `unsupported_signers` is
     /// the extension's `unsupported-signers` report whatever the account holds. `stale`, a
-    /// finished `multisig_refresh_read` of the same multisig, settles its stale signed intents
-    /// after the reconcile (`recoverStaleIntentsFor`); without it, they wait for the next action.
+    /// finished `multisig_refresh_read` of the same multisig, settles after the reconcile the
+    /// open intents whose nonce the account spent (`resolveConsumedNonceIntents`: one a
+    /// co-signer sent leaves the waiting list as submitted), then its stale signed intents
+    /// (`recoverStaleIntentsFor`); without it, they wait for the next action.
     #[uniffi::method(default(stale = None))]
     pub fn refresh_multisig(
         &self,
@@ -77,6 +79,7 @@ impl WalletCore {
                 _ => {}
             }
             if let Some(found) = &found {
+                crate::multisig_tx_recover::settle_consumed_on_refresh(self, &record, found)?;
                 crate::multisig_tx_recover::recover_on_refresh(self, &record, found)?;
             }
             multisig_guard::settle(dir, &id)?;

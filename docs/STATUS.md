@@ -91,12 +91,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   - The Ready key notice's "Back up key" (PLAN.md, Open questions) and its per-account Hide.
   - The Starknet VIP notice (Bramble #839). App only.
   - Experimental features (per-user flag overrides). Not exported; can wait for P18's screens.
-- **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, open): the extension's
-  refresh will compare an open (`collecting` or `ready`) intent with the account nonce and read its
-  prepared hash: seen, it is recorded `submitted`; definitively missed, rejected or reverted, it is
-  stale with reason `nonce`. It regenerates `extension-multisig-refresh.jsonl` and
-  `extension-multisig-transactions-refusals.json`. Ported as draft #374; once #1227 merges,
-  recopy the fixtures from its merge commit and mark #374 ready.
+- **Multisig intent settled by a co-signer's broadcast** (Bramble #1227, merged 2026-12-29): ported
+  in `send::multisig_consumed` and `refresh_multisig`; both fixtures are unchanged at its merge. No
+  FFI change: the apps get it with the next core they pin.
 - **A site's grant is checked again before its invoke signs** (2026-12-21 gap audit): as the
   extension's `executeInvokeApproval` (`resolveOriginAccount`), a vault account's dapp plan
   (`TransferPlan::for_site`) now re-checks the grant at every session check and signature, as

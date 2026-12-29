@@ -156,8 +156,9 @@ enum Nonce {
 /// multisig_intent_read`): the signed hashes the extension's `currentArgentIntentContext` looks
 /// up. When the nonce moved past the intent, its own hash (`nonceMismatch`); when it is still the
 /// intent's, the hashes of its calls' stale versions (`refuseSigningResend`). A refresh's read
-/// (`WalletCore::multisig_refresh_read`) has no prepared nonce and always asks for `stale`, the
-/// account's stale intents that recovery reads (`recoverStaleIntentsFor`).
+/// (`WalletCore::multisig_refresh_read`) has no prepared nonce: it asks first for each of
+/// `consumed` whose nonce the account moved past (`resolveConsumedNonceIntents`), then for
+/// `stale`, the account's fully signed stale intents (`recoverStaleIntentsFor`).
 pub(crate) struct IntentLookups {
     /// The intent's id; for a refresh's read, the multisig's.
     pub intent_id: String,
@@ -165,10 +166,13 @@ pub(crate) struct IntentLookups {
     pub now_ms: u64,
     /// The intent's prepared nonce; `None` for a refresh's read.
     pub prepared_nonce: Option<String>,
-    /// The intent's own hash, when it is fully signed (only then can it have been sent).
+    /// The intent's own hash.
     pub own: Option<Felt>,
     /// Its calls' stale versions that recovery reads (`needs_lookup`).
     pub stale: Vec<Felt>,
+    /// A refresh's open and short stale intents (`awaits_consumed_nonce`): each prepared nonce
+    /// and hash. Empty for a read made for one intent.
+    pub consumed: Vec<(String, Felt)>,
     pub lookups: Option<HashLookups>,
 }
 
@@ -193,7 +197,13 @@ impl State {
                         _ => Vec::new(),
                     }
                 }
-                _ => intent.stale.clone(),
+                _ => intent
+                    .consumed
+                    .iter()
+                    .filter(|(prepared, _)| nonce_moved_past(&nonce, prepared))
+                    .map(|(_, hash)| *hash)
+                    .chain(intent.stale.iter().copied())
+                    .collect(),
             };
             intent.lookups = Some(HashLookups::new(LOOKUP_ID, hashes));
         }

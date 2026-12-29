@@ -41,7 +41,10 @@ use crate::{felt, multisig_constants, multisig_intents, multisig_store, CoreErro
 /// the multisig `record`: its approvals in the allowance log first (`record_submitted`, the only
 /// way they reach it), then its activity row, pending, with a single payment's payee as the
 /// counterparty. Mobile watches no collections, so every approval is filed; the log ranks by its
-/// default. Best effort: a failed write leaves a row missing and never reaches the caller.
+/// default. Best effort: a failed write leaves a row missing and never reaches the caller. For a
+/// hash observed on chain (`journalObservedSubmission`), the multisig's own row is left as it is,
+/// an accepted one from chain history included; another account's row, such as the payee's, does
+/// not count, since only the multisig's row settles the intent.
 pub(crate) fn journal(
     dir: &Path,
     intent: &SigningIntent,
@@ -94,7 +97,7 @@ pub(crate) fn journal(
     with_log(dir, |log| log.record(entry));
 }
 
-/// Applies what `recover_stale` decided: journal first (recording a hash again replaces its row,
+/// Applies what `recover_stale` decided: journal first (a row already holding the hash is kept,
 /// so a retry after a failed state write repeats harmlessly), then the intent. A found intent
 /// whose state could not be stored is `Unknown`, as the extension's.
 pub(crate) fn apply(
@@ -399,14 +402,15 @@ impl WalletCore {
                 reason: "Argent multisig not found".into(),
             }
         })?;
-        let full = intent.signatures.len() == intent.config_snapshot.threshold as usize;
+        // Short of its threshold too: co-signers can finish and send it from their own copies.
         let lookups = IntentLookups {
             intent_id: intent.id.clone(),
             now_ms,
             prepared_nonce: Some(intent.prepared.nonce.clone()),
-            own: felt::parse(&intent.prepared.transaction_hash).filter(|_| full),
+            own: felt::parse(&intent.prepared.transaction_hash),
             // The intent itself among them, when it is a stale version: found, it was sent.
             stale: lookups_for(&intents, &intent.account_id, &intent.prepared.calls),
+            consumed: Vec::new(),
             lookups: None,
         };
         MultisigStateRead::for_intent(network, &record.address, lookups)
