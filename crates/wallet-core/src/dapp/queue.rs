@@ -106,6 +106,8 @@ pub struct ApprovalQueue<T> {
     limits: QueueLimits,
     entries: Vec<Entry<T>>,
     reserved: Vec<String>,
+    // A card now occupies the place. Its release must not cancel another preparation.
+    handed_off: Vec<String>,
     dropped: Vec<ApprovalId>,
 }
 
@@ -115,6 +117,7 @@ impl<T> ApprovalQueue<T> {
             limits,
             entries: Vec::new(),
             reserved: Vec::new(),
+            handed_off: Vec::new(),
             dropped: Vec::new(),
         }
     }
@@ -182,9 +185,6 @@ impl<T> ApprovalQueue<T> {
     /// origins keeps its cards (audit L10). The extension takes the oldest approval of any tied
     /// site instead.
     fn victim(&self) -> Option<usize> {
-        if self.entries.len() < self.limits.max_pending {
-            return None;
-        }
         let largest = self.largest_share(&[]);
         if largest < 2 {
             return None;
@@ -201,16 +201,21 @@ impl<T> ApprovalQueue<T> {
             .position(|entry| entry.approval.origin == *origin)
     }
 
-    /// `canAdmit`: whether `origin` could queue now, reservations included.
+    /// `canAdmit`: preflight including preparations. A potential victim may still be
+    /// in preparation. Only a queued card can actually be evicted.
     pub fn can_admit(&mut self, origin: &str, now: u64) -> Result<(), Refusal> {
         self.sweep(now);
         self.refusal(origin, &self.reserved).map_or(Ok(()), Err)
     }
 
     /// `reserve`: hold a place for a request still being prepared. Release it with
-    /// [`Self::release`] once the request is queued or abandoned.
+    /// [`Self::release`] once the request is queued or abandoned. A reservation needs
+    /// a free place, since preparation alone cannot evict a queued approval.
     pub fn reserve(&mut self, origin: &str, now: u64) -> Result<Reservation, Refusal> {
         self.can_admit(origin, now)?;
+        if self.at_capacity() {
+            return Err(Refusal::QueueFull);
+        }
         self.reserved.push(origin.to_owned());
         Ok(Reservation {
             origin: origin.to_owned(),
@@ -218,18 +223,25 @@ impl<T> ApprovalQueue<T> {
     }
 
     pub fn release(&mut self, reservation: Reservation) {
-        if let Some(at) = self
-            .reserved
-            .iter()
-            .position(|held| *held == reservation.origin)
-        {
-            self.reserved.remove(at);
+        // Reservations are interchangeable within an origin, including when preparations
+        // finish out of order. Retire a completed handoff before freeing a held place.
+        for holds in [&mut self.handed_off, &mut self.reserved] {
+            if let Some(at) = holds.iter().position(|held| *held == reservation.origin) {
+                holds.swap_remove(at);
+                return;
+            }
         }
+    }
+
+    fn at_capacity(&self) -> bool {
+        self.entries.len() + self.reserved.len() >= self.limits.max_pending
     }
 
     /// Queues a request from `origin`, or joins the approval it already has under `dedupe`.
     /// `arrived_at`, when the request arrived before it was prepared, dates the approval no later
-    /// than `now`. Reservations are not counted here: the request being queued holds one.
+    /// than `now`. A new card uses free capacity first. At a cap it may take over one
+    /// place held by its origin. A join needs no place. The caller still releases its
+    /// reservation after either outcome.
     pub fn enqueue(
         &mut self,
         origin: &str,
@@ -256,11 +268,29 @@ impl<T> ApprovalQueue<T> {
                 }));
             }
         }
-        if let Some(refusal) = self.refusal(origin, &[]) {
-            return Ok(Err(refusal));
-        }
+        // A direct request may share an origin with unrelated preparations. Keep
+        // their places until release unless the new card needs a handoff at a cap.
+        let (held, victim) = match self.refusal(origin, &self.reserved) {
+            Some(refusal) => {
+                let Some(at) = self.reserved.iter().position(|site| site == origin) else {
+                    return Ok(Err(refusal));
+                };
+                (Some(at), None)
+            }
+            None if self.at_capacity() => {
+                // A newcomer may replace a real card, never another site's reservation.
+                let Some(at) = self.victim() else {
+                    return Ok(Err(Refusal::QueueFull));
+                };
+                (None, Some(at))
+            }
+            None => (None, None),
+        };
         let id = ApprovalId::new()?;
-        if let Some(at) = self.victim() {
+        if let Some(at) = held {
+            self.handed_off.push(self.reserved.swap_remove(at));
+        }
+        if let Some(at) = victim {
             let evicted = self.entries.remove(at);
             self.dropped.push(evicted.approval.id);
         }
@@ -293,10 +323,12 @@ impl<T> ApprovalQueue<T> {
         Some((&approval.origin, &mut approval.payload))
     }
 
-    /// Every queued approval, oldest first.
+    /// Every queued approval, oldest arrival first. Equal arrivals keep insertion order.
     pub fn list(&mut self, now: u64) -> Vec<&Approval<T>> {
         self.sweep(now);
-        self.entries.iter().map(|entry| &entry.approval).collect()
+        let mut cards: Vec<_> = self.entries.iter().map(|entry| &entry.approval).collect();
+        cards.sort_by_key(|card| card.queued_at);
+        cards
     }
 
     /// `claim`: takes the approval out for its decision, once. The host then answers every
