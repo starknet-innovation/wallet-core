@@ -173,7 +173,7 @@ impl SignabilityRead {
                 ),
             ),
             Phase::Call(read) => {
-                Request::new(id, advisory::body(id, read, &self.address, &Felt::ZERO))
+                Request::new(id, advisory::body(id, read, &self.address, &Felt::ZERO)?)
             }
             Phase::Block => Request::bounded(
                 id,

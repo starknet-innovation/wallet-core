@@ -305,3 +305,23 @@ fn protected_addresses_follow_the_plain_reads_and_fail_closed() {
     assert!(matches!(failed, Err(Error::Kms { .. })), "{failed:?}");
     assert_eq!(scan.next(PHRASE, None, &config, None).unwrap().checked, 0);
 }
+
+#[test]
+fn a_zero_pool_never_issues_or_waits_for_a_pool_read() {
+    let oz = shape(AccountFamily::OpenZeppelin, Ladder::Account, OZ);
+    let mut config = config(vec![oz]);
+    config.limits.batch_size = 1;
+    config.privacy_pool = Some(Felt::ZERO);
+    let mut scan = Scan::new();
+    let first = scan.next(PHRASE, None, &config, None).unwrap();
+    let id = first.requests[0].id;
+    let deployed = Response {
+        id,
+        body: json!({"jsonrpc":"2.0","id":id,"result":felt::canonical(&OZ)}).to_string(),
+    };
+    let done = scan.submit(PHRASE, None, &config, &[deployed]).unwrap();
+    assert!(done.requests.is_empty());
+    assert_eq!(done.checked, 1);
+    assert!(done.candidates[0].deployed);
+    assert!(!done.candidates[0].privacy_elsewhere);
+}
