@@ -30,6 +30,7 @@ use super::{
 };
 use crate::js::json::JsValue;
 use crate::portfolio::wire::HttpRequest;
+use crate::send::calls::Call;
 use crate::send::types::FeeAffordability;
 use crate::send::u256::U256;
 use crate::{felt, Felt, NetworkId};
@@ -67,11 +68,20 @@ pub struct PendingOffer {
     now: u64,
 }
 
-/// The account and network a build was asked for: its reply is judged only for them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Both the offer's reserved spend and the submission's review belong to this ordered batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Bound {
     account: Felt,
     network: NetworkId,
+    calls: Vec<Call>,
+}
+
+impl Bound {
+    fn matches(&self, session: &GaslessSession<'_>) -> bool {
+        self.account == session.account
+            && self.network == session.network
+            && self.calls == session.calls
+    }
 }
 
 /// The reviewed choice's build in flight.
@@ -108,6 +118,7 @@ impl<'p> GaslessSession<'p> {
         Bound {
             account: self.account,
             network: self.network,
+            calls: self.calls.clone(),
         }
     }
 
@@ -190,14 +201,14 @@ impl<'p> GaslessSession<'p> {
 impl PendingOffer {
     /// `heldOffer` after its build: a checked quote whose fee the token's balance covers beside
     /// the batch's own spend, as an offer the wallet could render. `None` otherwise, and for a
-    /// session of another account or network than the build's.
+    /// session with a different account, network or call batch.
     pub fn judge(
         self,
         session: &GaslessSession<'_>,
         result: &JsValue,
         strk: &Felt,
     ) -> Option<GaslessFeeOffer> {
-        if session.bound() != self.bound {
+        if !self.bound.matches(session) {
             return None;
         }
         let accepted = session
@@ -215,7 +226,7 @@ impl PendingOffer {
 }
 
 impl PendingSubmit {
-    /// `prepareSubmission` after its build: a session for another account or network, or an
+    /// `prepareSubmission` after its build: a different account, network or call batch, or an
     /// unreadable quote, is `invalid_gasless_request`, a refused body its `refusalFor` code, and
     /// a fee above the reviewed maximum `ReviewedFeeExceeded`.
     pub fn judge<'p>(
@@ -223,7 +234,7 @@ impl PendingSubmit {
         session: &GaslessSession<'p>,
         result: &JsValue,
     ) -> Result<CheckedQuote<'p>, GaslessError> {
-        if session.bound() != self.bound {
+        if !self.bound.matches(session) {
             return Err(GaslessCode::InvalidGaslessRequest.into());
         }
         let accepted = session.check(result, self.gas_token, self.ceiling, self.now)?;

@@ -370,3 +370,43 @@ fn strk_is_never_held_for_a_gasless_fee() {
     };
     assert_eq!(held_for(&listed, &[held], &strk), None);
 }
+
+#[test]
+fn pending_builds_reject_a_quote_for_another_batch_on_the_same_account() {
+    let original = session(&[call(USDC, "transfer", &[RECIPIENT, "0x11", "0x0"])]);
+    let matching = session(&user_calls());
+    let reference = Some(U256::from_u128(1000));
+    let choice = reviewed("2000");
+    let (pending, _) = original.submit_build(&choice, reference, NOW).unwrap();
+    let (control, _) = matching.submit_build(&choice, reference, NOW).unwrap();
+    assert!(control.judge(&matching, &quote_body()).is_ok());
+    assert_eq!(
+        pending.judge(&matching, &quote_body()).err(),
+        Some(GaslessCode::InvalidGaslessRequest.into())
+    );
+
+    let held = GaslessHeldToken {
+        address: felt_of(USDC),
+        balance: Some(U256::from_u128(5000)),
+        decimals: 6,
+        label: "USDC".into(),
+    };
+    let (offer, _) = original.offer_build(&held, reference, NOW).unwrap();
+    assert_eq!(offer.judge(&matching, &quote_body(), &felt_of(STRK)), None);
+}
+
+#[test]
+fn pending_submission_retains_call_order() {
+    let first = user_calls().remove(0);
+    let second = call(USDC, "transfer", &[RECIPIENT, "0x11", "0x0"]);
+    let pending = |calls: &[crate::send::calls::Call]| {
+        session(calls)
+            .submit_build(&reviewed("2000"), Some(U256::from_u128(1000)), NOW)
+            .unwrap()
+            .0
+    };
+    assert_ne!(
+        pending(&[first.clone(), second.clone()]),
+        pending(&[second, first])
+    );
+}
