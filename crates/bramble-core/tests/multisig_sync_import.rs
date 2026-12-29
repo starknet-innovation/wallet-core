@@ -18,6 +18,7 @@ use std::sync::Arc;
 use bramble_core::testing::{nostr_public_key_at, wrap_gift};
 use bramble_core::{
     CoordinationSyncOutcome, CoordinationSyncStep, IntentState, MultisigStateRead, NetworkId,
+    NostrSyncPlan,
 };
 use multisig_support::fixture;
 use multisig_tx_support::*;
@@ -109,13 +110,7 @@ fn node_down(read: &MultisigStateRead) {
     read.transport_failed(request.id);
 }
 
-/// One sync at `NOW`: the relays return `events`, and every read the sync hands out is driven
-/// by `chain`. Returns the outcome and how many reads were asked for.
-pub(crate) fn sync(
-    wallet: &Wallet,
-    events: &[Value],
-    chain: &dyn Fn(&MultisigStateRead),
-) -> (CoordinationSyncOutcome, usize) {
+fn open_sync(wallet: &Wallet, events: &[Value]) -> (Arc<NostrSyncPlan>, CoordinationSyncStep) {
     let plan = wallet
         .core
         .coordination_sync_begin(wallet.multisig_id(), NOW)
@@ -125,11 +120,22 @@ pub(crate) fn sync(
     }
     plan.accept_frame(0, json!(["EOSE", "mcw-1"]).to_string());
     plan.relay_ended(1);
-    let mut reads = 0;
-    let mut step = wallet
+    let step = wallet
         .core
         .coordination_sync_open(plan.clone(), wallet.tokens())
         .unwrap();
+    (plan, step)
+}
+
+/// One sync at `NOW`: the relays return `events`, and every read the sync hands out is driven
+/// by `chain`. Returns the outcome and how many reads were asked for.
+pub(crate) fn sync(
+    wallet: &Wallet,
+    events: &[Value],
+    chain: &dyn Fn(&MultisigStateRead),
+) -> (CoordinationSyncOutcome, usize) {
+    let (plan, mut step) = open_sync(wallet, events);
+    let mut reads = 0;
     loop {
         match step {
             CoordinationSyncStep::Read { read } => {
@@ -322,32 +328,56 @@ fn a_package_from_a_sender_outside_the_signer_set_is_finished_without_a_read() {
     assert_eq!((outcome.received, outcome.imported, reads), (1, 0, 0));
 }
 
+fn pending_proposal(wallet: &Wallet) -> (Arc<NostrSyncPlan>, Arc<MultisigStateRead>, String) {
+    let proposal = proposal_package(wallet);
+    let (plan, step) = open_sync(wallet, &[share(wallet, &proposal)]);
+    let CoordinationSyncStep::Read { read } = step else {
+        panic!("a read first");
+    };
+    (plan, read, nonce_of(&proposal))
+}
+
+#[test]
+fn an_unstarted_read_stays_pending_until_completed() {
+    let wallet = cosigned();
+    let (plan, read, nonce) = pending_proposal(&wallet);
+    assert!(wallet
+        .core
+        .coordination_sync_import(plan.clone(), read.clone())
+        .is_err());
+    chain_at(&wallet, &nonce)(&read);
+    let step = wallet.core.coordination_sync_import(plan, read).unwrap();
+    assert!(matches!(step, CoordinationSyncStep::Done { outcome } if outcome.imported == 1));
+}
+
+#[test]
+fn a_pending_nonce_is_not_a_failed_nonce() {
+    let wallet = cosigned();
+    let (plan, read, _) = pending_proposal(&wallet);
+    for result in wallet.authority_replies(wallet.threshold(), &wallet.guids()) {
+        let request = read.next_request().unwrap();
+        read.accept_response(request.id, body(request.id, result))
+            .unwrap();
+    }
+    let nonce = read.next_request().unwrap();
+    assert!(wallet
+        .core
+        .coordination_sync_import(plan.clone(), read.clone())
+        .is_err());
+    read.transport_failed(nonce.id);
+    let step = wallet.core.coordination_sync_import(plan, read).unwrap();
+    assert!(matches!(step, CoordinationSyncStep::Done { outcome } if outcome.imported == 0));
+    assert!(receipts(&wallet).is_empty());
+}
+
 #[test]
 fn only_the_read_the_sync_handed_out_is_taken() {
     let wallet = cosigned();
-    let proposal = proposal_package(&wallet);
-    let plan = wallet
-        .core
-        .coordination_sync_begin(wallet.multisig_id(), NOW)
-        .unwrap();
-    plan.accept_frame(
-        0,
-        json!(["EVENT", "mcw-1", share(&wallet, &proposal)]).to_string(),
-    );
-    plan.accept_frame(0, json!(["EOSE", "mcw-1"]).to_string());
-    plan.relay_ended(1);
-    let CoordinationSyncStep::Read { read } = wallet
-        .core
-        .coordination_sync_open(plan.clone(), wallet.tokens())
-        .unwrap()
-    else {
-        panic!("a read first");
-    };
+    let (plan, read, nonce) = pending_proposal(&wallet);
     assert!(wallet
         .core
         .coordination_sync_open(plan.clone(), wallet.tokens())
         .is_err());
-    let nonce = nonce_of(&proposal);
     let other = wallet.state(wallet.threshold(), &wallet.guids(), &nonce);
     assert!(wallet
         .core
@@ -365,25 +395,8 @@ fn only_the_read_the_sync_handed_out_is_taken() {
 #[test]
 fn a_lock_mid_sync_stops_it_and_records_nothing() {
     let wallet = cosigned();
-    let proposal = proposal_package(&wallet);
-    let plan = wallet
-        .core
-        .coordination_sync_begin(wallet.multisig_id(), NOW)
-        .unwrap();
-    plan.accept_frame(
-        0,
-        json!(["EVENT", "mcw-1", share(&wallet, &proposal)]).to_string(),
-    );
-    plan.accept_frame(0, json!(["EOSE", "mcw-1"]).to_string());
-    plan.relay_ended(1);
-    let CoordinationSyncStep::Read { read } = wallet
-        .core
-        .coordination_sync_open(plan.clone(), wallet.tokens())
-        .unwrap()
-    else {
-        panic!("a read first");
-    };
-    chain_at(&wallet, &nonce_of(&proposal))(&read);
+    let (plan, read, nonce) = pending_proposal(&wallet);
+    chain_at(&wallet, &nonce)(&read);
     // A new session is not the one the sync was opened in.
     wallet.relock();
     assert!(matches!(
