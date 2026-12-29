@@ -178,7 +178,7 @@ pub(super) fn valid(entry: &Entry, scope: &str) -> bool {
         && entry
             .relay
             .iter()
-            .all(|relay| relay_execution(relay).is_some())
+            .all(|relay| entry.status == "pending" && relay_execution(relay).is_some())
         && entry
             .submitted_price
             .as_ref()
@@ -245,7 +245,7 @@ impl<'a> ActivityLog<'a> {
             .map(|(scope, values)| {
                 let entries = values
                     .into_iter()
-                    .filter_map(|value| serde_json::from_value::<Entry>(value).ok())
+                    .filter_map(super::relay::read_entry)
                     .filter(|entry| valid(entry, &scope))
                     .collect();
                 (scope, entries)

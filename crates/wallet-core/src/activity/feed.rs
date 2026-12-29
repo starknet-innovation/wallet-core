@@ -20,6 +20,9 @@ pub fn typed(entry: &Entry) -> Option<ActivityEntry> {
 
 /// A typed row in the stored shape; `None` when the store's own validation would refuse it.
 pub fn stored(entry: &ActivityEntry) -> Option<Entry> {
+    if entry.relay.is_some() && entry.status != crate::send::judge::TxStatus::Pending {
+        return None;
+    }
     serde_json::from_value(entry_to_json(entry)).ok()
 }
 

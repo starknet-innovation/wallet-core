@@ -2,8 +2,8 @@
 //! deadline, settled into one transaction row.
 
 use super::*;
-use crate::activity::feed::typed;
-use crate::activity::store::Entry;
+use crate::activity::feed::{stored, typed};
+use crate::activity::store::{Entry, ACTIVITY_FILE};
 use crate::host::testing::Memory;
 use crate::send::judge::{Observation, TxStatus};
 use serde_json::{json, Value};
@@ -155,4 +155,38 @@ fn only_a_well_formed_relay_is_stored() {
         let mut log = ActivityLog::new(&storage);
         assert!(!log.record(journal(relay.clone())), "{relay}");
     }
+}
+
+#[test]
+fn an_unsettled_relay_refuses_transaction_statuses_on_both_write_paths() {
+    let storage = Memory::default();
+    let mut log = ActivityLog::new(&storage);
+    for status in ["preconfirmed", "accepted", "rejected", "reverted"] {
+        let mut row = live();
+        row.status = status.into();
+        assert!(stored(&typed(&row).unwrap()).is_none());
+        assert_eq!(log.record_if_absent(row.clone()), Some(false));
+        assert!(!log.record(row));
+        assert!(log.list(SCOPE).is_empty());
+    }
+    assert_eq!(log.record_if_absent(live()), Some(true));
+}
+
+#[test]
+fn a_legacy_relay_keeps_its_guard_without_claiming_a_transaction_result() {
+    use crate::host::Storage;
+    let storage = Memory::default();
+    let mut row = live();
+    row.status = "rejected".into();
+    row.failure_notice = Some("pending".into());
+    let file = json!({"version":1,"scopes":{(SCOPE):[row]}});
+    storage
+        .write(ACTIVITY_FILE, file.to_string().as_bytes())
+        .unwrap();
+    let mut log = ActivityLog::new(&storage);
+    assert!(log.relay_pending(SCOPE, BEFORE - 1));
+    assert_eq!(log.list(SCOPE)[0].status, "pending");
+    assert!(log.take_failure_notices(SCOPE).is_empty());
+    assert!(log.settle_relay(SCOPE, &felt_of(MESSAGE), &felt_of("0x7")));
+    assert_eq!(log.list(SCOPE)[0].status, "pending");
 }
