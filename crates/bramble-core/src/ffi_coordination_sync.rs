@@ -246,6 +246,11 @@ impl WalletCore {
             *stage = Stage::Over;
             return Err(error);
         }
+        // A transport failure ends a read too. Only a read still owing a reply must wait.
+        if read.status().is_none() {
+            importing.pending = Some((next, pending, started));
+            return Err(sync_refused("this sync's read is not finished"));
+        }
         let settled = match &next.package {
             Package::Intent(package) => self.sync_intent(importing, package, &read),
             Package::Key(event) => self.sync_key(importing, event, &read, &started),
