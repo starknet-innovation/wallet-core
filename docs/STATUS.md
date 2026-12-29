@@ -47,7 +47,7 @@ code); `v0.18.0` (2026-12-09) carried #312 and #328 (A15c and
 A11c); `v0.17.0` (2026-12-09) carried #311, #315, #316, #318, #320–#326 (the 2026-12-09 audit's
 M1–M3 and L3–L6, L8–L14, L17, L18, and A15b); `v0.16.0` (2026-12-09) carried #293–#310, #313, #314
 (A11, A13b–c, A14, A15a and A16–A20). From `v0.10.0` on, each release's notes list what the apps
-change when they bump to it. Mobile pins `v0.21.0` (Bramble #1253).
+change when they bump to it. Mobile pins `v0.22.0` (Bramble #1260).
 
 crates.io holds `0.2.2` and `0.19.0` of both crates (`0.19.0` published 2026-12-14 through
 trusted publishing). The runs for `v0.3.0` through `v0.18.0` were cancelled (the last 14 on
@@ -66,7 +66,7 @@ Generators (G*) and adoption work (M*) are Bramble PRs (`starknet-innovation/bra
 `main`, which `feature/mobile-wallet` merged into on 2026-12-07 (Bramble #450); the rest are PRs
 here. Mentions of `feature/mobile-wallet` in older entries are historical.
 
-- **Mobile's screens for `v0.16.0` to `v0.21.0`** (Bramble): mobile pins `v0.21.0` and took every
+- **Mobile's screens for `v0.16.0` to `v0.21.0`** (Bramble): mobile took every
   shape change (Bramble #1172, #1199, #1226, #1253), gating STRK20 writes on
   `strk20Capabilities()`. Done: A6's Nostr share (#1208), A7, A8 and A20 (#1207), A9 (#1197), A11a
   (#1194), A11b (#1204), A14 (#1211), A15a (#1209), A15b–c (#1210), A16 (#1195), A17 with a live
@@ -107,19 +107,11 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
   voids that card (163); the extension's `presentedMultisigBlocksSingleSigner` blocks a pinned
   approval only when it names the presented multisig, so it would still sign. Fails closed; the
   same rule already governs the vault's STRK20 and typed-data paths.
-- **Mobile adopts `v0.22.0`** (Bramble #1260, open: takes the bump, the removal guards and the contact
-  key refusal, not the three under "New to wire"):
-  - Breaking: `remove_multisig(id, confirm_history_removal)` now refuses with `InvalidInput`
-    "Argent multisig has a pending or unresolved operation" (open intent, submission under way,
-    live STRK20 relay), and with the new `CoreError::MultisigRemovalUnconfirmed` ("confirm removal
-    of an undeployed Argent multisig", then "... of terminal Argent multisig history"). On the
-    latter, ask the person and call again with `true`; add a describe arm in the same PR. Mirrors
-    the extension's `removeMultisig`.
-  - Show the `Contact keys changed` refusal and offer remove-then-add (below).
-  - New to wire: the receive screen's alert (`verify_account_class`, below); fee offers on a
-    site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved multisig's
-    NFT gallery (`nft_gallery` with its id).
-- **Mobile adopts `v0.23.0`** (Bramble, after #1260). No FFI signature change:
+- **Mobile still to wire from `v0.22.0`** (Bramble #1260 took the bump, the removal guards and the
+  `Contact keys changed` refusal): the receive screen's alert (`verify_account_class`, below); fee
+  offers on a site's invoke card (`plan.gasless_offers`, [dapp-host.md](dapp-host.md)); a saved
+  multisig's NFT gallery (`nft_gallery` with its id).
+- **Mobile adopts `v0.23.0`** (Bramble). No FFI signature change:
   - Removing a multisig asks before deleting its viewing key, which can never be derived again:
     `remove_multisig` without confirmation refuses while the vault holds one, with three new
     `MultisigRemovalUnconfirmed` reasons that also name an undeployed setup or history. Show the
