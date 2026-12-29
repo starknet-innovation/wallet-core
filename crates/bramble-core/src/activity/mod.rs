@@ -52,21 +52,25 @@ pub(crate) fn file_row(log: &mut ActivityLog<'_>, entry: Entry, hash: &Felt) -> 
 /// Removes every activity file (wallet deletion): the store, a leftover write-then-rename
 /// temporary, every quarantined `activity.v1.corrupt-<n>.json`, and the relay-signature log,
 /// since each can hold addresses, recipients, amounts, and hashes.
-pub(crate) fn remove(dir: &Path) {
-    relay_signatures::remove(dir);
+pub(crate) fn remove(dir: &Path) -> Result<(), crate::CoreError> {
+    relay_signatures::remove(dir)?;
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = fs::remove_file(dir.join(ACTIVITY_FILE));
-    let _ = fs::remove_file(dir.join(format!("{ACTIVITY_FILE}.tmp")));
-    let Ok(listing) = fs::read_dir(dir) else {
-        return;
+    crate::public_store::remove(dir, ACTIVITY_FILE)?;
+    let cleanup_error = |_: std::io::Error| crate::CoreError::Storage {
+        reason: "activity quarantine cleanup failed".into(),
     };
-    for item in listing.flatten() {
+    for item in fs::read_dir(dir).map_err(cleanup_error)? {
+        let item = item.map_err(cleanup_error)?;
         let name = item.file_name();
         let name = name.to_string_lossy();
         if name.starts_with(CORRUPT_FILE_PREFIX) && name.ends_with(".json") {
-            let _ = fs::remove_file(item.path());
+            match fs::remove_file(item.path()) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(cleanup_error(e)),
+                _ => {}
+            }
         }
     }
+    Ok(())
 }
 
 /// `failureNoticeMessage`: the copy for one owed notice. A retired entry keeps its unresolved
@@ -110,7 +114,7 @@ mod tests {
         fs::write(&file, br#"{"version":1,"scopes":{}}"#).unwrap();
         fs::write(dir.path().join(format!("{ACTIVITY_FILE}.tmp")), b"x").unwrap();
         fs::write(dir.path().join("unrelated.json"), b"{}").unwrap();
-        remove(dir.path());
+        remove(dir.path()).unwrap();
         let left: Vec<String> = fs::read_dir(dir.path())
             .unwrap()
             .flatten()

@@ -432,10 +432,10 @@ impl WalletCore {
             let _file = self.lock_file();
             // Public metadata goes first so a failure leaves the wallet intact and retryable.
             // Preferences go after the vault so a wallet left behind still owes its backup.
+            crate::activity::remove(&self.data_dir)?;
             public_store::remove_all(&self.data_dir)?;
             public_store::remove(&self.data_dir, VAULT_FILE)?;
             let _ = public_store::remove(&self.data_dir, public_store::PREFERENCES);
-            crate::activity::remove(&self.data_dir);
             crate::privacy::maturity::remove(&self.data_dir);
             let _ = public_store::remove(&self.data_dir, crate::sponsored_deploy::PENDING_FILE);
             let _ = public_store::remove(&self.data_dir, crate::allowances::ALLOWANCE_FILE);

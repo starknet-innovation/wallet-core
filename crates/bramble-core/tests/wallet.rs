@@ -227,3 +227,31 @@ fn a_new_wallet_never_inherits_metadata_left_without_a_vault() {
     // The preferences are the new wallet's own: an import owes no backup.
     assert!(!core.backup_pending().unwrap());
 }
+
+#[test]
+fn delete_wallet_is_retryable_if_activity_cleanup_fails() {
+    let (dir, core) = core();
+    core.import_wallet(PASSWORD.into(), PHRASE.into()).unwrap();
+    for file in [
+        "activity.v1.json",
+        "activity.v1.json.tmp",
+        "activity.v1.corrupt-1.json",
+        "relay-signatures.v1.json",
+        "relay-signatures.v1.json.tmp",
+    ] {
+        // A directory cannot be unlinked as a file, even by a privileged test runner.
+        let obstacle = dir.path().join(file);
+        std::fs::create_dir(&obstacle).unwrap();
+        assert!(
+            matches!(
+                core.delete_wallet(PASSWORD.into()),
+                Err(CoreError::Storage { .. })
+            ),
+            "{file}"
+        );
+        assert_eq!(core.status(), WalletStatus::Locked);
+        std::fs::remove_dir(obstacle).unwrap();
+    }
+    core.delete_wallet(PASSWORD.into()).unwrap();
+    assert_eq!(core.status(), WalletStatus::NoWallet);
+}
