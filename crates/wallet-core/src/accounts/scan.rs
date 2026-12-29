@@ -288,11 +288,13 @@ impl Scan {
             let address = probe.found.address;
             if let Some(live_class) = probe.gathered.live_class {
                 let family = probe.found.family;
-                let pool = config.privacy_pool.is_some();
+                let pool = pool_address != Felt::ZERO;
                 for read in advisory::reads(family, &live_class, &config.authorizations, pool) {
                     let id = self.allocate_id();
-                    outstanding.insert(id, Detail::Advisory(position, read));
-                    requests.push(advisory::request(id, read, &address, &pool_address));
+                    if let Some(request) = advisory::request(id, read, &address, &pool_address) {
+                        outstanding.insert(id, Detail::Advisory(position, read));
+                        requests.push(request);
+                    }
                 }
                 continue;
             }

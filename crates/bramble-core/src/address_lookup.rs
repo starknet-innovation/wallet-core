@@ -162,7 +162,9 @@ impl AddressLookup {
                     Some(id) => vec![advisory::block_request(*id)],
                     None => ids
                         .iter()
-                        .map(|(id, read)| advisory::request(*id, *read, &found.address, &pool))
+                        .filter_map(|(id, read)| {
+                            advisory::request(*id, *read, &found.address, &pool)
+                        })
                         .collect(),
                 };
                 (requests, Vec::new())

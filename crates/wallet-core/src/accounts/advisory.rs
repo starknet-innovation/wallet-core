@@ -135,20 +135,21 @@ pub fn needs_block(
 }
 
 /// The `starknet_call` body for `read` at `latest`. `pool` is required for `Read::PoolKey`.
-pub(crate) fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
+pub(crate) fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> Option<String> {
     let (contract, entry_point, calldata) = match read {
         Read::Owner => (address, probe::GET_OWNER, vec![]),
         Read::OwnerType => (address, probe::GET_OWNER_TYPE, vec![]),
         Read::Guardian => (address, probe::GET_GUARDIAN, vec![]),
         Read::Signers => (address, probe::GET_SIGNERS, vec![]),
         Read::Deferred => (address, probe::GET_DEFERRED_REMOVE_SIGNERS, vec![]),
+        Read::PoolKey if *pool == Felt::ZERO => return None,
         Read::PoolKey => (pool, probe::GET_PUBLIC_KEY, vec![felt::canonical(address)]),
         Read::EscapeAndStatus => (address, escape::GET_ESCAPE_AND_STATUS, vec![]),
         Read::SecurityPeriod => (address, escape::GET_ESCAPE_SECURITY_PERIOD, vec![]),
         Read::GuardianBackup => (address, escape::GET_GUARDIAN_BACKUP, vec![]),
         Read::ExecutionDelay => (address, escape::GET_EXECUTION_TIME_DELAY, vec![]),
     };
-    rpc::envelope(
+    Some(rpc::envelope(
         id,
         "starknet_call",
         json!({
@@ -159,7 +160,7 @@ pub(crate) fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
                 "entry_point_selector": felt::canonical(&selector(entry_point)),
             },
         }),
-    )
+    ))
 }
 
 /// A block lists every transaction hash (about 70 bytes each), so a busy mainnet block passes the
@@ -167,8 +168,13 @@ pub(crate) fn body(id: u64, read: Read, address: &Felt, pool: &Felt) -> String {
 pub const BLOCK_RESPONSE_BYTES: usize = 1024 * 1024;
 
 /// One advisory `starknet_call` for `read`. Optional: a failed POST answers empty, never pauses.
-pub fn request(id: u64, read: Read, address: &Felt, pool: &Felt) -> Request {
-    Request::optional(id, body(id, read, address, pool), rpc::MAX_RESPONSE_BYTES)
+/// Returns `None` for a pool-key read without a nonzero pool. No reply is expected in that case.
+pub fn request(id: u64, read: Read, address: &Felt, pool: &Felt) -> Option<Request> {
+    Some(Request::optional(
+        id,
+        body(id, read, address, pool)?,
+        rpc::MAX_RESPONSE_BYTES,
+    ))
 }
 
 /// `starknet_getBlockWithTxHashes` at `latest`, for its timestamp, bounded at

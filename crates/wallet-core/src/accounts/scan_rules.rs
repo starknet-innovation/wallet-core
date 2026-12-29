@@ -54,7 +54,7 @@ pub struct ScanConfig {
     /// ERC-20s whose balance counts as funded.
     pub tokens: Vec<Felt>,
     /// The network's privacy pool, whose registered viewing key a deployed account is checked
-    /// against; `None` when the network has none.
+    /// against; `None` when the network has none. Zero also skips the pool read.
     pub privacy_pool: Option<Felt>,
     /// The live classes this wallet signs for: the send plan's `Authorization` data.
     pub authorizations: Vec<Authorization>,
