@@ -211,6 +211,16 @@ impl LiveSends {
 }
 
 impl LiveClaim {
+    /// Whole-file recovery can proceed only when the unlock owns the sole claim.
+    pub(super) fn is_only_claim(&self) -> bool {
+        self.sends
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+            == 1
+    }
+
     /// Whether this is the claim on `scope`.
     pub fn is_for(&self, scope: &MaturityScope) -> bool {
         self.key == scope.key()
