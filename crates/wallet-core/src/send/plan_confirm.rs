@@ -71,7 +71,10 @@ impl Plan {
             return self.fail(Code::SubmissionIndeterminate, None);
         };
         let observation = judge::status(answer);
-        let recorded = host.observe(&hash, observation);
+        let Ok(recorded) = host.try_observe(&hash, observation) else {
+            // Keep the hash for a later refresh. The signed transaction may already have landed.
+            return self.fail(Code::SubmissionIndeterminate, Some(hash));
+        };
         let status = recorded.unwrap_or(match observation {
             Observation::Found { status, .. } => status,
             _ => TxStatus::Pending,
