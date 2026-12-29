@@ -8,10 +8,12 @@
 //! 3. otherwise (nothing accepted, the stored copy no longer verifies, the store unreadable, the
 //!    bundled keys malformed) the bundled defaults apply unchanged.
 //!
-//! The stored document is kept as raw text and verified again when first read, so a tampered or
+//! The stored document is kept as raw text and verified when first read or replaced, so a tampered or
 //! expired copy degrades to the defaults. An unreadable store applies and fetches nothing and is
 //! read again next time, so a transient failure can neither lower the rollback floor nor pass for
 //! a fresh install. Failed writes are ignored: memory stays authoritative.
+
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::json;
 
@@ -128,19 +130,36 @@ impl FlagClient {
 
     /// `refresh`'s second half: `accepted`, `unreachable` (no usable body), or the refusal's
     /// reason. A good document replaces the stored one; anything else only records the check.
+    ///
+    /// Answers in this process serialize the state read and write across clients.
+    /// Hosts sharing files across processes must also serialize these calls.
     pub fn answer(
         &mut self,
         storage: &dyn Storage,
         outcome: &HttpOutcome,
         now_ms: f64,
     ) -> &'static str {
-        let checked_at = self.pending.take().unwrap_or(now_ms);
-        let Some(floor) = self
-            .current(storage, now_ms)
-            .map(|live| live.state.sequence)
-        else {
+        // Storage replaces one file atomically, but two clients can otherwise
+        // read the same old sequence before either commits its answer.
+        static ANSWERS: Mutex<()> = Mutex::new(());
+        let _guard = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+        let requested_at = self.pending.take().unwrap_or(now_ms);
+        let Some(stored) = self.read_state(storage, now_ms) else {
             return "unreachable";
         };
+        let checked_at = requested_at.max(stored.checked_at);
+        // Even a refused answer persists the check time. Carry forward the
+        // latest document, keeping a higher memory floor after a failed write.
+        let mut live = if self.loaded.as_ref().is_none_or(|live| {
+            stored.sequence > live.state.sequence
+                || (stored.sequence == live.state.sequence
+                    && stored.document != live.state.document)
+        }) {
+            self.load(stored, now_ms)
+        } else {
+            self.loaded.take().unwrap_or_default()
+        };
+        let floor = live.state.sequence;
         let max = self.policy.max_document_bytes;
         let text = outcome
             .body
@@ -150,9 +169,6 @@ impl FlagClient {
         let verdict = text
             .as_deref()
             .map(|text| verify_document(&self.keys, self.policy.channel, max, text, floor, now_ms));
-        let Some(live) = self.loaded.as_mut() else {
-            return "unreachable";
-        };
         let out = match verdict {
             Some(Verification::Ok(payload)) => {
                 live.state = State {
@@ -181,6 +197,16 @@ impl FlagClient {
             "sequence": live.state.sequence,
         });
         let _ = storage.write(self.policy.state_file, record.to_string().as_bytes());
+        // An invalid replacement still sets the shared floor, but cannot
+        // discard a verified copy (and its kills) from this client's memory.
+        if live.accepted.is_some()
+            || self
+                .loaded
+                .as_ref()
+                .is_none_or(|old| old.accepted.is_none())
+        {
+            self.loaded = Some(live);
+        }
         out
     }
 
@@ -273,31 +299,35 @@ impl FlagClient {
     fn current(&mut self, storage: &dyn Storage, now_ms: f64) -> Option<&mut Loaded> {
         if self.loaded.is_none() {
             let state = self.read_state(storage, now_ms)?;
-            let verdict = state.document.as_deref().map(|text| {
-                verify_document(
-                    &self.keys,
-                    self.policy.channel,
-                    self.policy.max_document_bytes,
-                    text,
-                    state.sequence,
-                    now_ms,
-                )
-            });
-            // A copy that no longer verifies keeps its sequence as the floor. An expired one, or
-            // one the clock moved back before, keeps only its kills; a tampered one, or one whose
-            // key this build dropped, keeps nothing.
-            let (accepted, payload) = match verdict {
-                Some(Verification::Ok(p)) => (Some(p.clone()), Some(p)),
-                Some(Verification::Stale(_, p)) => (Some(p), None),
-                Some(Verification::Rejected(_)) | None => (None, None),
-            };
-            self.loaded = Some(Loaded {
-                accepted,
-                payload,
-                state,
-            });
+            self.loaded = Some(self.load(state, now_ms));
         }
         self.loaded.as_mut()
+    }
+
+    fn load(&self, state: State, now_ms: f64) -> Loaded {
+        let verdict = state.document.as_deref().map(|text| {
+            verify_document(
+                &self.keys,
+                self.policy.channel,
+                self.policy.max_document_bytes,
+                text,
+                state.sequence,
+                now_ms,
+            )
+        });
+        // A copy that no longer verifies keeps its sequence as the floor. An expired one, or
+        // one the clock moved back before, keeps only its kills; a tampered one, or one whose
+        // key this build dropped, keeps nothing.
+        let (accepted, payload) = match verdict {
+            Some(Verification::Ok(p)) => (Some(p.clone()), Some(p)),
+            Some(Verification::Stale(_, p)) => (Some(p), None),
+            Some(Verification::Rejected(_)) | None => (None, None),
+        };
+        Loaded {
+            accepted,
+            payload,
+            state,
+        }
     }
 
     // `readFlagState`: `None` when the store cannot be read; the empty state when the record is
