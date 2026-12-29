@@ -220,8 +220,8 @@ pub enum PrivacyError {
     /// A discovery override that fails the configured-URL rules.
     #[error("privacy endpoint refused")]
     InvalidEndpoint,
-    /// A release build of the core never takes a discovery override.
-    #[error("privacy endpoint overrides are debug-only")]
+    /// Discovery overrides require a debug build and must precede the first read.
+    #[error("privacy endpoint overrides require a debug build before the first read")]
     OverrideUnavailable,
     /// A Ledger account, refused as the extension refuses it ("Private balances are not
     /// available for Ledger accounts"): its viewing key would be the device's, and the

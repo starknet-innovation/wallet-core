@@ -216,3 +216,71 @@ fn a_privately_held_curated_token_is_tracked_and_reported() {
     assert!(tracked(USDC_E) && !tracked(USDT));
     assert!(prefs.persisted().unwrap().contains("USDC.e"));
 }
+
+#[test]
+#[cfg(debug_assertions)]
+fn discovery_override_freezes_on_first_read() {
+    use bramble_core::{privacy_discovery_url, set_privacy_discovery_override};
+
+    // The discovery override is process-wide. Give this test a clean process,
+    // independent of other tests starting reads, and never reset the latch.
+    const CHILD: &str = "BRAMBLE_DISCOVERY_OVERRIDE_TEST";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+
+    let network = NetworkId::Mainnet;
+    let original = privacy_discovery_url(network).unwrap();
+    let endpoint = "https://discovery.example";
+    let set = |url: Option<&str>| set_privacy_discovery_override(network, url.map(str::to_owned));
+    set(Some(endpoint)).unwrap();
+    set(None).unwrap();
+    assert_eq!(privacy_discovery_url(network).unwrap(), original);
+    let (_dir, core) = wallet();
+    let plan = mainnet_plan(&core);
+    set(Some(endpoint)).unwrap();
+    let chain = plan.advance(PrivacyReply::Start { now_ms: NOW }).unwrap();
+    for late in [
+        Some("https://late.example"),
+        None,
+        Some("http://invalid.example"),
+    ] {
+        assert_eq!(set(late), Err(PrivacyError::OverrideUnavailable));
+        assert_eq!(privacy_discovery_url(network).as_deref(), Some(endpoint));
+    }
+
+    // The prepared plan retained its own route, and a later plan uses the frozen one.
+    let key = plan.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let post = plan.advance(clear_key_reply(id_of(&key), NOW)).unwrap();
+    assert!(
+        matches!(post, PrivacyStep::Post { url, .. } if url == format!("{original}/v1/sync/preflight_check"))
+    );
+    drop(plan);
+    let later = mainnet_plan(&core);
+    let chain = later.advance(PrivacyReply::Start { now_ms: NOW }).unwrap();
+    let key = later.advance(chain_reply(id_of(&chain), NOW)).unwrap();
+    let post = later.advance(clear_key_reply(id_of(&key), NOW)).unwrap();
+    assert!(
+        matches!(post, PrivacyStep::Post { url, .. } if url == format!("{endpoint}/v1/sync/preflight_check"))
+    );
+    assert_eq!(set(None), Err(PrivacyError::OverrideUnavailable));
+}
+
+#[test]
+fn closing_the_first_read_does_not_reopen_override_configuration() {
+    let (_dir, core) = wallet();
+    let plan = mainnet_plan(&core);
+    plan.advance(PrivacyReply::Start { now_ms: NOW }).unwrap();
+    plan.close();
+    drop(core);
+    assert_eq!(
+        bramble_core::set_privacy_discovery_override(NetworkId::Mainnet, None),
+        Err(PrivacyError::OverrideUnavailable)
+    );
+}
