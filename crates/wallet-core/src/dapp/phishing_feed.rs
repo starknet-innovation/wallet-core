@@ -74,6 +74,15 @@ pub fn normalize_domain(value: &str) -> Option<String> {
     .then(|| domain.to_owned())
 }
 
+// Normalized domains are ASCII. Include the quotes and separator on both input paths.
+fn fits_budget(remaining: &mut usize, domain: &str) -> bool {
+    let Some(left) = remaining.checked_sub(domain.len() + 3) else {
+        return false;
+    };
+    *remaining = left;
+    true
+}
+
 /// `parsePhishingFeed`: the normalized, de-duplicated domains, up to both caps, skipping
 /// malformed entries. `None` when the body is not an object with a `blocklist` (or `blacklist`)
 /// array; an empty list is a list.
@@ -89,23 +98,22 @@ pub fn parse_feed(policy: &FeedPolicy, body: &[u8]) -> Option<Vec<String>> {
     .as_array()?;
     let mut seen = HashSet::new();
     let mut domains = Vec::new();
-    let mut chars = 0;
-    for domain in raw
-        .iter()
-        .filter_map(|e| e.as_str().and_then(normalize_domain))
-    {
+    let mut remaining = policy.max_domain_chars;
+    for entry in raw {
+        if domains.len() >= policy.max_domains {
+            break;
+        }
+        let Some(domain) = entry.as_str().and_then(normalize_domain) else {
+            continue;
+        };
         if seen.contains(&domain) {
             continue;
         }
-        chars += domain.len() + 3;
-        if chars > policy.max_domain_chars {
+        if !fits_budget(&mut remaining, &domain) {
             break;
         }
         seen.insert(domain.clone());
         domains.push(domain);
-        if domains.len() >= policy.max_domains {
-            break;
-        }
     }
     Some(domains)
 }
@@ -229,13 +237,16 @@ impl PhishingFeed {
         let bytes = storage.read(self.policy.file).ok()??;
         let cache: Cache = serde_json::from_slice(&bytes).ok()?;
         let mut seen = HashSet::new();
+        let mut remaining = self.policy.max_domain_chars;
         let valid = cache.schema_version == CACHE_SCHEMA
             && cache.source == self.policy.url
             && cache.fetched_at.is_finite()
             && (0.0..=now_ms).contains(&cache.fetched_at)
             && cache.domains.len() <= self.policy.max_domains
             && cache.domains.iter().all(|domain| {
-                normalize_domain(domain).as_ref() == Some(domain) && seen.insert(domain.as_str())
+                fits_budget(&mut remaining, domain)
+                    && normalize_domain(domain).as_ref() == Some(domain)
+                    && seen.insert(domain.as_str())
             });
         valid.then_some(cache)
     }
