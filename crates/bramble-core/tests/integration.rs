@@ -204,6 +204,7 @@ mod transactions_plan;
 mod transactions_plan_mechanism;
 mod transactions_plan_parity;
 mod transactions_probe_reads;
+mod transactions_read_ahead;
 mod transactions_refusal_parity;
 mod transactions_rules_parity;
 mod transactions_wire_parity;

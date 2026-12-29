@@ -16,7 +16,7 @@ use starknet_wallet_core::send::judge::TxStatus;
 use starknet_wallet_core::send::types::{SendError, SendStep, StepReply};
 
 #[test]
-fn plans_match_the_extension_wire_captures() {
+pub(crate) fn plans_match_the_extension_wire_captures() {
     let mut count = 0;
     for (name, family) in [
         ("wire", "openzeppelin"),

@@ -2,6 +2,7 @@
 //! the published E2E phrase, and the driver that holds the plan to the recorded wire order.
 #![allow(dead_code)]
 
+pub mod ahead;
 pub mod node;
 
 use std::cell::{Cell, RefCell};
@@ -365,7 +366,8 @@ pub fn drive_on(
                     }
                     other => panic!("{name}: core sent {method}, extension sent {other:?}"),
                 };
-                step = plan.advance(host, reply(*id, &recorded)).unwrap();
+                let reply = reply(*id, &recorded);
+                step = ahead::advance(plan, host, reply, expected, &mut next);
             }
             SendStep::Wait { .. } => step = plan.advance(host, StepReply::WaitElapsed).unwrap(),
             SendStep::Device {

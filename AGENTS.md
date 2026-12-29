@@ -121,7 +121,9 @@ for an area (`*_POLICY`, limits, texts) are in the `bramble-core` file of the sa
   keeps, is `send::node_rejection`. v3 hashes are `send/sign.rs`, fee bounds `send/fees.rs`, u256
   `send/u256.rs`, selectors `send::plan_probe`.
 - **The send plan.** `send::plan::Plan`; a wallet's session, keys and activity log reach it only
-  through `PlanHost`, and its numbers through `Policy`. A single-signer batch is
+  through `PlanHost`, and its numbers through `Policy`. The reads a host may post beside a step
+  are `send::plan_ahead`: it only guesses at requests the plan itself then asks for, and judges no
+  reply. A single-signer batch is
   `send::invoke::Invoke`, its checks `invoke::check`; every `__execute__` calldata is
   `calls::execute_calldata`, and the ordinary-call review single-signer and multisig batches
   share is `multisig_review::summarise_calls`. The full review is `Invoke::reviewed`, the only

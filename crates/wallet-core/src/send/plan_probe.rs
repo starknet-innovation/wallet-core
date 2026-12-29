@@ -151,7 +151,7 @@ impl Plan {
 
     /// Whether the account-state reads are pinned to one accepted block: Ready, Braavos, and a
     /// multisig's invoke (its deployment reads the class at `latest`).
-    fn pinned(&self) -> bool {
+    pub(super) fn pinned(&self) -> bool {
         self.account.is_argent()
             || self.account.is_braavos()
             || (self.account.is_multisig() && self.is_invoke())
