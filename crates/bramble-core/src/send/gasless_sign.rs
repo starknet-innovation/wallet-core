@@ -4,7 +4,8 @@
 //! signature verified on it, a lock stopping the APDUs). Either way the signature is over the hash
 //! of the build the core checked against the reviewed call, and the transfer's row is journaled
 //! before its execute is handed out (`recordRequiredRelaySignature`), so a lost answer cannot pay
-//! twice; the relay's answer settles it, and files a batch's allowance changes. The plan the send
+//! twice; the relay's answer settles it, and files a batch's allowance changes, and a submission
+//! that ends with the relay certainly never asked removes it (`forget_unsent`). The plan the send
 //! was taken from keeps where it stands (`GaslessRun`), which is how a site's page is answered
 //! (`DappSession::settle_invoke`).
 
@@ -17,6 +18,7 @@ use wallet_core::gasless::{
 };
 use wallet_core::gasless::{SubmitRound, SubmitStep};
 use wallet_core::history::activity::RelayExecution;
+use wallet_core::portfolio::wire::HttpOutcome;
 use wallet_core::send::plan::{PendingRecord, PendingRow, PlanHost};
 use wallet_core::send::plan_gasless::RelayStep;
 use wallet_core::send::types::{Authorization, SendError as CoreSendError, SendFailureCode};
@@ -132,7 +134,8 @@ impl GaslessFee {
     /// origin, the signed fee on it), then the transfer's activity row, before its execute is
     /// posted: under the signed message's hash with the execution's nonce and deadline, so a lost
     /// answer still leaves a pending row that guards a second signature
-    /// (`ActivityLog::relay_pending`). Whether both are stored; when not, nothing may be posted.
+    /// (`ActivityLog::relay_pending`). Whether both are stored, the row by this call: one already
+    /// there may guard another submission of the message. When not, nothing may be posted.
     fn journal(
         &self,
         core: &WalletCore,
@@ -175,15 +178,16 @@ impl GaslessFee {
             summary: gasless_fee_summary(&basis.summary, &amount, offer.decimals, &user_fee.token),
             submitted_at: now_ms,
         };
+        let message_hash = quote.message_hash();
         let stored = self
             .plan
             .record_row(core, record, Some(user_fee), Some(&relay))
-            != PendingRow::Unsaved;
+            == PendingRow::Created;
         if stored {
             *self
                 .journaled
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(quote.message_hash());
+                .unwrap_or_else(PoisonError::into_inner) = Some(message_hash);
         }
         stored
     }
@@ -207,6 +211,40 @@ impl GaslessFee {
             });
         }
         Ok(next)
+    }
+
+    /// Judges the round's last answer. The round settles an execute as `Refused` only when every
+    /// answer to it was the gateway's own refusal from before the relay was asked (any other ends
+    /// it `Lost` at once), so that refusal alone removes the row. A round already over says
+    /// nothing about its execute.
+    pub(super) fn judge(
+        &self,
+        round: &mut SubmitRound<'static>,
+        outcome: &HttpOutcome,
+    ) -> Result<SubmitStep, GaslessError> {
+        let live = round.checked().is_some();
+        let step = round.accept(outcome);
+        if live && matches!(step, Err(GaslessError::Refused { .. })) {
+            self.forget_unsent();
+        }
+        step
+    }
+
+    /// Removes the row this submission journaled, if any, once it is certain that no execute was
+    /// accepted: a row left pending would refuse every gasless fee until its deadline. Works
+    /// after a lock. The relay log keeps the signature, whose nonce can still be read on chain.
+    pub(super) fn forget_unsent(&self) {
+        let journaled = self
+            .journaled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let (Some(message_hash), Some(core)) = (journaled, self.plan.core.upgrade()) else {
+            return;
+        };
+        with_log(&core.data_dir, |log| {
+            log.forget(&self.plan.account_id, &message_hash)
+        });
     }
 
     /// The relay accepted: the journal row takes the transaction hash, one row, never two, and a
