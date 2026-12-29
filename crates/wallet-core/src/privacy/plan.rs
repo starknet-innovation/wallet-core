@@ -158,7 +158,15 @@ impl PrivacyReadPlan {
 
     /// Reads only the balances approved for a site. An empty list discovers every nonzero
     /// balance under the same response limits. This mode needs no pool fee.
+    /// Select it before starting the read. An active plan returns `OutOfOrder` and a closed
+    /// one returns `PlanClosed`.
     pub fn for_disclosure(mut self, tokens: Vec<String>) -> Result<Self, PrivacyError> {
+        // A running balance read may already have a pool fee request or retry pending.
+        match self.stage {
+            Stage::Fresh => {}
+            Stage::Awaiting { .. } | Stage::Waiting(_) => return Err(PrivacyError::OutOfOrder),
+            Stage::Closed => return Err(PrivacyError::PlanClosed),
+        }
         if tokens.len() > self.limits.tokens || tokens.len() > self.limits.balances {
             return Err(PrivacyError::NotConfigured);
         }
