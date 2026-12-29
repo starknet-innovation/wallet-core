@@ -410,3 +410,17 @@ fn pending_submission_retains_call_order() {
         pending(&[second, first])
     );
 }
+
+#[test]
+fn pending_builds_retain_the_fee_destination() {
+    let matching = session(&user_calls());
+    let mut original = matching.clone();
+    original.forwarder = felt_of(RECIPIENT);
+    let (pending, _) = original
+        .submit_build(&reviewed("2000"), Some(U256::from_u128(1000)), NOW)
+        .unwrap();
+    assert_eq!(
+        pending.judge(&matching, &quote_body()).err(),
+        Some(GaslessCode::InvalidGaslessRequest.into())
+    );
+}

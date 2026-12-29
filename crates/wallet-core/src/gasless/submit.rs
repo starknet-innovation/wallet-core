@@ -68,18 +68,21 @@ pub struct PendingOffer {
     now: u64,
 }
 
-/// Both the offer's reserved spend and the submission's review belong to this ordered batch.
+/// An offer's reserved spend and the submission's review belong to this ordered batch.
+/// The session's forwarder is the destination of the fee appended to those calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Bound {
     account: Felt,
     network: NetworkId,
     calls: Vec<Call>,
+    forwarder: Felt,
 }
 
 impl Bound {
     fn matches(&self, session: &GaslessSession<'_>) -> bool {
         self.account == session.account
             && self.network == session.network
+            && self.forwarder == session.forwarder
             && self.calls == session.calls
     }
 }
@@ -119,6 +122,7 @@ impl<'p> GaslessSession<'p> {
             account: self.account,
             network: self.network,
             calls: self.calls.clone(),
+            forwarder: self.forwarder,
         }
     }
 
@@ -201,7 +205,7 @@ impl<'p> GaslessSession<'p> {
 impl PendingOffer {
     /// `heldOffer` after its build: a checked quote whose fee the token's balance covers beside
     /// the batch's own spend, as an offer the wallet could render. `None` otherwise, and for a
-    /// session with a different account, network or call batch.
+    /// session with a different account, network, forwarder or call batch.
     pub fn judge(
         self,
         session: &GaslessSession<'_>,
@@ -226,8 +230,8 @@ impl PendingOffer {
 }
 
 impl PendingSubmit {
-    /// `prepareSubmission` after its build: a different account, network or call batch, or an
-    /// unreadable quote, is `invalid_gasless_request`, a refused body its `refusalFor` code, and
+    /// `prepareSubmission` after its build: a different account, network, forwarder or call batch
+    /// or an unreadable quote is `invalid_gasless_request`, a refused body its `refusalFor` code, and
     /// a fee above the reviewed maximum `ReviewedFeeExceeded`.
     pub fn judge<'p>(
         self,
