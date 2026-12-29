@@ -1,7 +1,8 @@
 //! Unit tests for which rows the activity log keeps, over an in-memory `Storage`. The
 //! extension's own cases are replayed in `bramble-core`'s `activity_upkeep_parity.rs`.
 
-use super::super::store::{encode, ActivityLog, Log, MAX_ENTRIES_PER_SCOPE, MAX_FILE_BYTES};
+use super::super::log_file::encode;
+use super::super::store::{ActivityLog, Log, MAX_ENTRIES_PER_SCOPE, MAX_FILE_BYTES};
 use super::*;
 use crate::host::testing::Memory;
 

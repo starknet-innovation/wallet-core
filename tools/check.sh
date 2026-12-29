@@ -11,6 +11,8 @@ usage() {
 Usage: bash tools/check.sh <mode>...
 
   quick       fmt + guardrails (the pre-commit hook)
+  push, rust and all run two lists of modes at once, each on half the cores.
+
   push        lint (less mobile's test targets) + default-feature tests (the pre-push hook; CI
               runs the rest)
   rust        fmt + lint + docs + test
@@ -37,6 +39,33 @@ EOF
 run() {
   printf '\n==> %s\n' "$*"
   "$@"
+}
+
+# Runs two lists of modes at the same time, each in its own check.sh, and prints each one's whole
+# output in the order given. Both run to their end or first failure; either failing fails this run.
+# Cargo locks a target directory, so the first (the linter) gets its own beside the second's.
+# Two is the cap: each lane builds with half the cores.
+two_lanes() {
+  local dir jobs first=0 second=0
+  dir="$(mktemp -d)"
+  jobs=$((($(getconf _NPROCESSORS_ONLN) + 1) / 2))
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}"
+  # A script's background jobs ignore Ctrl-C, which would leave cargo running.
+  trap 'trap - TERM; kill 0' INT
+  printf '\n==> at the same time: [%s] [%s]\n' "$1" "$2"
+  # Unquoted on purpose: "lint docs" is two modes.
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}/lint" bash "$root/tools/check.sh" $1 >"$dir/1" 2>&1 &
+  local pid=$!
+  bash "$root/tools/check.sh" $2 >"$dir/2" 2>&1 || second=$?
+  wait "$pid" || first=$?
+  trap - INT
+  # During a push, ssh leaves the hook's output pipe non-blocking, and cat dies once it is full.
+  perl -MFcntl -e 'fcntl(STDOUT, F_SETFL, fcntl(STDOUT, F_GETFL, 0) & ~O_NONBLOCK)'
+  cat "$dir/1" "$dir/2"
+  rm -rf "$dir"
+  ((first == 0)) || echo "error: failed: [$1]" >&2
+  ((second == 0)) || echo "error: failed: [$2]" >&2
+  ((first == 0 && second == 0)) || exit 1
 }
 
 fail() {
@@ -161,7 +190,12 @@ check_wasm() {
   fi
   cd js
   run npm ci
-  run npm run build
+  # ubrn compiles itself on first use, in its own package, which `npm ci` has just replaced. Its
+  # target directory lives outside node_modules so that build (about 2 minutes) is reused;
+  # without debug info, as CI caches it.
+  mkdir -p .ubrn/target
+  ln -sfn ../../.ubrn/target node_modules/uniffi-bindgen-react-native/target
+  CARGO_PROFILE_DEV_DEBUG=0 run npm run build
   run npm run check
   run npm test
   cd "$root"
@@ -171,12 +205,13 @@ check_wasm() {
 for mode in "$@"; do
   case "$mode" in
     quick) check_fmt; check_guardrails ;;
-    push) check_lint push; check_test_default ;;
-    rust) check_fmt; check_lint; check_docs; check_test ;;
-    all) check_fmt; check_guardrails; check_lint; check_docs; check_test; check_deny; check_secrets; check_package; check_wasm ;;
+    push) two_lanes lint-push test-default ;;
+    rust) check_fmt; two_lanes "lint docs" test ;;
+    all) check_fmt; check_guardrails; two_lanes "lint docs deny secrets" "test package wasm" ;;
     fmt) check_fmt ;;
     guardrails) check_guardrails ;;
     lint) check_lint ;;
+    lint-push) check_lint push ;;
     docs) check_docs ;;
     test) check_test ;;
     test-default) check_test_default ;;

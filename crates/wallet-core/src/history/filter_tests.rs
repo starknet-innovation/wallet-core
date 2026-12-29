@@ -198,7 +198,7 @@ fn a_row_carries_the_facts_the_filter_reads() {
     let model = activity_row_model(&sent(), &tracked);
     assert_eq!(model.title, "Sent");
     let contacts = ada();
-    let label = contact_for(Some(CONTACT_SHORT), &contacts).map(|c| c.label.as_str());
+    let label = contact_for(Some(CONTACT_SHORT), &contact_names(&contacts));
     assert_eq!(
         search_index(Some(CONTACT_SHORT), label),
         format!("ada 0xabc {CONTACT}")
@@ -411,7 +411,7 @@ fn a_contact_resolves_across_spellings_and_an_empty_label_adds_nothing() {
     let unnamed = [contact(CONTACT, "")];
     assert!(filter_activity(vec![padded], &query("ada"), &[], &unnamed).is_empty());
     // An empty counterparty resolves no contact (`BigInt("")` would be zero).
-    assert_eq!(contact_for(Some(""), &short), None);
+    assert_eq!(contact_for(Some(""), &contact_names(&short)), None);
 }
 
 #[test]

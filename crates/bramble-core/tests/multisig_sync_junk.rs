@@ -9,7 +9,7 @@
 
 use crate::multisig_support::fixture;
 use crate::multisig_sync_import::{
-    chain_at, cosigned, id_of, nonce_of, proposal_package, receipts, share,
+    chain_at, cosigned, id_of, node_down, nonce_of, proposal_package, receipts, share,
 };
 use crate::multisig_tx_support::{Wallet, NOW_MS};
 
@@ -191,6 +191,25 @@ fn a_forged_wrap_under_a_shares_id_does_not_hide_the_share() {
     let (outcome, reads) = sync_relays(&wallet, &[forged], std::slice::from_ref(&real), &chain);
     assert_eq!((outcome.received, outcome.imported, reads), (1, 1, 1));
     assert_eq!(receipts(&wallet), vec![id_of(&real)]);
+}
+
+// Both default relays usually hold a share. The second copy is the same event in every field, so it
+// is neither opened nor read for again, and the outcome is what one relay alone gives.
+#[test]
+fn a_wrap_both_relays_hold_is_judged_once() {
+    let wallet = cosigned();
+    let proposal = proposal_package(&wallet);
+    let real = [share(&wallet, &proposal)];
+
+    // Unreachable node: retried by the next sync, not by the other relay's copy in this one.
+    let (outcome, reads) = sync_relays(&wallet, &real, &real, &node_down);
+    assert_eq!((outcome.received, outcome.imported, reads), (0, 0, 1));
+    assert!(receipts_or_none(&wallet).is_empty());
+
+    let chain = chain_at(&wallet, &nonce_of(&proposal));
+    let (outcome, reads) = sync_relays(&wallet, &real, &real, &chain);
+    assert_eq!((outcome.received, outcome.imported, reads), (1, 1, 1));
+    assert_eq!(receipts(&wallet), vec![id_of(&real[0])]);
 }
 
 /// The receipts so far, none when no checkpoint was written.

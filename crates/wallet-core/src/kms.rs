@@ -18,6 +18,7 @@ use crate::scrub::scrubbed;
 use crate::Error;
 
 mod poseidon;
+pub use poseidon::{compute_channel_key, compute_identity_key};
 pub(crate) use poseidon::{poseidon_hash_many, tagged_hash};
 
 /// Mnemonic lengths Krusty generates and the extension accepts.
@@ -239,9 +240,28 @@ pub fn account_key(
     ladder: Ladder,
     index: u32,
 ) -> Result<SecretFelt, Error> {
-    Ok(account_keypair(mnemonic, passphrase, ladder, index)?
-        .0
-        .private_key)
+    if ladder == Ladder::ArgentX && passphrase.is_some() {
+        return Err(Error::invalid("Ready accounts take no passphrase"));
+    }
+    check_derivation_input(mnemonic, passphrase)?;
+    scrubbed(|| {
+        // Krusty's argument order is (address index, account index).
+        let bip44 = |address_index, account_index| {
+            krusty_kms::derive_secret_key_with_coin_type(
+                mnemonic,
+                address_index,
+                account_index,
+                STARKNET_COIN_TYPE,
+                passphrase,
+            )
+        };
+        let key = match ladder {
+            Ladder::Account => bip44(0, index),
+            Ladder::Address => bip44(index, 0),
+            Ladder::ArgentX => krusty_kms::derive_argent_legacy_secret_key(mnemonic, index, 0),
+        };
+        checked_secret(key.map_err(|_| Error::kms("derive"))?, "derive")
+    })
 }
 
 /// `account_key` with its public key: the x-coordinate, and the y-coordinate on the two
@@ -368,47 +388,6 @@ pub fn derive_strk20_viewing_key(
             krusty_kms::derive_scoped_strk20_secret_viewing_key(key, chain_id, pool_address)
                 .map_err(|_| Error::kms("viewing key"))?;
         checked_secret(viewing_key, "viewing key")
-    })
-}
-
-/// The privacy SDK's `compute_channel_key(sender_addr, sender_private_key, recipient_addr,
-/// recipient_public_key)`: `hash(CHANNEL_KEY_TAG, ...)` over the sender's viewing key. The
-/// result opens the channel's notes, so it is held as a secret too.
-pub fn compute_channel_key(
-    sender_addr: &Felt,
-    sender_viewing_key: &SecretFelt,
-    recipient_addr: &Felt,
-    recipient_public_key: &Felt,
-) -> SecretFelt {
-    scrubbed(|| {
-        SecretFelt::new(tagged_hash(
-            "CHANNEL_KEY_TAG:V1",
-            &[
-                *sender_addr,
-                *sender_viewing_key.expose_secret(),
-                *recipient_addr,
-                *recipient_public_key,
-            ],
-        ))
-    })
-}
-
-/// The privacy SDK's `compute_identity_key(user_addr, user_private_key, contract_address)`:
-/// `hash(IDENTITY_KEY_TAG, ...)` over the user's viewing key, held as a secret.
-pub fn compute_identity_key(
-    user_addr: &Felt,
-    user_viewing_key: &SecretFelt,
-    contract_address: &Felt,
-) -> SecretFelt {
-    scrubbed(|| {
-        SecretFelt::new(tagged_hash(
-            "IDENTITY_KEY_TAG:V1",
-            &[
-                *user_addr,
-                *user_viewing_key.expose_secret(),
-                *contract_address,
-            ],
-        ))
     })
 }
 

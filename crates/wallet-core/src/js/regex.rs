@@ -301,8 +301,9 @@ impl Regex {
             steps: Cell::new(0),
             depth: Cell::new(0),
         };
+        let mut caps: Caps = vec![None; self.groups + 1];
         for start in from..=input.len() {
-            let mut caps: Caps = vec![None; self.groups + 1];
+            caps.fill(None);
             let mut end = None;
             let found = matcher.alts(&self.root, start, &mut caps, &mut |p, _| {
                 end = Some(p);

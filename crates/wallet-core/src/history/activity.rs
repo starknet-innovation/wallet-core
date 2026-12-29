@@ -201,37 +201,39 @@ fn safe_count(value: &JsValue) -> Option<u64> {
     (n.fract() == 0.0 && (0.0..=MAX_SAFE_INTEGER as f64).contains(&n)).then_some(n as u64)
 }
 
+/// The keys of a stored row.
+pub(crate) const ENTRY_KEYS: [&str; 23] = [
+    "accountId",
+    "amount",
+    "chargedFeeRead",
+    "counterparty",
+    "direction",
+    "failureNotice",
+    "feePaid",
+    "feePayer",
+    "finalizedOnL1",
+    "hash",
+    "kind",
+    "networkId",
+    "notFoundCount",
+    "origin",
+    "relay",
+    "seenOnChain",
+    "status",
+    "submittedAt",
+    "submittedPrice",
+    "summary",
+    "token",
+    "tokenAddress",
+    "userFee",
+];
+
 /// Reads a stored or fixture entry; `None` unless it passes `isActivityEntry`.
 pub fn entry_from_json(value: &JsValue) -> Option<ActivityEntry> {
-    const KEYS: [&str; 23] = [
-        "accountId",
-        "amount",
-        "chargedFeeRead",
-        "counterparty",
-        "direction",
-        "failureNotice",
-        "feePaid",
-        "feePayer",
-        "finalizedOnL1",
-        "hash",
-        "kind",
-        "networkId",
-        "notFoundCount",
-        "origin",
-        "relay",
-        "seenOnChain",
-        "status",
-        "submittedAt",
-        "submittedPrice",
-        "summary",
-        "token",
-        "tokenAddress",
-        "userFee",
-    ];
     if !value
         .as_object()?
         .iter()
-        .all(|(k, _)| KEYS.contains(&k.as_str()))
+        .all(|(k, _)| ENTRY_KEYS.contains(&k.as_str()))
     {
         return None;
     }

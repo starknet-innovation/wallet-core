@@ -9,6 +9,8 @@ use crate::js::num::is_safe_integer;
 impl HistoryScan {
     // `rankRecentTransfers` then the distinct blocks, in rank order.
     pub(super) fn rank(&self, scan: &mut Scan) {
+        // Lanes finish in any order; the ranking breaks ties by token, then as each was read.
+        scan.collected.sort_by_key(|(_, token)| *token);
         let mut ranked: Vec<(DecodedTransfer, usize)> = Vec::new();
         for (transfer, token) in std::mem::take(&mut scan.collected) {
             let same_leg = |(t, i): &(DecodedTransfer, usize)| {

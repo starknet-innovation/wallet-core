@@ -142,3 +142,43 @@ fn optional_keys_are_absent_never_null() {
         assert!(serde_json::from_value::<Vault>(missing).is_err(), "{key}");
     }
 }
+
+/// One account on both networks has one key, derived once per call; each record is still held to
+/// it: a second record whose sealed key or y-coordinate is not the derived one is kept unused.
+#[test]
+fn records_sharing_a_coordinate_are_each_held_to_its_key() {
+    use crate::networks::NetworkId::{Mainnet, Sepolia};
+    let phrase = "habit hope tip crystal because grunt nation idea electric witness alert like";
+    let mut payload = VaultPayload::opened(Some(phrase.into()), Vec::new(), None);
+    for (index, network) in [(0, Mainnet), (1, Mainnet), (0, Sepolia)] {
+        let oz = AccountFamily::OpenZeppelin;
+        let record = payload
+            .derive(oz, Ladder::Account, index, None, None, network)
+            .unwrap();
+        let origin = Some(crate::vault_provenance::Origin::Created);
+        account_store::push_active(&mut payload, record, None, origin).unwrap();
+    }
+    let json = encode(&payload).unwrap();
+    let vault: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    for (at, record) in payload.accounts.iter().enumerate() {
+        let (pair, y) = payload.signing_key(record).unwrap();
+        let sealed = &vault["signingKeys"][at];
+        assert_eq!(sealed["accountId"], record.id);
+        // Boolean assert: never print a key.
+        assert!(sealed["privateKey"] == **pair.private_key.expose_secret_hex());
+        assert_eq!(vault["accounts"][at]["publicKeyY"], y.unwrap());
+    }
+    let opened = |vault: &serde_json::Value| {
+        let payload = decode(&serde_json::to_vec(vault).unwrap()).unwrap();
+        (payload.accounts.len(), payload.kept.accounts.len())
+    };
+    assert_eq!(opened(&vault), (3, 0));
+    for (list, field) in [("signingKeys", "privateKey"), ("accounts", "publicKeyY")] {
+        // The coordinate's first record, then its second: neither vouches for the other.
+        for at in [0, 2] {
+            let mut tampered = vault.clone();
+            tampered[list][at][field] = "0x5".into();
+            assert_eq!(opened(&tampered), (2, 1), "{list} {at}");
+        }
+    }
+}

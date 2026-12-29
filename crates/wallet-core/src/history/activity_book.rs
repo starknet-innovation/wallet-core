@@ -192,9 +192,10 @@ impl ActivityBook {
                 history_unavailable: false,
             };
         }
+        let (entries, sync) = log.scope_synced(&account_id);
         ActivityView {
-            entries: log.scope(&account_id),
-            history_unavailable: log.sync_of(&account_id).is_some_and(|(_, u)| u),
+            entries,
+            history_unavailable: sync.is_some_and(|(_, unavailable)| unavailable),
         }
     }
 
@@ -208,7 +209,8 @@ impl ActivityBook {
         force: bool,
         now_ms: f64,
     ) -> bool {
-        let Some((synced_at, unavailable)) = log.sync_of(&account_id) else {
+        let (entries, sync) = log.scope_synced(&account_id);
+        let Some((synced_at, unavailable)) = sync else {
             return true;
         };
         let synced = synced_at as f64;
@@ -220,11 +222,10 @@ impl ActivityBook {
         force
             || synced > now_ms
             || now_ms - synced >= window
-            || self
-                .cached(log, account_id, network)
-                .entries
-                .iter()
-                .any(|e| e.submitted_at as f64 > synced && e.submitted_at as f64 <= now_ms)
+            || (scoped(&account_id, network)
+                && entries
+                    .iter()
+                    .any(|e| e.submitted_at as f64 > synced && e.submitted_at as f64 <= now_ms))
     }
 
     /// The Starkscan transfers request, or `None` to go straight to the RPC scan: not permitted

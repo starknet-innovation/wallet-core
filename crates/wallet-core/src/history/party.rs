@@ -6,7 +6,7 @@
 
 use super::activity::{ActivityEntry, TxStatus};
 use super::appearance::{activity_row_model, ActivityDirection};
-use super::filter::{contact_for, token_key, ActivityContact};
+use super::filter::{contact_for, contact_names, token_key, ActivityContact, ContactNames};
 use super::time::format_utc_date;
 use crate::js::big::{parse_bigint, Big};
 use crate::js::felt::canonical_felt;
@@ -56,7 +56,7 @@ struct SummaryRow {
 fn summary_row(
     entry: &ActivityEntry,
     tracked: &[TokenConfig],
-    contacts: &[ActivityContact],
+    names: &ContactNames<'_>,
 ) -> SummaryRow {
     let model = activity_row_model(entry, tracked);
     let trimmed = |value: &Option<String>| js_trim(value.as_deref().unwrap_or("")).to_string();
@@ -70,9 +70,9 @@ fn summary_row(
             .and_then(|address| tracked.iter().find(|t| t.address == *address))
             .map(|t| t.decimals),
         direction: model.direction,
-        label: contact_for(entry.counterparty.as_deref(), contacts)
-            .map(|c| c.label.clone())
-            .unwrap_or_default(),
+        label: contact_for(entry.counterparty.as_deref(), names)
+            .unwrap_or_default()
+            .to_string(),
         status: entry.status,
         submitted_at: entry.submitted_at,
         token: trimmed(&entry.token),
@@ -179,9 +179,10 @@ pub fn activity_party_summary(
     tracked: &[TokenConfig],
     contacts: &[ActivityContact],
 ) -> Option<ActivityPartySummary> {
+    let names = contact_names(contacts);
     let facts: Vec<SummaryRow> = rows
         .iter()
-        .map(|entry| summary_row(entry, tracked, contacts))
+        .map(|entry| summary_row(entry, tracked, &names))
         .collect();
     summarise(&facts)
 }

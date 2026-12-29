@@ -99,13 +99,17 @@ impl Big {
 
     /// Lowercase hex without prefix (`0` for zero), as `bigint.toString(16)`.
     pub fn to_hex(&self) -> String {
-        let trimmed = self.clone().trim();
-        if trimmed.0.is_empty() {
+        let nibbles = self
+            .0
+            .iter()
+            .rev()
+            .flat_map(|limb| (0..8).rev().map(move |at| limb >> (4 * at) & 0xf));
+        let out: String = nibbles
+            .skip_while(|nibble| *nibble == 0)
+            .filter_map(|nibble| char::from_digit(nibble, 16))
+            .collect();
+        if out.is_empty() {
             return "0".into();
-        }
-        let mut out = format!("{:x}", trimmed.0[trimmed.0.len() - 1]);
-        for limb in trimmed.0.iter().rev().skip(1) {
-            out.push_str(&format!("{limb:08x}"));
         }
         out
     }
@@ -166,9 +170,25 @@ impl JsBigInt {
     }
 }
 
+// Eight hex digits are one limb, so hex (every address and hash) needs no multiplication.
+fn hex_digits(digits: &[u8]) -> Option<Big> {
+    let mut limbs = Vec::with_capacity(digits.len().div_ceil(8));
+    for chunk in digits.rchunks(8) {
+        let mut limb = 0;
+        for digit in chunk {
+            limb = limb << 4 | char::from(*digit).to_digit(16)?;
+        }
+        limbs.push(limb);
+    }
+    Some(Big(limbs).trim())
+}
+
 fn digits(text: &str, radix: u32) -> Option<Big> {
     if text.is_empty() {
         return None;
+    }
+    if radix == 16 {
+        return hex_digits(text.as_bytes());
     }
     let mut value = Big::zero();
     for c in text.chars() {
@@ -234,6 +254,31 @@ mod tests {
         for bad in ["0x", "-0x1", "1.5", "1e3", "abc", "0x1g", "--1", "1_000"] {
             assert_eq!(hex(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn hex_matches_the_general_radix_path() {
+        let mut text = String::new();
+        for at in 0..200u32 {
+            text.push(char::from_digit(at * 7 % 16, 16).unwrap());
+            let mut general = Big::zero();
+            for c in text.chars() {
+                general.mul_add(16, c.to_digit(16).unwrap());
+            }
+            let general = general.trim();
+            for spelling in [text.clone(), text.to_uppercase()] {
+                let parsed = parse_bigint(&format!("0x{spelling}")).unwrap().magnitude;
+                assert_eq!(parsed, general, "{spelling}");
+            }
+            let significant = text.trim_start_matches('0');
+            let expected = if significant.is_empty() {
+                "0"
+            } else {
+                significant
+            };
+            assert_eq!(general.to_hex(), expected);
+        }
+        assert_eq!(parse_bigint("0x1é2"), None);
     }
 
     #[test]

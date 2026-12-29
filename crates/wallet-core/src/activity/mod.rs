@@ -9,6 +9,7 @@ pub mod charged_fee;
 pub mod csv;
 pub mod detail;
 pub mod feed;
+mod log_file;
 pub mod observation;
 pub mod paid_recipients;
 pub mod record_new;

@@ -204,10 +204,13 @@ impl<'a> TokenPreferences<'a> {
             .tokens
             .iter()
             .filter(|t| t.network == network)
-            .map(|t| TrackedToken {
-                token: t.clone(),
-                hidden_from_home: prefs.hidden_from_home(registry, t),
-                likely_spam: !token_spam_reasons(registry, t.clone()).is_empty(),
+            .map(|t| {
+                let likely_spam = !token_spam_reasons(registry, t.clone()).is_empty();
+                TrackedToken {
+                    token: t.clone(),
+                    hidden_from_home: likely_spam || prefs.hidden.contains(&t.id),
+                    likely_spam,
+                }
             })
             .collect()
     }

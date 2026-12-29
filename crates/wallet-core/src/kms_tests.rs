@@ -86,6 +86,15 @@ fn ladders_step_different_fields_from_one_root() {
     assert_eq!(key(Ladder::Account, 0), key(Ladder::Address, 0));
     assert_ne!(key(Ladder::Account, 1), key(Ladder::Address, 1));
     assert_ne!(key(Ladder::Account, 0), key(Ladder::ArgentX, 0));
+    // `account_key` walks the tree `account_keypair` does. Boolean assert: never print a key.
+    for ladder in [Ladder::Account, Ladder::Address, Ladder::ArgentX] {
+        for index in [0, 3] {
+            let (pair, _) = account_keypair(PHRASE, None, ladder, index).unwrap();
+            let same = account_key(PHRASE, None, ladder, index).unwrap() == pair.private_key;
+            assert!(same, "{ladder:?} {index}");
+            assert_eq!(felt::canonical(&key(ladder, index)), pair.public_key_x);
+        }
+    }
     assert!(account_key(PHRASE, Some("p"), Ladder::ArgentX, 0).is_err());
     assert!(account_key(PHRASE, Some("p"), Ladder::Address, 0).is_ok());
 }
