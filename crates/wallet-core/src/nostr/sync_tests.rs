@@ -370,3 +370,26 @@ fn receipted_junk_no_longer_hides_an_older_share() {
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].id, "0f".repeat(32));
 }
+
+#[test]
+fn tightening_after_eose_keeps_the_bound_across_relays() {
+    let mut sync = judge(&DEFAULTS);
+    for (relay, at) in [2, 1].into_iter().enumerate() {
+        let mut wrap = event(&format!("{at:064x}"), RECIPIENT);
+        wrap["created_at"] = json!(at);
+        sync.accept_frame(relay, &frame("EVENT", Some(wrap)));
+        assert_eq!(sync.accept_frame(relay, &frame("EOSE", None)), close());
+    }
+    let candidates = sync.not_after(1).candidates().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].created_at, 1);
+}
+
+#[test]
+fn tightening_after_disconnect_can_empty_a_successful_relay() {
+    let mut sync = judge(&DEFAULTS[..1]).not_after(1);
+    sync.accept_frame(0, &frame("EVENT", Some(event(&"ab".repeat(32), RECIPIENT))));
+    sync.relay_ended(0);
+    assert_eq!(sync.candidates().unwrap().len(), 1);
+    assert!(sync.not_after(0).candidates().unwrap().is_empty());
+}

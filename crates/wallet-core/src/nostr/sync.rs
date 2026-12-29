@@ -145,10 +145,19 @@ fn next_page_until(
     (next >= since).then_some(next)
 }
 
+fn within_bound(event: &NostrEvent, latest: i64) -> bool {
+    i64::try_from(event.created_at).is_ok_and(|at| at <= latest)
+}
+
 impl SyncJudge {
     /// Drops wraps dated after `latest` (Unix seconds) from the candidates; unset, none are.
+    /// Raising the bound later cannot recover wraps already dropped.
     #[must_use]
     pub fn not_after(mut self, latest: i64) -> Self {
+        // Recheck completed pages. Open pages still need every wrap for paging.
+        for sync in &mut self.syncs {
+            sync.unseen.retain(|event| within_bound(event, latest));
+        }
         self.not_after = latest;
         self
     }
@@ -177,8 +186,10 @@ impl SyncJudge {
 
     fn add_unseen(seen: &HashSet<String>, not_after: i64, sync: &mut RelaySync) {
         for event in std::mem::take(&mut sync.events) {
-            let dated = i64::try_from(event.created_at).is_ok_and(|at| at <= not_after);
-            if dated && !seen.contains(&event.id) && !sync.unseen.iter().any(|k| k.id == event.id) {
+            if within_bound(&event, not_after)
+                && !seen.contains(&event.id)
+                && !sync.unseen.iter().any(|k| k.id == event.id)
+            {
                 sync.unseen.push(event);
             }
         }
