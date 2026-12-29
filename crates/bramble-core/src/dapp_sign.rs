@@ -212,7 +212,9 @@ pub(crate) fn reviewed_hash(
 }
 
 /// The record the site may sign with now: the granted active account, kept by the vault and of a
-/// kind this wallet signs typed data for; refused while locked or blocked.
+/// kind this wallet signs typed data for; refused while locked or blocked. A quantum-protected
+/// account's typed data needs the composite (P18, not ported yet), so its request is refused
+/// here rather than shown as a card no approval could sign.
 fn granted_signer<'a>(
     site: &Site<'_>,
     payload: Option<&'a VaultPayload>,
@@ -220,7 +222,7 @@ fn granted_signer<'a>(
     let payload = payload.ok_or_else(refused)?;
     let account = site.granted().ok_or_else(refused)?;
     let record = signing_record(payload, &account.id).map_err(|_| refused())?;
-    signs_typed_data(record)
+    (signs_typed_data(record) && !payload.kept.quantum_protected(&record.id))
         .then_some(record)
         .ok_or_else(refused)
 }

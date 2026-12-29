@@ -343,7 +343,7 @@ reverted, so both post-quantum maps are present and empty. `vault-v13-to-v15.jso
 (`vault_migration.rs` compares at 14). `vault-v15-pq.json` is a phrase wallet with OpenZeppelin
 indexes 0 to 2: an upgraded SLH-DSA signer on 0, a pending SLH-DSA turn-on on 1 (placeholder hash
 and time, nothing broadcast), a created SLH-DSA account, and 2 active and unprotected
-(`vault_v15.rs`: the three named accounts kept as `QuantumProtected`).
+(`vault_v15.rs`: the two signers' accounts operated, the pending one kept as `QuantumProtected`).
 
 The STRK20 activity fixture, `extension-strk20-activity.jsonl`, comes from Bramble `170981e25`
 (`fixtures/1131-strk20-activity`, #1137, merged into `feature/mobile-wallet` as
@@ -503,7 +503,7 @@ submit, which no test reads), `extension-staking.jsonl` (`staking_parity.rs`, an
 block `staking_action_parity.rs`), `vault-v13-full.json`, `vault-v15.json` and
 `vault-v13-to-v15.json` (`vault_migration.rs`: each payload against its sealed copy, the first two
 written back unchanged, and unlocking the migration's input writing back its output at 14),
-`vault-v15-pq.json` (`vault_v15.rs`: opened at 15, the accounts its post-quantum maps name kept), and `extension-ledger.jsonl`
+`vault-v15-pq.json` (`vault_v15.rs`: opened at 15, its signers' accounts operated and its pending one kept), and `extension-ledger.jsonl`
 (`ledger_parity.rs`: the readers, `DeviceSigning`, `KeyEnumeration`, `Plan::with_device` and,
 under `mobile`, `LedgerKeyReader` with `ledger_account_candidates`), and
 `extension-gasless.jsonl` (every line: `gasless_parity.rs` its `hash`, `review` and `offers`

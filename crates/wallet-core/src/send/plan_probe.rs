@@ -267,10 +267,11 @@ impl Plan {
                             Err(outcome) => self.probed(probe, outcome),
                         }
                     }
-                    // OpenZeppelin and a multisig read their class at `latest`, in the arms above.
-                    Authorization::StarkPair | Authorization::ArgentMultisig { .. } => {
-                        self.fail(Code::NodeError, None)
-                    }
+                    // OpenZeppelin (protected or not) and a multisig read their class at
+                    // `latest`, in the arms above.
+                    Authorization::StarkPair
+                    | Authorization::PostQuantum(_)
+                    | Authorization::ArgentMultisig { .. } => self.fail(Code::NodeError, None),
                 },
                 ClassValue::Undeployed => self.probed(probe, Outcome::Undeployed),
                 ClassValue::NodeError => self.probed(probe, Outcome::NodeError),

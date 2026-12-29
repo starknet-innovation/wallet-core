@@ -20,6 +20,7 @@ pub use super::types::{
 use super::types::{
     RpcPurpose, SendError, SendFailure, SendFailureCode, SendStep, StepReply, TransferReview,
 };
+use crate::accounts::pq::PqSigner;
 use crate::{felt, Felt};
 
 /// starknet.js `waitForTransaction`: poll interval and attempt budget for a deployment.
@@ -206,6 +207,14 @@ impl Plan {
     pub fn invoke(&self) -> Option<&Invoke> {
         match &self.kind {
             Kind::Invoke(invoke) => Some(invoke),
+            _ => None,
+        }
+    }
+
+    /// A protected account's signer (P18), whose signatures this plan composes.
+    pub fn post_quantum_signer(&self) -> Option<&PqSigner> {
+        match &self.account.authorization {
+            Authorization::PostQuantum(signer) => Some(signer),
             _ => None,
         }
     }

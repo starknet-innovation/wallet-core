@@ -10,6 +10,7 @@ use std::sync::Arc;
 use wallet_core::Felt;
 
 use wallet_core::accounts::constructor_calldata;
+use wallet_core::accounts::pq::PqSigner;
 use wallet_core::allowances::retention::Ranking;
 use wallet_core::send::calls;
 use wallet_core::send::plan::{Account, Authorization, Kind, Token, Transfer, TransferRefusal};
@@ -21,7 +22,8 @@ use super::plan::TransferPlan;
 use super::types::{SendError, TransferRequest};
 use crate::account_address::argent_shape;
 use crate::account_catalog::{self, AccountFamily};
-use crate::account_store::StoredAccount;
+use crate::account_signing::{pq_half, protected_signer, protected_stark_half};
+use crate::account_store::{StoredAccount, VaultPayload};
 use crate::activity::{failure_notice_message, with_log};
 use crate::history::activity::ActivityEntry;
 use crate::networks::{self, NetworkId};
@@ -106,15 +108,24 @@ pub(crate) struct PlanAccount {
     pub(crate) device: Option<(DeviceKey, u32)>,
 }
 
-fn plan_account(record: &StoredAccount) -> Result<Account, SendError> {
+/// The plan's account for `record`. A protected account (P18) signs the composite and is never
+/// deployed from here: an upgraded one already is, and a created one's deployment is its own step.
+fn plan_account(payload: &VaultPayload, record: &StoredAccount) -> Result<Account, SendError> {
     let parse = |value: &str| felt::parse_non_zero(value).ok_or(SendError::UnknownAccount);
     let (address, public_key) = (parse(&record.address)?, parse(&record.public_key)?);
+    let (authorization, deployment) = match protected_signer(payload, record) {
+        Some(signer) => (Authorization::PostQuantum(signer), None),
+        None => (
+            account_catalog::send_authorization(record.family()),
+            deployment(record, &public_key),
+        ),
+    };
     Ok(Account {
         network: record.network(),
-        deployment: deployment(record, &public_key),
+        deployment,
         address,
         public_key,
-        authorization: account_catalog::send_authorization(record.family()),
+        authorization,
     })
 }
 
@@ -200,7 +211,7 @@ impl WalletCore {
             };
             Ok(record.and_then(|record| {
                 Ok(PlanAccount {
-                    account: plan_account(record)?,
+                    account: plan_account(payload, record)?,
                     account_id: record.id.clone(),
                     network: record.network(),
                     generation: self.lock_epoch.load(Ordering::SeqCst),
@@ -279,6 +290,54 @@ impl WalletCore {
         renew: bool,
         origin: Option<&str>,
     ) -> Result<kms::Signature, CoreError> {
+        let scope = (generation, scope_id, renew, origin);
+        self.with_signing_record(scope, signer_id, |payload, record| {
+            sign_for(payload, record, &felt::canonical(hash))
+        })
+    }
+
+    /// `plan_sign_bound` for the Stark half of a protected account's composite (P18), only while
+    /// the record still signs with `signer`, the one the plan was prepared with.
+    pub(crate) fn plan_sign_protected(
+        &self,
+        generation: u64,
+        account_id: &str,
+        signer: &PqSigner,
+        hash: &Felt,
+        renew: bool,
+        origin: Option<&str>,
+    ) -> Result<kms::Signature, CoreError> {
+        let scope = (generation, account_id, renew, origin);
+        self.with_signing_record(scope, account_id, |payload, record| {
+            protected_stark_half(payload, record, signer, &felt::canonical(hash))
+        })
+    }
+
+    /// The post-quantum half of the same composite, on the same terms; the plan checks it
+    /// against `signer`'s key before composing.
+    pub(crate) fn plan_sign_pq(
+        &self,
+        generation: u64,
+        account_id: &str,
+        signer: &PqSigner,
+        hash: &Felt,
+        renew: bool,
+        origin: Option<&str>,
+    ) -> Result<Vec<Felt>, CoreError> {
+        let scope = (generation, account_id, renew, origin);
+        self.with_signing_record(scope, account_id, |payload, record| {
+            pq_half(payload, record, signer, hash)
+        })
+    }
+
+    /// `f` over the signing record `signer_id`, under the session hold, while the session is
+    /// still `generation` and `origin` still holds `scope_id` (`dapp_multisig::still_granted`).
+    fn with_signing_record<T>(
+        &self,
+        (generation, scope_id, renew, origin): (u64, &str, bool, Option<&str>),
+        signer_id: &str,
+        f: impl FnOnce(&VaultPayload, &StoredAccount) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
         self.with_session(renew, |session| {
             if self.lock_epoch.load(Ordering::SeqCst) != generation
                 || !crate::dapp_multisig::still_granted(self.data_dir(), session, scope_id, origin)
@@ -286,8 +345,7 @@ impl WalletCore {
                 return Err(CoreError::Locked);
             }
             let payload = &session.payload;
-            let record = signing_record(payload, signer_id)?;
-            sign_for(payload, record, &felt::canonical(hash))
+            f(payload, signing_record(payload, signer_id)?)
         })
     }
 }

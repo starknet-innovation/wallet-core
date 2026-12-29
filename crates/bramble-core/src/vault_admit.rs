@@ -17,9 +17,10 @@
 //! class or index mobile does not derive, one whose address or key does not match, or past
 //! `MAX_ACCOUNT_RECORDS`) is kept: listed as not usable here, never signed with.
 
+use wallet_core::accounts::pq::{self, PqSigner};
 use wallet_core::SecretFelt;
 
-use crate::account_catalog::{deployment_classes, AccountFamily};
+use crate::account_catalog::{deployment_classes, is_pq_class, AccountFamily};
 use crate::account_store::{record_at, KeySource, StoredAccount};
 use crate::account_validate::is_well_formed;
 use crate::kms::Ladder;
@@ -85,6 +86,37 @@ fn placed_elsewhere(record: &StoredAccount, public_key: &str) -> bool {
         })
 }
 
+/// Whether `record` is a created protected account (P18): what `public_key` places as an
+/// OpenZeppelin account but for its address, id and class, which are a post-quantum class's on
+/// its network. Its address commits to the post-quantum key of the scheme it was created with,
+/// which the record does not name, so like A15c's it is admitted with its address free: every
+/// signature it makes carries a post-quantum part the plan checks against the recorded key, and
+/// nothing deploys it from here.
+fn placed_as_created(record: &StoredAccount, public_key: &str) -> bool {
+    let Some(public_key) = felt::parse_non_zero(public_key) else {
+        return false;
+    };
+    record.family() == AccountFamily::OpenZeppelin
+        && is_pq_class(record.network(), &record.class_felt())
+        && record_at(
+            AccountFamily::OpenZeppelin,
+            record.key,
+            record.account_index,
+            None,
+            record.salt_felt().as_ref(),
+            &public_key,
+            record.network(),
+        )
+        .is_ok_and(|expected| {
+            StoredAccount {
+                address: record.address.clone(),
+                id: record.id.clone(),
+                class_hash: record.class_hash.clone(),
+                ..expected
+            } == *record
+        })
+}
+
 /// The sealed key, when it is canonical, a usable scalar, and places `record`.
 fn held(record: &StoredAccount, sealed: &SigningKey) -> Result<Option<Box<SecretFelt>>, CoreError> {
     let Some(key) = felt::parse_sealed_private_key(&sealed.private_key) else {
@@ -95,12 +127,16 @@ fn held(record: &StoredAccount, sealed: &SigningKey) -> Result<Option<Box<Secret
 }
 
 /// Decides one record: `mnemonic` is the vault's phrase (`None` in a Ledger-only vault), `keys`
-/// its `signingKeys`, `public_key_y` the record's own.
+/// its `signingKeys`, `public_key_y` the record's own, `protected` the signer v15 records for it
+/// when mobile signs it (`vault_pq::Protection::Signs`). A protected record is operated only
+/// when the phrase also derives that signer's key at its index, as the extension's vault checks
+/// before recording one (`recordPqSigner`).
 pub(crate) fn admit(
     mnemonic: Option<&str>,
     record: &StoredAccount,
     keys: &[SigningKey],
     public_key_y: Option<&String>,
+    protected: Option<&PqSigner>,
 ) -> Result<Admission, CoreError> {
     if !is_well_formed(record) {
         return Ok(Admission::Kept);
@@ -133,8 +169,16 @@ pub(crate) fn admit(
     };
     let (pair, derived_y) =
         wallet_core::account_keypair(mnemonic, None, ladder, record.account_index)?;
-    let placed =
-        placed_by(record, &pair.public_key_x) || placed_elsewhere(record, &pair.public_key_x);
+    if let Some(signer) = protected {
+        // Never refuses the vault: a key Krusty cannot derive keeps the record.
+        let key = pq::pq_public_key(mnemonic, None, signer.scheme, record.account_index).ok();
+        if key.as_ref() != Some(&signer.public_key) {
+            return Ok(Admission::Kept);
+        }
+    }
+    let placed = placed_by(record, &pair.public_key_x)
+        || placed_elsewhere(record, &pair.public_key_x)
+        || (protected.is_some() && placed_as_created(record, &pair.public_key_x));
     if placed
         && *sealed.private_key == *pair.private_key.expose_secret_hex()
         && public_key_y == derived_y.as_ref()

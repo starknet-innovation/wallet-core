@@ -4,9 +4,11 @@
 //! account id, public data only, and may name only the vault's own OpenZeppelin accounts on its
 //! own ladder (`starknet-bip44`, no `seedId`).
 //!
-//! Mobile does not sign for a protected account yet (PLAN.md, P18): an account either map names
-//! signs nothing Stark-only on chain, so it is kept (`vault_wire::Kept`), listed as
-//! `UnusableReason::QuantumProtected`, and both maps are written back as read.
+//! An account either map names signs nothing Stark-only on chain (`account_signing`). One with a
+//! signer mobile signs (`Protection::Signs`: SLH-DSA, and admitted only when the phrase derives
+//! its key, `vault_admit`) is operated and signs the composite; every other one (a pending
+//! turn-on, a Falcon signer) is kept (`vault_wire::Kept`), listed as
+//! `UnusableReason::QuantumProtected`. Both maps are written back as read.
 //!
 //! Like `accountProvenance`, `isVaultV15` sets both aside before the rest meets the JSON budget,
 //! so their size is bounded here: at most `MAX_ARRAY_LENGTH` entries, and a public key no longer
@@ -20,10 +22,13 @@ use std::marker::PhantomData;
 use serde::de::{Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
+use wallet_core::accounts::pq::{PqMode, PqScheme, PqSigner};
+
 use crate::felt;
 use crate::vault_budget::MAX_ARRAY_LENGTH;
 use crate::vault_rules::seed_id;
 use crate::vault_wire::{Account, Derivation};
+use crate::NetworkId;
 
 /// `Number.MAX_SAFE_INTEGER`, the bound on `since` (`Number.isSafeInteger`).
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -130,6 +135,60 @@ pub(crate) type PendingTurnOns = ById<Pending>;
 impl<T> ById<T> {
     pub(crate) fn names(&self, account_id: &str) -> bool {
         self.0.contains_key(account_id)
+    }
+
+    fn get(&self, account_id: &str) -> Option<&T> {
+        self.0.get(account_id)
+    }
+}
+
+impl Signer {
+    /// The signer as a plan signs with it, or `None` when mobile cannot: a scheme Krusty's
+    /// crates.io build does not sign (Falcon-512 needs `pq-falcon`, whose patched `fn-dsa-sign`
+    /// only Krusty's own workspace supplies), or a key that does not parse. `network` decides
+    /// whether the account may still run `LEGACY_SEPOLIA_PQ_CLASS` (`invoke-fee.ts`).
+    fn usable(&self, network: NetworkId) -> Option<PqSigner> {
+        let scheme =
+            PqScheme::from_id(u64::from(self.scheme)).filter(|s| *s == PqScheme::SlhDsa)?;
+        let public_key = (self.public_key.0.iter())
+            .map(|text| felt::parse_canonical(text))
+            .collect::<Option<Vec<_>>>()?;
+        Some(PqSigner {
+            scheme,
+            mode: PqMode::from_id(u64::from(self.mode))?,
+            public_key,
+            legacy_class: network == NetworkId::Sepolia,
+        })
+    }
+}
+
+/// A record's standing under v15: what mobile does with an account either map names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Protection {
+    /// Neither map names it: it signs Stark-only, as before quantum protection.
+    None,
+    /// Protected, with a signer mobile signs: operated, every signature the composite.
+    Signs(PqSigner),
+    /// A turn-on pending, or a signer mobile cannot sign: kept, listed as quantum-protected.
+    Held,
+}
+
+/// `account_id`'s standing on `network` under `signers` and `pending` (`pq-guard.ts`'s policy
+/// without its chain read: a pending turn-on holds the account until it settles).
+pub(crate) fn protection(
+    signers: Option<&Signers>,
+    pending: Option<&PendingTurnOns>,
+    account_id: &str,
+    network: NetworkId,
+) -> Protection {
+    if pending.is_some_and(|p| p.names(account_id)) {
+        return Protection::Held;
+    }
+    match signers.and_then(|s| s.get(account_id)) {
+        None => Protection::None,
+        Some(signer) => signer
+            .usable(network)
+            .map_or(Protection::Held, Protection::Signs),
     }
 }
 

@@ -219,6 +219,25 @@ pub fn quote_with(entry: &Value, overhead: &Overhead) -> Result<(Bounds, FeeQuot
     Ok((bounds, FeeQuote { spend, unit }))
 }
 
+/// [`quote`] with `extra_l2_gas` added to the L2 gas amount after its margin
+/// (`withPqValidationGas`): prices kept, only the amount the transaction may burn grows, so the
+/// reviewed fee and the signed bounds agree.
+pub fn quote_raised(
+    entry: &Value,
+    margin_percent: u32,
+    extra_l2_gas: u128,
+) -> Result<(Bounds, FeeQuote), FeeRefusal> {
+    let (mut bounds, quote) = quote(entry, margin_percent)?;
+    if extra_l2_gas == 0 {
+        return Ok((bounds, quote));
+    }
+    bounds.l2_gas.max_amount = (bounds.l2_gas.max_amount)
+        .checked_add(extra_l2_gas)
+        .ok_or(FeeRefusal::BoundsOutOfRange)?;
+    let spend = max_spend(&bounds).ok_or(FeeRefusal::BoundsOutOfRange)?;
+    Ok((bounds, FeeQuote { spend, ..quote }))
+}
+
 /// `feeBoundsMaxSpend`: Σ amount × price over the three lanes.
 pub fn max_spend(bounds: &Bounds) -> Option<U256> {
     [bounds.l1_gas, bounds.l2_gas, bounds.l1_data_gas]

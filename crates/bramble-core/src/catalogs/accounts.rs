@@ -13,7 +13,7 @@ use serde::Deserialize;
 pub use starknet_wallet_core::accounts::AccountFamily;
 use starknet_wallet_core::felt;
 use starknet_wallet_core::send::plan::{ArgentClass, Authorization};
-use starknet_wallet_core::Felt;
+use starknet_wallet_core::{Felt, NetworkId};
 
 const CATALOG_JSON: &str = include_str!("../../generated/accounts.json");
 
@@ -276,6 +276,22 @@ pub fn authorization_shape(family: AccountFamily, class_hash: &Felt) -> String {
 
 /// The authorization shape this wallet produces for Ready accounts.
 pub const ARGENT_SIGNER_ARRAY: &str = "argent-signer-array";
+
+/// Bramble's post-quantum account class (`pqAccountClassHash`, Mainnet and Sepolia) and
+/// `LEGACY_SEPOLIA_PQ_CLASS`, still discovered and signed for on Sepolia.
+pub const PQ_CLASSES: [Felt; 2] = [
+    Felt::from_hex_unchecked("0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754"),
+    Felt::from_hex_unchecked("0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908"),
+];
+
+/// Whether `class_hash` is a post-quantum account class on `network`: the current class on
+/// Mainnet and Sepolia, the legacy one on Sepolia only (`isPqAccountClass`, per network).
+pub fn is_pq_class(network: NetworkId, class_hash: &Felt) -> bool {
+    match network {
+        NetworkId::Sepolia => PQ_CLASSES.contains(class_hash),
+        NetworkId::Mainnet => *class_hash == PQ_CLASSES[0],
+    }
+}
 
 /// How a `family` account authorises a send (`authorizationShape`), with the catalog data the
 /// plan's account-state reads check against: every known Argent class, marked whether its

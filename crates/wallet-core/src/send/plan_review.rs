@@ -30,9 +30,15 @@ pub(super) fn with_reason(mut step: SendStep, reason: Option<String>) -> SendSte
     step
 }
 
-/// A quote from the estimate entry at `index`, or `None` when absent or unusable.
-fn entry_quote(entries: &[Value], index: usize, margin_percent: u32) -> Option<FeeQuote> {
-    fees::quote(entries.get(index)?, margin_percent)
+/// A quote from the estimate entry at `index`, or `None` when absent or unusable; `extra_l2_gas`
+/// is a protected account's validation floor.
+fn entry_quote(
+    entries: &[Value],
+    index: usize,
+    margin_percent: u32,
+    extra_l2_gas: u128,
+) -> Option<FeeQuote> {
+    fees::quote_raised(entries.get(index)?, margin_percent, extra_l2_gas)
         .ok()
         .map(|(_, quote)| quote)
 }
@@ -231,7 +237,12 @@ impl Plan {
                 self.work.fee_rejection = judge::node_reason(&answer);
                 if let EstimateAnswer::Entries(entries) = judge::estimate(answer) {
                     let margin = self.policy.fee_margin_percent;
-                    self.work.fee = entry_quote(&entries, usize::from(!deployed), margin);
+                    self.work.fee = entry_quote(
+                        &entries,
+                        usize::from(!deployed),
+                        margin,
+                        self.account.validation_l2_gas(),
+                    );
                 }
                 if deployed {
                     self.review()
@@ -249,7 +260,8 @@ impl Plan {
             Expect::ReviewDeployEstimate => {
                 if let EstimateAnswer::Entries(entries) = judge::estimate(answer) {
                     let margin = self.policy.fee_margin_percent;
-                    self.work.deploy_fee = entry_quote(&entries, 0, margin);
+                    self.work.deploy_fee =
+                        entry_quote(&entries, 0, margin, self.account.validation_l2_gas());
                 }
                 self.review()
             }

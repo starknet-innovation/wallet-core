@@ -22,9 +22,9 @@ pub enum UnusableReason {
     /// the number of accounts mobile operates. A phrase account found by address is operated
     /// (`vault_admit`, A15c).
     NotDerivedHere,
-    /// Protected by a post-quantum signer, or turning protection on (vault schema 15, issue
-    /// 1140): its account refuses a Stark-only signature, and mobile does not sign the post-quantum
-    /// one yet.
+    /// Protected by a post-quantum signer mobile does not sign (Falcon-512, or a key the phrase
+    /// does not derive), or turning protection on (vault schema 15, issue 1140): its account
+    /// refuses a Stark-only signature.
     QuantumProtected,
 }
 
