@@ -346,7 +346,7 @@ and time, nothing broadcast), a created SLH-DSA account, and 2 active and unprot
 (`vault_v15.rs`: the two signers' accounts operated, the pending one kept as `QuantumProtected`).
 
 A twenty-sixth exception: `extension-pq-signing.jsonl` (P18, post-quantum account signing) comes
-from Bramble `94f919387` (`fixtures/p18-pq-signing`, on `main` at `a13f314af`, not yet merged),
+from Bramble `94f919387` (#1258, merged as `f12068b61`),
 which adds `scripts/mobile-parity-pq-signing.ts` and its drift test and registers it in
 `generate-mobile-parity-vectors.ts`. Its
 `send` lines run the extension's `estimateInvokeFee` and `submitErc20Transfer` against the canned
