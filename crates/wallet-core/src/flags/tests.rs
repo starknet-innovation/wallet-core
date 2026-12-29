@@ -326,6 +326,56 @@ fn an_unreadable_store_fetches_nothing_and_is_read_again() {
     assert!(client.refresh(&storage, NOW, true).is_some());
 }
 
+#[test]
+fn cached_snapshots_recheck_the_issue_time_and_keep_kills_on_clock_rollback() {
+    let storage = Memory::default();
+    let mut client = FlagClient::new(policy());
+    let flags = r#"{"test.local":{"enabled":false},"test.toggle":{"enabled":true}}"#;
+    let reply = answered(Some(document(flags, 6)));
+    assert_eq!(client.answer(&storage, &reply, NOW), "accepted");
+
+    let boundary = NOW - DAY - 300_000.0;
+    let snapshot =
+        |c: &mut FlagClient, time| c.snapshot_drawing(&storage, None, None, time, || Some(42));
+    let current = snapshot(&mut client, boundary);
+    assert_eq!(current.source, FlagSource::Remote);
+    assert_eq!(current.sequence, Some(6));
+    assert!(current.flags.contains(&("test.toggle".into(), true)));
+
+    // A cached document and a fresh read must agree just outside the tolerated skew.
+    let early = boundary - 1.0;
+    let stale = snapshot(&mut client, early);
+    assert_eq!(stale, snapshot(&mut FlagClient::new(policy()), early));
+    assert_eq!(stale.source, FlagSource::Bundled);
+    assert_eq!(stale.sequence, None);
+    assert_eq!(stale.killed, ["test.local"]);
+    assert_eq!(
+        stale.flags.iter().map(|(_, v)| *v).collect::<Vec<_>>(),
+        [true, false, false]
+    );
+    assert_eq!(snapshot(&mut client, boundary), current);
+}
+
+#[test]
+fn a_reloaded_document_stays_subject_to_both_time_bounds() {
+    let storage = Memory::default();
+    let reply = answered(Some(document("{}", 5)));
+    assert_eq!(
+        FlagClient::new(policy()).answer(&storage, &reply, NOW),
+        "accepted"
+    );
+    let mut client = FlagClient::new(policy());
+    let mut source = |time| {
+        client
+            .snapshot_drawing(&storage, None, None, time, || None)
+            .source
+    };
+    assert_eq!(source(NOW), FlagSource::Remote);
+    assert_eq!(source(NOW - DAY - 300_001.0), FlagSource::Bundled);
+    assert_eq!(source(NOW + 30.0 * DAY - 1.0), FlagSource::Remote);
+    assert_eq!(source(NOW + 30.0 * DAY), FlagSource::Bundled);
+}
+
 fn shared_snapshot(client: &mut FlagClient, storage: &Memory) -> FlagSnapshot {
     client.snapshot_drawing(storage, None, None, NOW + 10.0, || Some(42))
 }

@@ -107,18 +107,21 @@ impl Store {
 
     pub(super) fn remove_account(&mut self, dir: &Path, id: &str) -> Result<(), CoreError> {
         let before = (self.rows.len(), self.shared_keys.len());
-        for row in self
+        // Validate every filename before committing. As in discard, the durable index must
+        // stop referencing the proofs before the first one can be deleted.
+        let proofs = self
             .rows
             .iter()
             .filter(|row| row.authorization.account_id == id && row.held.is_some())
-        {
-            let file = super::proof_record::proof_file(&row.authorization)?;
-            public_store::remove(dir, &file)?;
-        }
+            .map(|row| super::proof_record::proof_file(&row.authorization))
+            .collect::<Result<Vec<_>, _>>()?;
         self.rows.retain(|row| row.authorization.account_id != id);
         self.shared_keys.retain(|shared| shared != id);
         if (self.rows.len(), self.shared_keys.len()) != before {
             public_store::write(dir, FILE, self)?;
+            for file in proofs {
+                public_store::remove(dir, &file)?;
+            }
         }
         Ok(())
     }
@@ -332,6 +335,62 @@ mod tests {
             summary: "Register this multisig's private balance".into(),
             threshold: 1,
         }
+    }
+
+    fn proved(dir: &Path, account: &str, n: usize) -> std::path::PathBuf {
+        let authorization = auth(account, n);
+        let file = dir.join(super::super::proof_record::proof_file(&authorization).unwrap());
+        std::fs::write(&file, b"proof").unwrap();
+        let held = Continuation {
+            proving_block: 7,
+            pool_nonce: "0x2a".into(),
+            proved: true,
+            plan: None,
+            submitted: false,
+            intent: None,
+        };
+        assert!(Store::load(dir)
+            .unwrap()
+            .upsert(dir, authorization, Some(held), |_| true)
+            .unwrap());
+        file
+    }
+
+    #[test]
+    fn failed_account_index_write_keeps_every_proof_for_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let first = proved(dir, "a", 1);
+        let second = proved(dir, "a", 2);
+        let other = proved(dir, "b", 3);
+        let before = std::fs::read(dir.join(FILE)).unwrap();
+        let blocker = dir.join(format!("{FILE}.tmp"));
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(Store::load(dir).unwrap().remove_account(dir, "a").is_err());
+        assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), before);
+        for file in [&first, &second, &other] {
+            assert_eq!(std::fs::read(file).unwrap(), b"proof");
+        }
+
+        std::fs::remove_dir(blocker).unwrap();
+        Store::load(dir).unwrap().remove_account(dir, "a").unwrap();
+        let stored = Store::load(dir).unwrap();
+        assert_eq!(stored.rows.len(), 1);
+        assert!(stored.get("b:0x3").is_ok());
+        assert!(!first.exists() && !second.exists());
+        assert_eq!(std::fs::read(other).unwrap(), b"proof");
+    }
+
+    #[test]
+    fn failed_proof_cleanup_cannot_leave_a_proved_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let proof = proved(dir, "a", 1);
+        // The proof is removed, then cleanup of its temporary file fails.
+        std::fs::create_dir(proof.with_extension("json.tmp")).unwrap();
+        assert!(Store::load(dir).unwrap().remove_account(dir, "a").is_err());
+        assert!(!proof.exists());
+        assert!(Store::load(dir).unwrap().rows.is_empty());
     }
 
     #[test]

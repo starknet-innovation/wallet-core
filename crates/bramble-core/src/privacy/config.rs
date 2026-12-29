@@ -157,16 +157,29 @@ fn pool_in(text: &str, network: NetworkId) -> Option<wallet_core::Felt> {
     felt::parse_non_zero(&entry.pool_address?)
 }
 
-fn overrides() -> &'static RwLock<Vec<(NetworkId, String)>> {
-    static OVERRIDES: OnceLock<RwLock<Vec<(NetworkId, String)>>> = OnceLock::new();
-    OVERRIDES.get_or_init(|| RwLock::new(Vec::new()))
+struct Overrides {
+    urls: Vec<(NetworkId, String)>,
+    frozen: bool,
+}
+
+static OVERRIDES: RwLock<Overrides> = RwLock::new(Overrides {
+    urls: Vec::new(),
+    frozen: false,
+});
+
+/// Serialize the first read with both setting and clearing process-wide overrides.
+/// Preparing a plan or inspecting the configured URL does not start a read.
+pub(super) fn start_read() {
+    if cfg!(debug_assertions) {
+        OVERRIDES.write().unwrap_or_else(|e| e.into_inner()).frozen = true;
+    }
 }
 
 /// Why an override was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverrideRefusal {
-    /// A release build never takes one.
-    ReleaseBuild,
+    /// Release build, or discovery reads have started in this process.
+    Unavailable,
     /// The network has no plain routing (Sepolia, or OHTTP on); an override cannot add one.
     NotRouted,
     /// The URL fails the configured-URL rules: `https`, at most 2048 bytes, no credentials,
@@ -194,17 +207,20 @@ pub fn check_override(
 /// Debug builds only; every refusal leaves the current routing unchanged.
 pub fn set_override(network: NetworkId, url: Option<&str>) -> Result<(), OverrideRefusal> {
     if !cfg!(debug_assertions) {
-        return Err(OverrideRefusal::ReleaseBuild);
+        return Err(OverrideRefusal::Unavailable);
+    }
+    let mut table = OVERRIDES
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if table.frozen {
+        return Err(OverrideRefusal::Unavailable);
     }
     if let Some(url) = url {
         check_override(routing(), network, url)?;
     }
-    let mut table = overrides()
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    table.retain(|(id, _)| *id != network);
+    table.urls.retain(|(id, _)| *id != network);
     if let Some(url) = url {
-        table.push((network, url.to_owned()));
+        table.urls.push((network, url.to_owned()));
     }
     Ok(())
 }
@@ -216,10 +232,10 @@ pub fn route_for(network: NetworkId) -> Option<Route> {
         .iter()
         .find(|route| route.network == network)?
         .clone();
-    let table = overrides()
+    let table = OVERRIDES
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((_, url)) = table.iter().find(|(id, _)| *id == network) {
+    if let Some((_, url)) = table.urls.iter().find(|(id, _)| *id == network) {
         route.discovery_url.clone_from(url);
     }
     Some(route)

@@ -2,7 +2,7 @@
 //! `refresh` returns the one request to make, `answer` verifies the reply and keeps the last good
 //! document, `snapshot` evaluates. The fallback order, on every snapshot:
 //!
-//! 1. a verified, unexpired document applies;
+//! 1. a verified document within its validity window applies;
 //! 2. once the last accepted document has expired (or the clock moved back before it), the
 //!    bundled defaults apply except for its kills, which stay until a newer document is accepted;
 //! 3. otherwise (nothing accepted, the stored copy no longer verifies, the store unreadable, the
@@ -19,7 +19,7 @@ use serde_json::json;
 
 use super::contract::MAX_ROLLOUT;
 use super::evaluate::{draw_bucket, evaluate, killed_defaults, kills, Targeting};
-use super::verify::{verify_document, TrustedKeys, Verification};
+use super::verify::{verify_document, TrustedKeys, Verification, MAX_CLOCK_SKEW_MS};
 use super::{FlagPayload, FlagPolicy};
 use crate::host::Storage;
 use crate::js::json::{self as js_json, JsValue};
@@ -32,9 +32,9 @@ const STATE_KEYS: [&str; 4] = ["checkedAt", "document", "schemaVersion", "sequen
 /// Where a snapshot's values came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlagSource {
-    /// No unexpired document applies (a kept kill still shows in `flags`).
+    /// No current document applies (a kept kill still shows in `flags`).
     Bundled,
-    /// An unexpired document applies.
+    /// A current document applies.
     Remote,
 }
 
@@ -236,7 +236,11 @@ impl FlagClient {
         let catalog = self.policy.catalog;
         let bucket = self.install_bucket(storage, draw);
         let live = self.current(storage, now_ms).cloned().unwrap_or_default();
-        let payload = live.payload.filter(|p| now_ms < p.expires_at);
+        // The clock can move back after verification. Recheck both bounds without
+        // dropping the accepted document or its kills.
+        let payload = live
+            .payload
+            .filter(|p| p.issued_at <= now_ms + MAX_CLOCK_SKEW_MS && now_ms < p.expires_at);
         let kills = kills(catalog, payload.as_ref().or(live.accepted.as_ref()));
         let flags = match &payload {
             None => killed_defaults(catalog, &kills),

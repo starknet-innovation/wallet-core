@@ -382,3 +382,36 @@ fn a_reported_failure_clears_once_the_cache_holds_the_list_in_use() {
     assert!(!feed.health(HOUR_MS).cache_write_failed);
     assert_eq!(sorted(&feed), ["new.com"]);
 }
+
+#[test]
+fn zero_capacity_still_requires_a_list() {
+    let policy = FeedPolicy {
+        max_domains: 0,
+        ..POLICY
+    };
+    assert_eq!(
+        parse_feed(&policy, br#"{"blocklist":null,"blacklist":["a.com"]}"#),
+        Some(vec![])
+    );
+    assert_eq!(parse_feed(&policy, br#"{"blocklist":false}"#), None);
+}
+
+#[test]
+fn cache_must_fit_the_whole_character_budget_even_when_stale() {
+    let storage = Memory::default();
+    fetched(&storage, r#"["a.com","b.com"]"#, 0.0);
+    for now in [0.0, TTL] {
+        let mut exact = PhishingFeed::new(FeedPolicy {
+            max_domain_chars: 16,
+            ..POLICY
+        });
+        assert_eq!(exact.refresh(&storage, now).is_some(), now == TTL);
+        assert_eq!(sorted(&exact), ["a.com", "b.com"]);
+        let mut short = PhishingFeed::new(FeedPolicy {
+            max_domain_chars: 15,
+            ..POLICY
+        });
+        assert!(short.refresh(&storage, now).is_some());
+        assert!(short.domains().is_empty());
+    }
+}

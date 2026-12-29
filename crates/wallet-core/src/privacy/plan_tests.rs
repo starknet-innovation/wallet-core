@@ -214,3 +214,79 @@ fn a_token_list_replaces_the_catalogs_only_when_the_extension_would_read_it() {
         ));
     }
 }
+
+fn unregistered_preflight(plan: &mut PrivacyReadPlan) -> PrivacyStep {
+    let (id, _) = pool_key_step(plan);
+    let PrivacyStep::Post { id, .. } = plan.advance(&Host, rpc(id, r#"["0x0"]"#)).unwrap() else {
+        panic!("expected preflight");
+    };
+    plan.advance(
+        &Host,
+        PrivacyReply::Http {
+            id,
+            status: 200,
+            body: br#"{"sender_registered":false}"#.to_vec(),
+            now_ms: 0,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn disclosure_before_start_skips_the_pool_fee() {
+    let mut plan = plan().for_disclosure(vec!["0x1".into()]).unwrap();
+    assert_eq!(
+        unregistered_preflight(&mut plan),
+        PrivacyStep::Failed {
+            failure: PrivacyFailure::NotConfigured,
+        }
+    );
+    assert!(matches!(
+        plan.for_disclosure(vec![]),
+        Err(PrivacyError::PlanClosed)
+    ));
+}
+
+#[test]
+fn disclosure_cannot_take_over_an_outstanding_pool_fee() {
+    let mut plan = plan();
+    assert!(matches!(
+        unregistered_preflight(&mut plan),
+        PrivacyStep::Rpc {
+            purpose: PrivacyPurpose::PoolFee,
+            ..
+        }
+    ));
+    assert!(matches!(
+        plan.for_disclosure(vec!["0x1".into()]),
+        Err(PrivacyError::OutOfOrder)
+    ));
+}
+
+#[test]
+fn disclosure_cannot_inherit_a_pool_fee_retry() {
+    let mut plan = plan();
+    let PrivacyStep::Rpc {
+        id,
+        purpose: PrivacyPurpose::PoolFee,
+        ..
+    } = unregistered_preflight(&mut plan)
+    else {
+        panic!("expected pool fee");
+    };
+    let reply = PrivacyReply::Rpc {
+        id,
+        body: format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32005,"message":"Rate limit exceeded"}}}}"#
+        ),
+        now_ms: 0,
+    };
+    assert!(matches!(
+        plan.advance(&Host, reply).unwrap(),
+        PrivacyStep::Wait { .. }
+    ));
+    assert!(matches!(
+        plan.for_disclosure(vec![]),
+        Err(PrivacyError::OutOfOrder)
+    ));
+}

@@ -14,6 +14,33 @@ fn reply(id: u64, result: &[&str]) -> String {
 }
 
 #[test]
+fn zero_range_refuses_every_nonempty_scan() {
+    let limits = ShadowScanLimits {
+        nonce_limit: 100,
+        max_scan_range: 0,
+    };
+    assert_eq!(nonce_windows(&[], &limits), Ok(vec![]));
+    for nonces in [felts(&[0]), felts(&[0, 1, 2, 3, 4])] {
+        assert_eq!(
+            nonce_windows(&nonces, &limits),
+            Err(ShadowReadRefusal::NonceOutOfRange)
+        );
+    }
+}
+
+#[test]
+fn unit_range_keeps_one_window_per_distinct_nonce() {
+    let limits = ShadowScanLimits {
+        max_scan_range: 1,
+        ..LIMITS
+    };
+    assert_eq!(
+        nonce_windows(&felts(&[1, 0, 1, 3]), &limits),
+        Ok(vec![(0, 1), (1, 2), (3, 4)])
+    );
+}
+
+#[test]
 fn windows_are_contiguous_sorted_distinct_and_bounded() {
     assert_eq!(
         nonce_windows(&felts(&[5, 0, 2, 1, 2]), &LIMITS),
