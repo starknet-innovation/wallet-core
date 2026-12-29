@@ -15,7 +15,7 @@ const MAX_DEPTH: usize = 16;
 const SIGNATURE_CHARS: usize = 86;
 const ENVELOPE_KEYS: [&str; 3] = ["keyId", "payload", "signature"];
 /// Tolerated clock skew for an `issuedAt` slightly in the future.
-const MAX_CLOCK_SKEW_MS: f64 = 300_000.0;
+pub(super) const MAX_CLOCK_SKEW_MS: f64 = 300_000.0;
 
 /// Why a document was refused (`FlagRejection`). Carries no document content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
