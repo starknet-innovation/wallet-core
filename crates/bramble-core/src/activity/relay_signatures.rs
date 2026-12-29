@@ -10,7 +10,6 @@
 //! The row's time is the approval's (`approve_sign_typed_data`'s `now_ms`), where the extension
 //! stamps the moment the write runs, a little later.
 
-use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -44,10 +43,9 @@ pub(crate) fn with_relay_log<T>(dir: &Path, f: impl FnOnce(&RelaySignatureLog<'_
 }
 
 /// Removes the log and a leftover write-then-rename temporary (wallet deletion).
-pub(crate) fn remove(dir: &Path) {
+pub(crate) fn remove(dir: &Path) -> Result<(), crate::CoreError> {
     let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = fs::remove_file(dir.join(RELAY_FILE));
-    let _ = fs::remove_file(dir.join(format!("{RELAY_FILE}.tmp")));
+    crate::public_store::remove(dir, RELAY_FILE)
 }
 
 /// One signed message to record: who signed, what, for whom.

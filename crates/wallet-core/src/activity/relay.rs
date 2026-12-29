@@ -6,10 +6,22 @@
 //! an ordinary pending transfer, observed like any other. A row the relay never answered for
 //! stays pending (it may have run) and stops guarding once its deadline has passed.
 
-use super::store::ActivityLog;
+use super::store::{parse_status, ActivityLog, Entry};
 use crate::felt;
 use crate::history::activity_rules::relay_execution;
 use crate::Felt;
+
+/// Older logs accepted transaction results on a message hash. Keep the deadline guard,
+/// but no transaction result or failure notice is justified until settlement.
+pub(super) fn read_entry(value: serde_json::Value) -> Option<Entry> {
+    let mut entry: Entry = serde_json::from_value(value).ok()?;
+    if entry.relay.is_some() && entry.status != "pending" {
+        parse_status(&entry.status)?;
+        entry.status = "pending".into();
+        entry.failure_notice = None;
+    }
+    Some(entry)
+}
 
 impl ActivityLog<'_> {
     /// Turns the journal row for `message_hash` into the submitted transaction `transaction`:
