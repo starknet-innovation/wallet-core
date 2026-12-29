@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::common;
 use crate::dapp_multisig::*;
 use crate::multisig_support::class;
-use crate::send_support::{rpc_parts, rpc_reply, sepolia, Node};
+use crate::send_support::{reads_ahead, rpc_parts, rpc_reply, sepolia, Node};
 
 use bramble_core::{
     DappCard, DappInvokeStart, DappReply, DappSession, IntentState, MultisigTxStep,
@@ -62,7 +62,11 @@ fn run(
             SendStep::Rpc { body, .. } => {
                 sent.push(serde_json::from_str(body).unwrap());
                 let reply = answer(node, chain, core, &step);
-                step = plan.advance(reply).unwrap();
+                let reads = reads_ahead(plan, |read, body| {
+                    sent.push(serde_json::from_str(body).unwrap());
+                    answer(node, chain, core, read)
+                });
+                step = plan.advance_with(reply, reads).unwrap();
             }
             SendStep::Wait { .. } => step = plan.advance(StepReply::WaitElapsed).unwrap(),
             _ => return step,
@@ -99,7 +103,7 @@ fn settled_refusal(start: DappInvokeStart) -> (i64, String) {
 
 // "a threshold-1 invoke is signed by the local member and submitted under the reviewed fee"
 #[test]
-fn a_one_signer_multisig_submits_the_batch_signed_by_its_member() {
+pub(crate) fn a_one_signer_multisig_submits_the_batch_signed_by_its_member() {
     let (_dir, core, dapp) = presenting(1);
     connect(&dapp);
     let card = invoke_card(&dapp);
@@ -187,7 +191,7 @@ fn a_one_signer_multisig_submits_the_batch_signed_by_its_member() {
 }
 
 #[test]
-fn a_one_signer_plan_signs_nothing_once_the_chain_needs_two_signers() {
+pub(crate) fn a_one_signer_plan_signs_nothing_once_the_chain_needs_two_signers() {
     let (_dir, core, dapp) = presenting(1);
     connect(&dapp);
     let card = invoke_card(&dapp);
@@ -232,7 +236,7 @@ fn refused_once_the_chain_shows(keys: impl Fn(&WalletCore) -> Vec<String>) {
 }
 
 #[test]
-fn a_one_signer_plan_signs_nothing_when_the_member_left_the_signers() {
+pub(crate) fn a_one_signer_plan_signs_nothing_when_the_member_left_the_signers() {
     refused_once_the_chain_shows(|_| vec![STRANGER.to_string()]);
 }
 

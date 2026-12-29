@@ -26,7 +26,7 @@ fn code(name: &str) -> Code {
 }
 
 #[test]
-fn accounts_the_extension_refuses_are_refused_before_signing() {
+pub(crate) fn accounts_the_extension_refuses_are_refused_before_signing() {
     let copy = capture("copy")["copy"]["failures"].clone();
     let mut count = 0;
     for family in ["argent", "braavos"] {

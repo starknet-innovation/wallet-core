@@ -22,6 +22,8 @@ impl super::types::StepReply {
 pub(crate) struct Work {
     pub now_ms: u64,
     pub next_id: u64,
+    /// The reads offered beside the outstanding step (`plan_ahead`), for one `advance`.
+    pub ahead: Vec<super::plan_ahead::Ahead>,
     /// Review: `Some(deployed)` once `ClassHashAt` answered.
     pub deployed: Option<bool>,
     pub nonce: Felt,
