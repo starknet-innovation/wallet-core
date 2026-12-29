@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use bramble_core::{
     ActivityKind, DappInvokeStart, DappReply, DappSession, DappSettled, GaslessFeeError,
-    GaslessSubmitStep, NetworkId, SendError, SendStep, StepReply, TokenPreferences, TransferPlan,
-    WalletCore,
+    GaslessSubmitStep, HttpOutcome, NetworkId, SendError, SendStep, StepReply, TokenPreferences,
+    TransferPlan, WalletCore,
 };
 use gasless_export_support::*;
 use serde_json::{json, Value};
@@ -140,6 +140,35 @@ fn a_build_that_is_not_the_reviewed_batch_is_refused_and_never_paid_in_strk() {
     };
     assert_eq!(*code, 163);
     assert!(core.relay_signatures(account_id(&core)).is_empty());
+}
+
+#[test]
+fn a_grant_revoked_before_an_execute_repeat_leaves_no_row() {
+    let (_dir, core, dapp) = connected(NetworkId::Mainnet);
+    let mut node = Node::new(NetworkId::Mainnet, true);
+    let (card, plan) = approved(&core, &dapp, eth_transfer(), "0", &mut node);
+    let (fee, offer) = offered(&plan);
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    post(
+        fee.accept_submit_reply(built(&typed_data(AMOUNT, "0x3e8")), NOW)
+            .unwrap(),
+    );
+    assert_eq!(core.activity(account_id(&core)).unwrap().len(), 1);
+    // The gateway never asked the relay, and the revoked grant refuses the repeat.
+    dapp.revoke_origin(SITE.into(), None).unwrap();
+    let unavailable = HttpOutcome {
+        status: 503,
+        retry_after: None,
+        body: Some(br#"{"error":"screening_unavailable"}"#.to_vec()),
+        timed_out: false,
+    };
+    assert!(matches!(
+        fee.accept_submit_reply(unavailable, NOW),
+        Err(GaslessFeeError::Refused { .. } | GaslessFeeError::Locked)
+    ));
+    assert!(core.activity(account_id(&core)).unwrap().is_empty());
+    let settled = dapp.settle_invoke(card);
+    assert!(matches!(settled[0].reply, DappReply::Error { .. }));
 }
 
 #[test]
