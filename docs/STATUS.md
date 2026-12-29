@@ -30,11 +30,11 @@ after that; the extension is already on Krusty 4.1.0 with its key migration. As 
 
 ## Releases
 
-Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.23.0` (2026-12-28,
-#408–#422, #424, #425: Krusty 4.3.0 with the merkle roots and string hashes on the sign card, and
-fixes for resends, duplicate transactions, relay writes, saves whose sync failed, the phishing
-cache and a multisig's viewing key at removal); `v0.22.0` (2026-12-22) carried #378, #396–#404,
-#406 (the 2026-12-21 gap audit's multisig removal guards, contact keys, paid recipients, account
+Every tag is a GitHub release; tags after `v0.1.0` are signed. The latest is `v0.23.0` (2026-12-29,
+#408–#427: Krusty 4.3.0 with the merkle roots and string hashes on the sign card, and fixes for
+resends, duplicate transactions, refused gasless sends, relay writes, saves whose sync failed, the
+phishing cache and a multisig's viewing key at removal); `v0.22.0` (2026-12-22) carried #378,
+#396–#404, #406 (the 2026-12-21 gap audit's multisig removal guards, contact keys, paid recipients, account
 class check, gasless site invokes and grant re-check, a saved multisig's NFT gallery, and the A10
 and v15 vault replays); `v0.21.0` (2026-12-16) carried #370–#372, #375–#377,
 #379, #380, #394 (P18's Stark-signer refusal, A8's `SignerLinked` replay, A5's pool-key cache,
@@ -123,6 +123,9 @@ here. Mentions of `feature/mobile-wallet` in older entries are historical.
     or a revoked grant ([dapp-host.md](dapp-host.md)).
   - A resend refused by the gateway, or a node's DUPLICATE_TX (59), ends outcome-unknown and names
     the hash: show it as pending, not as not sent.
+  - Take it only on a Bramble with #1267 (merged 2026-12-29): a gasless send the gateway refused
+    now drops its activity row, and before #1267 Android could post a body twice and report only
+    the second answer.
 - **Extension sweep, 2026-12-11** ([PLAN.md](PLAN.md#parity); Bramble `eb7c649db..074424ed6`):
   - Done: **Vault v15 reader** (P18's first step, #353): a v15 vault opens and stays at 15, its
     post-quantum accounts kept.
