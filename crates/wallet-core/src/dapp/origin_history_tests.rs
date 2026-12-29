@@ -74,3 +74,121 @@ fn keeps_the_newest_five_hundred() {
     assert_eq!(h.first_seen("https://d2.example").ok(), Some(Some(3.0)));
     assert_eq!(h.first_seen("https://d501.example").ok(), Some(Some(502.0)));
 }
+
+#[derive(Default)]
+struct Interleaved {
+    store: Memory,
+    during_read: std::cell::Cell<bool>,
+    during_write: std::cell::Cell<bool>,
+}
+
+impl Interleaved {
+    fn history(&self) -> OriginHistory<'_> {
+        OriginHistory {
+            storage: self,
+            ..history(&self.store)
+        }
+    }
+}
+
+impl Storage for Interleaved {
+    fn read(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        if self.during_read.replace(false) {
+            assert!(self.history().record("https://b.example", 2.0).is_err());
+        }
+        self.store.read(key)
+    }
+
+    fn write(&self, key: &str, body: &[u8]) -> Result<(), Error> {
+        if self.during_write.replace(false) {
+            self.history().record("https://b.example", 2.0)?;
+        }
+        self.store.write(key, body)
+    }
+
+    fn rename(&self, from: &str, to: &str) -> Result<(), Error> {
+        self.store.rename(from, to)
+    }
+}
+
+#[test]
+fn a_visit_during_replacement_survives_the_outer_write() {
+    let storage = Interleaved::default();
+    storage.during_write.set(true);
+    assert_eq!(
+        storage.history().record("https://a.example", 1.0).ok(),
+        Some(1.0)
+    );
+    let reopened = history(&storage.store);
+    assert_eq!(
+        reopened.first_seen("https://a.example").ok(),
+        Some(Some(1.0))
+    );
+    assert_eq!(
+        reopened.first_seen("https://b.example").ok(),
+        Some(Some(2.0))
+    );
+}
+
+#[test]
+fn reentry_before_the_history_is_loaded_cannot_replace_it() {
+    let storage = Interleaved::default();
+    let h = storage.history();
+    assert!(h.record("https://a.example", 1.0).is_ok());
+    storage.during_read.set(true);
+    assert!(h.record("https://c.example", 3.0).is_ok());
+    assert_eq!(h.first_seen("https://a.example").ok(), Some(Some(1.0)));
+    assert_eq!(h.record("https://b.example", 4.0).ok(), Some(4.0));
+}
+
+#[test]
+fn parallel_adapters_keep_all_visits() {
+    struct Adapter<'a>(&'a Mutex<Option<Vec<u8>>>);
+    impl Storage for Adapter<'_> {
+        fn read(&self, _: &str) -> Result<Option<Vec<u8>>, Error> {
+            let bytes = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            std::thread::yield_now();
+            Ok(bytes)
+        }
+
+        fn write(&self, _: &str, body: &[u8]) -> Result<(), Error> {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(body.to_vec());
+            Ok(())
+        }
+
+        fn rename(&self, _: &str, _: &str) -> Result<(), Error> {
+            unreachable!()
+        }
+    }
+
+    let file = Mutex::new(None);
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for i in 0..8 {
+            let adapter = Adapter(&file);
+            let start = &start;
+            scope.spawn(move || {
+                let h = OriginHistory {
+                    storage: &adapter,
+                    file: FILE,
+                    max_origins: 8,
+                };
+                start.wait();
+                assert!(h
+                    .record(&format!("https://d{i}.example"), f64::from(i))
+                    .is_ok());
+            });
+        }
+    });
+    let h = OriginHistory {
+        storage: &Adapter(&file),
+        file: FILE,
+        max_origins: 8,
+    };
+    for i in 0..8 {
+        assert_eq!(
+            h.first_seen(&format!("https://d{i}.example")).ok(),
+            Some(Some(f64::from(i)))
+        );
+    }
+}
