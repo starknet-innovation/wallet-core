@@ -61,6 +61,8 @@ module wallet_vault_and_accounts {
     | EvDomainChanged
     | EvRpcSet({ net: int, value: Override })
     | EvRpcRefused(Session)
+    | EvRpcUnsynced({ before: SessionRec, net: int, value: Override })
+    | EvBackupUnsynced
     | EvVisibility({ id: Id, hide: bool, wasHidden: bool, wasKnown: bool,
                      successorCommitted: bool, ok: bool, before: Session })
     | EvGroupDeleted(Set[Id])
@@ -85,6 +87,7 @@ module wallet_vault_and_accounts {
     sig: SigRead,
     // ghosts
     wrongStreak: int,
+    backupOwed: bool, // set on generation only, cleared by a landed acknowledgement
     last: Event,
   }
 
@@ -225,7 +228,7 @@ module wallet_vault_and_accounts {
   pure def createVault(s: Model, d: Payload, p: Pref): Model = {
     val r = s.revSeq + 1
     val n = { ...s, vault: Sealed({ data: d, rev: r, bio: NoSlot }), revSeq: r, prefs: Saved(p),
-              sec: SecMissing, wrongStreak: 0, last: EvNone }
+              sec: SecMissing, wrongStreak: 0, backupOwed: false, last: EvNone }
     n.with("tickets", n.tickets.union(Set({ epoch: s.epoch, rev: r, data: d })))
   }
   /// WalletCore::install(epoch, opened).
@@ -245,14 +248,14 @@ module wallet_vault_and_accounts {
 
   // ---------------- Commit (snapshot, persist, roll back) ----------------
   type Commit = { m: Model, ok: bool }
-  /// WalletCore::commit: preferences are saved before the vault is resealed; an error restores
-  /// the in-memory payload but not a file already replaced.
+  /// WalletCore::commit (#413). A post-rename fault models successful readback of
+  /// the replacement. Keep the payload but return the error without renewing the
+  /// session. This says nothing about crash durability after a failed sync.
   pure def commit(s: Model, d: Payload, p: Pref, fault: Fault, renew: bool): Commit = {
     val v = sess(s)
     val prefsChanged = p != v.prefs
     val vaultChanged = d.rows != v.data.rows or d.active != v.data.active
     if (prefsChanged and fault == PrefFault(false)) { m: s, ok: false }
-    else if (prefsChanged and fault == PrefFault(true)) { m: s.with("prefs", Saved(p)), ok: false }
     else {
       val s1 = if (prefsChanged) s.with("prefs", Saved(p)) else s
       if (vaultChanged and fault == VaultFault(false)) { m: s1, ok: false }
@@ -262,8 +265,9 @@ module wallet_vault_and_accounts {
           | NoVault => s1
           | Sealed(x) => { ...s1, revSeq: r, vault: Sealed({ ...x, data: d, rev: r }) }
         }
-        if (vaultChanged and fault == VaultFault(true)) { m: s2, ok: false }
-        else { m: s2.with("session", Open({ ...v, data: d, prefs: p, at: if (renew) s.now else v.at })), ok: true }
+        val unsynced = (prefsChanged and fault == PrefFault(true)) or (vaultChanged and fault == VaultFault(true))
+        val at = if (renew and not(unsynced)) s.now else v.at
+        { m: s2.with("session", Open({ ...v, data: d, prefs: p, at: at })), ok: not(unsynced) }
       }
     }
   }
@@ -333,7 +337,7 @@ module wallet_vault_and_accounts {
     WORD_COUNTS.contains(word_count),
     not(present(w)),
     w' = createVault(w, { rows: [(network, 0)], active: Selected((network, 0)), phrase: true },
-                     { ...defaultPrefs, backup: true }),
+                     { ...defaultPrefs, backup: true }).with("backupOwed", true),
   }
 
   action WalletCore_import_wallet(password: bool, phrase_valid: bool): bool = all {
@@ -382,8 +386,8 @@ module wallet_vault_and_accounts {
     match fault {
       | MetadataFails => cleared
       | VaultRemovalFails => cleared
-      | PrefsRemovalFails => { ...cleared, vault: NoVault, sec: SecMissing, wrongStreak: 0 }
-      | DeleteOk => { ...cleared, vault: NoVault, prefs: NoPrefs, sec: SecMissing, wrongStreak: 0 }
+      | PrefsRemovalFails => { ...cleared, vault: NoVault, sec: SecMissing, wrongStreak: 0, backupOwed: false }
+      | DeleteOk => { ...cleared, vault: NoVault, prefs: NoPrefs, sec: SecMissing, wrongStreak: 0, backupOwed: false }
     }
   }
   action WalletCore_delete_wallet(password: bool, reset_fails: bool, fault: DeleteFault): bool = {
@@ -550,7 +554,15 @@ module wallet_vault_and_accounts {
 
   action WalletCore_confirm_backup(fault: Fault): bool = all {
     usable(w),
-    w' = renewing(commit(w, local(w), { ...memPrefs(w), backup: false }, fault, true)),
+    {
+      val c = commit(w, local(w), { ...memPrefs(w), backup: false }, fault, true)
+      // Compute the obligation from the requested write and fault, independent of commit.
+      val owed = w.backupOwed and fault == PrefFault(false)
+      val outcome = if (w.backupOwed and fault == PrefFault(true) and not(c.ok))
+                      c.m.with("last", EvBackupUnsynced)
+                    else renewing(c)
+      w' = outcome.with("backupOwed", owed)
+    },
   }
 
   action WalletCore_recovery_scan_next(network: int): bool = all {
@@ -780,12 +792,15 @@ module wallet_vault_and_accounts {
 
   // ---------------- RPC override ----------------
   action WalletCore_set_rpc_override(network: int, rpc_url: RpcIn, fault: Fault): bool = all {
-    rpc_url != RpcInvalid,
     usable(w),
     {
       val value = match rpc_url { | RpcUrl(u) => Endpoint(u) | _ => NoOverride }
       val c = commit(w, local(w), { ...memPrefs(w), rpc: memPrefs(w).rpc.set(network, value) }, fault, false)
-      w' = if (c.ok) c.m.with("last", EvRpcSet({ net: network, value: value })) else c.m.with("last", EvRpcRefused(w.session))
+      w' = if (rpc_url == RpcInvalid) w.with("last", EvRpcRefused(w.session))
+           else if (c.ok) c.m.with("last", EvRpcSet({ net: network, value: value }))
+           else if (fault == PrefFault(true))
+             c.m.with("last", EvRpcUnsynced({ before: sess(w), net: network, value: value }))
+           else c.m.with("last", EvRpcRefused(w.session))
     },
   }
 
@@ -793,13 +808,15 @@ module wallet_vault_and_accounts {
   action init = w' = {
     vault: NoVault, prefs: NoPrefs, sec: SecMissing, session: Locked, epoch: 0,
     now: 1000000, boot: 1, tickets: Set(), revSeq: 0, slotSeq: 0, cv: NoCheck, sig: NoRead,
-    wrongStreak: 0, last: EvNone,
+    wrongStreak: 0, backupOwed: false, last: EvNone,
   }
 
   pure val FAULTS: Set[Fault] = Set(NoFault, PrefFault(false), PrefFault(true), VaultFault(false), VaultFault(true))
   pure val IDS: Set[Id] = tuples(NETS, Set(0, 1, 2, 10, 20, 99))
 
   action step = any {
+    // Sample the rare post-rename case directly as well as through FAULTS.
+    all { backupPending(w), WalletCore_confirm_backup(PrefFault(true)) },
     any {
       nondet pw = Bool.oneOf()
       nondet wc = Set(12, 13, 24).oneOf()
@@ -1013,11 +1030,16 @@ module wallet_vault_and_accounts {
     d.rows.foldl(true, (ok, r) => ok and onNetwork(d, r._1).foldl(false, (seen, i) => seen or not(p.hidden.contains(i))))
   }
 
-  /// While the session shows a pending backup, the file keeps it too; otherwise a restart forgets
-  /// that the user never wrote down the phrase.
-  invariant backup_reminder_durable: bool = match w.session {
-    | Locked => true
-    | Open(v) => v.prefs.backup implies storedPrefs(w).backup
+  /// Generation creates a reminder until acknowledgement lands. Check both
+  /// copies against the history even when an error was returned or the UI locked.
+  invariant backup_reminder_durable: bool = all {
+    present(w) implies storedPrefs(w).backup == w.backupOwed,
+    backupPending(w) == (walletStatus(w) == Unlocked and w.backupOwed),
+    match w.session {
+      | Locked => true
+      | Open(v) => v.prefs.backup == storedPrefs(w).backup and v.prefs.backup == w.backupOwed
+    },
+    w.last == EvBackupUnsynced implies not(w.backupOwed),
   }
 
   /// The live session shows what is durable; otherwise a restart silently changes the user's
@@ -1092,10 +1114,20 @@ module wallet_vault_and_accounts {
     | _ => true
   }
 
-  /// A refused set_rpc_override leaves the session's settings as they were.
-  invariant rpc_override_refusal_changes_nothing: bool = match w.last {
-    | EvRpcRefused(before) => match before { | Locked => true | Open(b) => memPrefs(w) == b.prefs and local(w) == b.data }
-    | _ => true
+  /// Invalid input and pre-rename errors preserve the session. A confirmed
+  /// replacement changes only the requested override, even on a sync error.
+  invariant rpc_override_refusal_changes_nothing: bool = all {
+    match w.last {
+      | EvRpcRefused(before) => w.session == before
+      | EvRpcUnsynced(r) => {
+          val newRpc = r.before.prefs.rpc.set(r.net, r.value)
+          w.session == Open({ ...r.before, prefs: { ...r.before.prefs, rpc: newRpc } })
+            and storedPrefs(w).rpc == newRpc
+        }
+      | _ => true
+    },
+    // Reopening must reproduce every endpoint, including an override cleared to the default.
+    usable(w) implies networksView(w) == loadPrefs(storedPrefs(w), diskData(w)).rpc,
   }
 
   /// Revealing an id that was not hidden changes no preference.
@@ -1166,9 +1198,21 @@ module wallet_vault_and_accounts {
       }
   }
 
-  /// accounts() is empty while recovery is pending.
-  invariant pending_recovery_lists_no_accounts: bool =
-    recoveryPending(w) implies NETS.forall(n => accountsOn(w, n) == List())
+  /// Cross-check the recovery UI against the sealed wallet, including the
+  /// transition out of recovery when the first account write lands.
+  invariant pending_recovery_lists_no_accounts: bool = {
+    val saved = diskData(w)
+    val pending = walletStatus(w) == Unlocked and saved.phrase and saved.rows == List()
+    all {
+      recoveryPending(w) == pending,
+      pending implies all {
+        activeAccount(w) == Unselected,
+        allAccountRecords(w) == List(),
+        NETS.forall(n => accountsOn(w, n) == List() and accountRecords(w, n) == List()),
+      },
+      w.last == EvRestored implies (not(recoveryPending(w)) and activeAccount(w) != Unselected),
+    }
+  }
 
   /// explorer_fallback_allowed is false when locked or walletless.
   /// While unlocked, the pin it answers by is the one the preferences file on disk loads to.
@@ -1185,9 +1229,42 @@ module wallet_vault_and_accounts {
   /// never beyond the cap; otherwise the user is told to wait longer than the policy allows.
   invariant security_status_coherent: bool = {
     val st = securityStatus(w)
+    val timer = match w.session {
+      | Locked => NoTimer
+      | Open(v) => {
+          val deadline = v.at + IDLE_LOCK_MS
+          if (v.boot != w.boot or w.now < v.at or w.now >= deadline) NoTimer
+          else RemainingMs(deadline - w.now)
+        }
+    }
+    val stamp = loadedStamp(w)
+    val elapsed = if (stamp.boot == w.boot and stamp.ms <= w.now) w.now - stamp.ms else 0
+    // Seven doublings take the 30-second delay above the one-hour cap.
+    val wait = if (stamp.failed <= FREE_ATTEMPTS) 0
+               else if (stamp.failed >= FREE_ATTEMPTS + 8) MAX_DELAY_MS
+               else BASE_DELAY_MS * 2^(stamp.failed - FREE_ATTEMPTS - 1)
     all {
+      st.failed == stamp.failed,
+      st.retryAfterMs == (if (elapsed < wait) wait - elapsed else 0),
       st.retryAfterMs <= MAX_DELAY_MS,
-      (st.remaining == NoTimer) == (walletStatus(w) != Unlocked),
+      st.remaining == timer,
+      (timer == NoTimer) == (walletStatus(w) != Unlocked),
+      (st.retryAfterMs == 0) == securityCheck(w).admit,
+      // A reported live session must have been installed for this wallet.
+      // Compare with the file independently of the session's cached state.
+      match w.vault {
+        | NoVault => walletStatus(w) == NoWallet and not(st.biometricEnabled) and st.remaining == NoTimer
+        | Sealed(file) => all {
+            st.biometricEnabled == (file.bio != NoSlot),
+            st.remaining != NoTimer implies all {
+              w.epoch > 0,
+              local(w) == file.data,
+              memPrefs(w) == loadPrefs(storedPrefs(w), file.data),
+            },
+          }
+      },
+      (w.last == EvLock or w.last == EvDomainChanged or w.last == EvBioInvalidated)
+        implies st.remaining == NoTimer,
     }
   }
 
@@ -1229,8 +1306,9 @@ module wallet_vault_and_accounts {
   observation unknown_reveal_accepted: bool = match w.last { | EvVisibility(r) => not(r.hide) and not(r.wasKnown) | _ => false }
   /// An account is hidden on disk.
   observation account_hidden: bool = storedPrefs(w).hidden.size() > 0
-  /// Disk preferences and the session disagree on the backup reminder.
-  observation backup_copies_diverge: bool = usable(w) and memPrefs(w).backup != storedPrefs(w).backup
+  /// A backup acknowledgement landed despite the sync error and survives reopening.
+  observation backup_copies_reconciled: bool =
+    w.last == EvBackupUnsynced and usable(w) and not(memPrefs(w).backup) and not(storedPrefs(w).backup)
   /// A created wallet has cleared its backup reminder.
   observation backup_acknowledged: bool = match w.last {
     | EvRenewing(r) => r.ok and usable(w) and local(w).phrase and local(w).rows.length() > 0 and not(memPrefs(w).backup) and not(storedPrefs(w).backup)
