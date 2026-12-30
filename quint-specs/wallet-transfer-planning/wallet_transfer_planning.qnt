@@ -105,6 +105,8 @@ module wallet_transfer_planning {
     revokePlanned: bool,
     choiceSpentAfterTake: bool,
     notFoundChanged: bool,
+    invalidChoiceTaken: bool,
+    ordinaryWrites: Set[int],
     failedDrops: Set[(int, int)],
   }
 
@@ -690,6 +692,9 @@ module wallet_transfer_planning {
       plans' = plans.put(p, pl2),
       store' = storeAfterAdvance(store, p, pl, pl2, reply, wallet),
       ghost' = { ...ghost,
+        // A refusal can clear the current hash. It cannot undo a handout.
+        ordinaryWrites: if (pl2.invokeHanded or pl2.deployHanded)
+          ghost.ordinaryWrites.union(Set(p)) else ghost.ordinaryWrites,
         failedDrops: if (failedDrop) ghost.failedDrops.union(Set((p, currentWriteHash(p, pl))))
                      else ghost.failedDrops,
         outOfOrder: if (outcome == AdvOutOfOrder) ghost.outOfOrder.union(Set(p)) else ghost.outOfOrder,
@@ -790,19 +795,31 @@ module wallet_transfer_planning {
       and gaslessBasis(pl) and pl.reviewRev == fe.basisRev
     // A competing plan may have journaled since these offers were made.
     val take = found and not(relayPending(store.act, pl.account, wallet.clock))
+    // Check eligibility against the pre-choice snapshot independently of
+    // "found". A bad lookup can incorrectly classify a stale offer as valid.
+    val eligible = match fe.stage {
+      | FOffered(ids) => ids.contains(offer) and input.tokenMatches
+          and pl.stage == PReviewed and pl.reviewRev == fe.basisRev and gaslessBasis(pl)
+      | _ => false
+    }
     val started = input.pricesPresent and input.ceilingOk
     val taken = { ...pl, stage: if (signsOnDevice(pl)) PRelay else PClosed,
                   gasRun: setRun(pl.gasRun, Running) }
     val pl2 = if (not(take)) pl else if (started) taken else { ...taken, gasRun: setRun(taken.gasRun, Ended) }
     val fe2 = if (not(take)) fe else { ...fe, stage: if (started) FSubmitting({ sub: SBuild, chosen: offer }) else FSpent }
+    val nextPlans = plans.put(fe.plan, pl2)
+    val nextFees = fees.put(f, fe2)
+    val checked = { ...ghost,
+      invalidChoiceTaken: ghost.invalidChoiceTaken or (take and not(eligible)),
+      notFoundChanged: ghost.notFoundChanged or
+        ((not(found) or not(eligible)) and (nextPlans != plans or nextFees != fees)),
+    }
     all {
       fees.keys().contains(f),
       feeCoreOk(wallet, pl, fe),
-      plans' = plans.put(fe.plan, pl2),
-      fees' = fees.put(f, fe2),
-      ghost' = if (not(found)) { ...ghost,
-        notFoundChanged: ghost.notFoundChanged or pl2 != pl or fe2 != fe,
-      } else if (not(take)) ghost else { ...ghost,
+      plans' = nextPlans,
+      fees' = nextFees,
+      ghost' = if (not(take)) checked else { ...checked,
         chooseEvents: ghost.chooseEvents.union(Set(signEvent(fe.plan, wallet, pl))),
         choiceSpentAfterTake: ghost.choiceSpentAfterTake or not(started),
         runFinal: ghost.runFinal.union(finalRuns(plans.put(fe.plan, pl2))),
@@ -1083,6 +1100,8 @@ module wallet_transfer_planning {
       revokePlanned: false,
       choiceSpentAfterTake: false,
       notFoundChanged: false,
+      invalidChoiceTaken: false,
+      ordinaryWrites: Set(),
       failedDrops: Set(),
     },
   }
@@ -1387,7 +1406,16 @@ module wallet_transfer_planning {
   invariant gasless_and_strk_paths_exclusive: bool =
     plans.keys().forall(p => {
       val pl = plans.get(p)
-      not(pl.gasRun != Idle and (pl.deployHanded or pl.invokeHanded))
+      // A choice permanently consumes the STRK review, even if the build
+      // later fails or the fee object is spent.
+      val chosen = ghost.chooseEvents.exists(e => e.plan == p)
+      (chosen == (pl.gasRun != Idle)) and
+        (chosen implies (not(pl.deployHanded or pl.invokeHanded or ghost.ordinaryWrites.contains(p))
+          and (pl.stage == PClosed or relaying(pl))))
+    }) and fees.keys().forall(f => {
+      val fe = fees.get(f)
+      (isSubmitting(fe.stage) or isPaused(fe.stage) or ghost.signedFees.contains(f))
+        implies plans.get(fe.plan).gasRun != Idle
     })
 
   /// Two relay submissions from one reviewed plan send the transfer twice.
@@ -1453,11 +1481,24 @@ module wallet_transfer_planning {
   /// A pending write needs an interruption report unless that exact write
   /// was definitively refused and best-effort removal failed (PlanHost::drop_pending).
   invariant pending_row_implies_interrupted_report: bool =
-    plans.keys().forall(p => {
-      val pl = plans.get(p)
-      (pl.stage == PClosed and store.act.exists(r => r.src == FromPlan(p)
-        and r.status == RowPending and not(ghost.failedDrops.contains((p, r.hash)))))
-        implies interruptedFailure(p, pl) != IFNone
+    store.act.forall(r => match r.src {
+      | FromFee(_) => true
+      | FromPlan(p) => {
+          val pl = plans.get(p)
+          val report = interruptedFailure(p, pl)
+          // After an automatic deployment the invoke takes precedence, even
+          // when recording the accepted deployment failed and its row is stale.
+          val invoke = r.hash == invokeHash(p)
+          val expected =
+            if (invoke or pl.invokeHanded) IFSubmissionIndeterminate(invokeHash(p))
+            else if (pl.kind == KDeployment) IFSubmissionIndeterminate(deployHash(p))
+            else IFDeploymentUnconfirmed(deployHash(p))
+          (pl.stage == PClosed and r.status == RowPending) implies
+            (r.account == pl.account and (invoke or r.hash == deployHash(p)) and
+              (if (ghost.failedDrops.contains((p, r.hash)))
+                 report != IFSubmissionIndeterminate(r.hash) and report != IFDeploymentUnconfirmed(r.hash)
+               else report == expected))
+        }
     })
 
   /// An out-of-order reply that leaves the plan open lets a stale or duplicated host reply
@@ -1466,7 +1507,8 @@ module wallet_transfer_planning {
     ghost.outOfOrder.forall(p => plans.get(p).stage == PClosed)
 
   /// NotFound must preserve both the reviewed plan and its fee handle.
-  invariant not_found_choice_changes_nothing: bool = not(ghost.notFoundChanged)
+  invariant not_found_choice_changes_nothing: bool =
+    not(ghost.notFoundChanged or ghost.invalidChoiceTaken)
 
   /// A failure notice handed out twice alarms the user twice for one send.
   invariant notices_delivered_at_most_once: bool =
@@ -1675,4 +1717,39 @@ module wallet_transfer_planning {
     .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
     .then(GaslessFee_advance_device(1, { kind: RDevice, id: 0, answer: DevSigned, storageOk: true }, 0, JOURNAL_OK))
     .expect(ghost.signedFees.contains(1) and accepted_signature_not_cancelled)
+
+  run unknownOfferTest = heldOffer
+    .then(GaslessFee_choose(1, 0, CHOOSE_OK))
+    .expect(not_found_choice_changes_nothing and gaslessBasis(plans.get(1)))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .expect(isSubmitting(fees.get(1).stage) and gasless_and_strk_paths_exclusive)
+
+  run replacedReviewTest = heldOffer
+    .then(TransferPlan_advance(1, { kind: RRetryEstimate, id: 1, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 2, answer: DevSigned, storageOk: true }))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .expect(not_found_choice_changes_nothing and plans.get(1).gasRun == Idle
+      and gaslessBasis(plans.get(1)) and fees.get(1).stage == FOffered(Set(1)))
+
+  run failedChoiceCannotConfirmTest = heldOffer
+    .then(GaslessFee_choose(1, 1, { ...CHOOSE_OK, ceilingOk: false }))
+    .expect(gasless_and_strk_paths_exclusive and plans.get(1).stage == PClosed
+      and plans.get(1).gasRun == Ended)
+
+  run deployingTransfer = init
+    .then(WalletCore_prepare_transfer({ account: 1, network: Mainnet, tokenBundled: true,
+      recipientOk: true, amountOk: true }, { strkShort: false, deployed: false }))
+    .then(TransferPlan_advance(1, { kind: RStart, id: 0, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 1, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RConfirm, id: 1, answer: DevSigned, storageOk: true }))
+
+  run interruptedDeploymentTest = deployingTransfer.then(TransferPlan_cancel(1))
+    .expect(pending_row_implies_interrupted_report
+      and interruptedFailure(1, plans.get(1)) == IFDeploymentUnconfirmed(deployHash(1)))
+
+  run staleDeploymentRowTest = deployingTransfer
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 2, answer: DevSigned, storageOk: false }))
+    .then(TransferPlan_cancel(1))
+    .expect(pending_row_implies_interrupted_report
+      and interruptedFailure(1, plans.get(1)) == IFSubmissionIndeterminate(invokeHash(1)))
 }
