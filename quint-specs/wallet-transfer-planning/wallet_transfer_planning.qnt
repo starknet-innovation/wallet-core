@@ -1134,7 +1134,47 @@ module wallet_transfer_planning {
   val recentPlans: Set[int] = recentHandles(nextPlanId)
   val recentFees: Set[int] = recentHandles(nextFeeId)
 
-  action step = any {
+  // The unrestricted host often switches plans before a gasless round finishes.
+  // Give the first transfer extra chances to advance one real API call at a time.
+  // These are draws from the same input domains, with no writes to model state here.
+  action followGasless = all {
+    plans.keys() == Set(1),
+    plans.get(1).kind == KTransfer,
+    if (fees.keys() == Set()) {
+      val pl = plans.get(1)
+      if (pl.stage == PStart or pl.stage == PEstimate)
+        TransferPlan_advance(1, { kind: if (pl.stage == PStart) RStart else RRpcOk,
+          id: pl.outstanding, answer: DevSigned, storageOk: true })
+      else {
+        nondet count = 0.to(MAX_OFFERS).oneOf()
+        TransferPlan_gasless_offers(1, { nowMs: wallet.clock, pricesFresh: true,
+          balancesFromHost: true, roundDone: true, offerCount: count })
+      }
+    } else all {
+      fees.keys() == Set(1),
+      val st = fees.get(1).stage
+      if (isOffered(st)) all {
+        offersOf(st).contains(1),
+        nondet price = 0.to(3).oneOf()
+        GaslessFee_choose(1, 1, { ...CHOOSE_OK, pricesPresent: price > 0 }),
+      } else all {
+        isSubmitting(st),
+        match subOf(st) {
+          | SBuild => {
+              nondet save = BOOLS.oneOf()
+              GaslessFee_accept_submit_reply(1, OBuildChecked, { ...JOURNAL_OK, rowOk: save }, wallet.clock)
+            }
+          | SDevice => GaslessFee_cancel(1)
+          | SExecute => {
+              nondet answer = expectedOutcomes(SExecute).oneOf()
+              GaslessFee_accept_submit_reply(1, answer, JOURNAL_OK, wallet.clock)
+            }
+        },
+      },
+    },
+  }
+
+  action generalStep = any {
     // environment, host housekeeping, revocation and activity notices
     any {
       // the session, the clock and the site's grant
@@ -1290,6 +1330,19 @@ module wallet_transfer_planning {
       },
     },
     },
+  }
+
+  // Bias the initial draw toward an eligible account, then stay with that
+  // review three draws in four when enabled. The full host remains available
+  // at every step, including interleavings, bad replies and storage failures.
+  action step = any {
+    all {
+      plans.keys() == Set(),
+      nondet account = Set(1, 2).oneOf()
+      WalletCore_prepare_transfer({ account: account, network: Mainnet, tokenBundled: true,
+        recipientOk: true, amountOk: true }, { strkShort: true, deployed: true }),
+    },
+    any { followGasless, any { followGasless, generalStep } },
   }
 
   // ---------------------------------------------------------------- invariants
@@ -1513,4 +1566,37 @@ module wallet_transfer_planning {
     .then(TransferPlan_advance(1, { kind: RTransport, id: 2, answer: DevSigned, storageOk: false }))
     .expect(pending_row_implies_interrupted_report and ghost.failedDrops == Set()
       and interruptedFailure(1, plans.get(1)) == IFSubmissionIndeterminate(invokeHash(1)))
+
+  run consumedChoiceTest = heldOffer
+    .then(GaslessFee_choose(1, 1, { ...CHOOSE_OK, pricesPresent: false }))
+    .expect(choice_consumed_plan and fees.get(1).stage == FSpent)
+
+  run chosenOffer = heldOffer.then(GaslessFee_choose(1, 1, CHOOSE_OK))
+
+  run submittedRelayTest = chosenOffer
+    .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
+    .then(GaslessFee_accept_submit_reply(1, OSubmitted, JOURNAL_OK, 0))
+    .expect(gasless_relay_submitted and relay_row_settled)
+
+  run partialJournalTest = chosenOffer
+    .then(GaslessFee_accept_submit_reply(1, OBuildChecked, { ...JOURNAL_OK, rowOk: false }, 0))
+    .expect(journal_left_partial and fees.get(1).stage == FSpent)
+
+  run deviceReview = init
+    .then(WalletCore_prepare_transfer({ account: 2, network: Mainnet, tokenBundled: true,
+      recipientOk: true, amountOk: true }, { strkShort: true, deployed: true }))
+    .then(TransferPlan_advance(1, { kind: RStart, id: 0, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 1, answer: DevSigned, storageOk: true }))
+
+  run emptyOfferRoundTest = deviceReview
+    .then(TransferPlan_gasless_offers(1, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 0 }))
+    .expect(offer_round_empty and gaslessBasis(plans.get(1)))
+
+  run cancelDeviceRelayTest = deviceReview
+    .then(TransferPlan_gasless_offers(1, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 1 }))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
+    .expect(ledger_relay_awaiting_device)
+    .then(GaslessFee_cancel(1))
+    .expect(ledger_gasless_cancelled and cancelled_gasless_never_submits)
 }

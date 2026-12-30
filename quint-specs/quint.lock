@@ -15059,7 +15059,7 @@ contractsResignedFrom = "[]"
 
 [[specs]]
 component = "wallet-transfer-planning"
-specSnapshot = "[[\"wallet-transfer-planning/wallet_transfer_planning.qnt\",\"31a8c6ccbb8158f177979b1e6522e012d59be924\"]]"
+specSnapshot = "[[\"wallet-transfer-planning/wallet_transfer_planning.qnt\",\"31e1e1778c1ea390264f6f5cf272312604e5b4bf\"]]"
 codeBasis = "[[\"crates/bramble-core/src/gasless.rs\",\"b5d98cd541e0a6b029ee783782769dd4ebfacb24\"],[\"crates/bramble-core/src/send/gasless.rs\",\"e4bbe4100283930187c240cc65b7b1a2913e2c17\"],[\"crates/bramble-core/src/send/gasless_offers.rs\",\"390179d615f6d76b8a50ba83b7d9eef8213bdaac\"],[\"crates/bramble-core/src/send/gasless_sign.rs\",\"7c230160e1fd0e2b01c8d71b8aa0ed8c89d6d8f1\"],[\"crates/bramble-core/src/send/plan.rs\",\"cde6247da810ff8bc2764685b9b4f246ac9d3149\"],[\"crates/bramble-core/src/send/plan_host.rs\",\"327a5eae601df88fd7f95a76509b9aed490d0473\"],[\"crates/bramble-core/src/send/recovery.rs\",\"661740ca9004e030b955097a9582493c66747e7c\"],[\"crates/bramble-core/src/send/revoke.rs\",\"32a6c1f9c70e223080913bce8ad58fe7a5e00105\"],[\"crates/bramble-core/src/send/types.rs\",\"dad879150ec6f58328e71aad9cefa0be08da6fb3\"],[\"crates/bramble-core/src/send/wallet_ext.rs\",\"2dc5d8e99ac8482df7520dc300b98ff462a3cab8\"]]"
 paths = "[\"wallet-transfer-planning/wallet_transfer_planning.qnt\"]"
 main = "wallet-transfer-planning/wallet_transfer_planning.qnt"
@@ -15278,7 +15278,7 @@ hash = "sha256:b649673fc37499dd364ed0426893eeaddaba394364843f87d53a970dd6ed6aec"
 
 [[artifacts]]
 path = "wallet-transfer-planning/wallet_transfer_planning.qnt"
-hash = "sha256:2c481df3a9fa8b546306c416dbc384bc7f10e37e4da2b9cb544e44673321d6fa"
+hash = "sha256:2b045c2cb08a4a2f82ef3b02e996aeef9fc28e059bc2b6ff5140b8f8ae9d4ecd"
 
 [[artifacts]]
 path = "wallet-vault-and-accounts/wallet_vault_and_accounts.qnt"
