@@ -162,29 +162,7 @@ fn multisig_registration_callset_collects_two_signers_after_restart() {
         .is_err());
 
     let proving = open();
-    let Strk20ProofStep::Post { id: post, body, .. } =
-        advance_to_prove(&proving, "0x2a", 7040, "0x100").unwrap()
-    else {
-        panic!("expected prover request");
-    };
-    let body = zeroize::Zeroizing::new(body);
-    let request: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(request["params"]["block_id"]["block_number"], 7000);
-    let record = restarted.multisig_record(account).unwrap();
-    let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
-    let prefs = crate::TokenPreferences::new(None);
-    let plan = restarted
-        .clone()
-        .prepare_multisig_privacy_read(account.clone(), pair.read_for(&restarted), prefs)
-        .unwrap();
-    let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
-    let key = plan.viewing_key(&chain, &route.pool_address).unwrap();
-    let viewing_public_key = wallet_core::stark_public_key(&key).unwrap();
-    let reply = proof_reply(
-        request["id"].as_u64().unwrap(),
-        &record.address,
-        &viewing_public_key,
-    );
+    let (post, reply) = registration_proof(&pair, &restarted, &proving);
     let Strk20ProofStep::CallSetProved {
         id: proved,
         proving_block,
@@ -282,6 +260,39 @@ fn advance_to_prove(
             now_ms: 0,
         })?;
     }
+}
+
+fn registration_proof(
+    pair: &Pair,
+    sender: &Arc<WalletCore>,
+    proving: &crate::Strk20CallSetPreparation,
+) -> (u64, Vec<u8>) {
+    use crate::Strk20ProofStep;
+    let account = &pair.record.id;
+    let Strk20ProofStep::Post { id: post, body, .. } =
+        advance_to_prove(proving, "0x2a", 7040, "0x100").unwrap()
+    else {
+        panic!("expected prover request");
+    };
+    let body = zeroize::Zeroizing::new(body);
+    let request: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(request["params"]["block_id"]["block_number"], 7000);
+    let record = sender.multisig_record(account).unwrap();
+    let route = crate::privacy::config::route_for(NetworkId::Mainnet).unwrap();
+    let prefs = crate::TokenPreferences::new(None);
+    let plan = sender
+        .clone()
+        .prepare_multisig_privacy_read(account.clone(), pair.read_for(sender), prefs)
+        .unwrap();
+    let chain = felt::canonical(&NetworkId::Mainnet.chain_id());
+    let key = plan.viewing_key(&chain, &route.pool_address).unwrap();
+    let viewing_public_key = wallet_core::stark_public_key(&key).unwrap();
+    let reply = proof_reply(
+        request["id"].as_u64().unwrap(),
+        &record.address,
+        &viewing_public_key,
+    );
+    (post, reply)
 }
 
 fn proof_reply(id: u64, sender: &str, key: &str) -> Vec<u8> {
@@ -482,3 +493,6 @@ pub(super) fn finish_state(read: &crate::MultisigStateRead, guids: &[String], no
         read.accept_response(request.id, body).unwrap();
     }
 }
+
+#[path = "callsets_orphan_tests.rs"]
+mod callsets_orphan_tests;
