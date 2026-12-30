@@ -111,8 +111,13 @@ js/                        npm package @starknet-innovation/bramble-core: ubrn c
                            publish-crates.yml (tag → crates.io, starknet-wallet-core then
                            bramble-core),
                            advisories.yml (weekly `cargo deny check advisories` on main)
-quint-specs/               Quint models: vault, send, the bramble-core FFI
+quint-specs/               Quint Studio component models and project lock file
 ```
+
+Import `quint-specs/` into a fresh Quint Studio workspace to load the component models.
+The lock file tracks the model sources and component map. Run history and local triage
+decisions stay in Studio. The original `vault/`, `send/` and `bramble-core-ffi/` models
+remain available as standalone files outside the current component map.
 
 `AGENTS.md`'s "Reuse before writing" is the module map past this outline.
 
