@@ -409,7 +409,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   submission claim blocks until its submission ends, and history is the stored intents only. A
   deployment under way does not block (the extension's `deploy` claim does): mobile's is the
   deployer's own plan, writing nothing back to the record, and the undeployed confirmation
-  already asks. An intent stored after the check refuses the removal instead of being deleted.
+  already asks. An intent stored between the check and intent cleanup refuses removal. Cleanup
+  holds the intent writer lock through account deletion. A later writer checks the registry
+  under that same lock and refuses to store an intent for a missing account.
   Refresh (A8, A20) runs the reconcile, the
   enrich, stale-intent recovery, `settle` and stale marking in the extension's order; the
   `SignerLinked` read is bounded (three re-pins, 64 bisection probes, 256 pages of 100, 256 KiB a

@@ -99,15 +99,20 @@ impl WalletCore {
         // after them leaves the record, which removal can retry, never intents with no account
         // to show or remove them by.
         let checked: Vec<String> = intents.iter().map(|intent| intent.id.clone()).collect();
-        if !multisig_intents::remove_account_if_unchanged(dir, &id, &checked)? {
-            return Err(refused(REMOVAL_BLOCKED));
-        }
-        // Then sites, as the extension clears the selection and its grants before the record: a
-        // multisig added again later reconnects nothing.
+        // Acquire the session before the intent writer lock, as a session-bound
+        // writer can itself need the intent store. Hold both through removal.
         self.with_session(false, |session| {
-            crate::dapp_multisig::forget(dir, session, &id)
+            let removed =
+                multisig_intents::remove_account_if_unchanged(dir, &id, &checked, || {
+                    // A later re-add must not reconnect the account to any site.
+                    crate::dapp_multisig::forget(dir, session, &id)?;
+                    self.remove_multisig_and_keys(session, &id)
+                })?;
+            if !removed {
+                return Err(refused(REMOVAL_BLOCKED));
+            }
+            Ok(())
         })?;
-        self.remove_multisig_and_keys(&id)?;
         coordination::update(dir, |file| {
             file.checkpoints
                 .retain(|checkpoint| checkpoint.account_id != id);

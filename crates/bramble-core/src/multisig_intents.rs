@@ -105,6 +105,15 @@ pub fn upsert(dir: &Path, next: &SigningIntent) -> Result<(), CoreError> {
     if !is_valid(next) {
         return Err(refused("invalid"));
     }
+    // A proposal, import or sync can outlive its account. Check under the same
+    // lock removal holds through deletion of the registry entry.
+    if !crate::multisig_store::load(dir)?
+        .records
+        .iter()
+        .any(|r| r.id == next.account_id)
+    {
+        return Err(refused("unknown account"));
+    }
     let mut intents = load(dir)?;
     match intents.iter().position(|intent| intent.id == next.id) {
         Some(index) => {
@@ -144,10 +153,13 @@ pub fn remove(dir: &Path, id: &str) -> Result<bool, CoreError> {
 /// Removes every intent of `account_id` (its multisig removed), only while they are still exactly
 /// `checked` (by id): `Ok(false)`, nothing removed, when one was stored since the caller judged them (a
 /// proposal, an import or a sync between its check and this write).
+/// Keep writers excluded through registry deletion. The caller already holds
+/// the session and must not reacquire it or write intents in the callback.
 pub fn remove_account_if_unchanged(
     dir: &Path,
     account_id: &str,
     checked: &[String],
+    remove_account: impl FnOnce() -> Result<(), CoreError>,
 ) -> Result<bool, CoreError> {
     let _write = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut intents = load(dir)?;
@@ -159,6 +171,7 @@ pub fn remove_account_if_unchanged(
     }
     intents.retain(|intent| intent.account_id != account_id);
     write(dir, intents)?;
+    remove_account()?;
     Ok(true)
 }
 
@@ -177,13 +190,23 @@ fn write(dir: &Path, intents: Vec<SigningIntent>) -> Result<(), CoreError> {
 mod tests {
     use super::*;
 
-    /// The Sepolia proposal's stored intents from G5: collecting with one signature, and ready.
-    fn stages() -> (SigningIntent, SigningIntent) {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+    fn fixture() -> serde_json::Value {
+        serde_json::from_str(include_str!(
             "../tests/fixtures/extension-multisig-transactions.json"
         ))
-        .unwrap();
-        let stages = &fixture["networks"][0]["proposal"]["stages"];
+        .unwrap()
+    }
+
+    fn save_account(dir: &Path) {
+        let record = serde_json::from_value(fixture()["networks"][0]["account"].clone()).unwrap();
+        crate::multisig_store::upsert_joined(dir, record, None).unwrap();
+    }
+
+    /// The Sepolia proposal's stored intents from G5: collecting with one signature, and ready.
+    fn stages() -> (SigningIntent, SigningIntent) {
+        let fixture = fixture();
+        let net = &fixture["networks"][0];
+        let stages = &net["proposal"]["stages"];
         let intent = |stage: &serde_json::Value| {
             serde_json::from_str(stage["intent"].as_str().unwrap()).unwrap()
         };
@@ -193,6 +216,7 @@ mod tests {
     #[test]
     fn an_invalid_intent_is_never_stored() {
         let dir = tempfile::tempdir().unwrap();
+        save_account(dir.path());
         let (_, ready) = stages();
         let lying = SigningIntent {
             summary: " padded ".into(),
@@ -205,12 +229,31 @@ mod tests {
     #[test]
     fn a_stored_intent_is_replaced_only_as_the_lifecycle_allows() {
         let dir = tempfile::tempdir().unwrap();
+        save_account(dir.path());
         let (collecting, ready) = stages();
         upsert(dir.path(), &collecting).unwrap();
         upsert(dir.path(), &ready).unwrap();
         // Dropping a signature (ready back to collecting) is a conflict.
         assert!(upsert(dir.path(), &collecting).is_err());
         assert_eq!(load(dir.path()).unwrap(), [ready]);
+    }
+
+    #[test]
+    fn removal_excludes_writers_until_the_registry_change_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        save_account(dir.path());
+        let (_, ready) = stages();
+        let result = remove_account_if_unchanged(dir.path(), &ready.account_id, &[], || {
+            // No other writer can enter between the two file changes.
+            assert!(matches!(
+                WRITE.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
+            Err(unreadable())
+        });
+        assert!(matches!(result, Err(CoreError::Storage { .. })));
+        // A failed cleanup left the account, so a writer can proceed again.
+        upsert(dir.path(), &ready).unwrap();
     }
 
     #[test]
