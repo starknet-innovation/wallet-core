@@ -776,6 +776,9 @@ module wallet_transfer_planning {
   action GaslessFee_choose(f: int, offer: int, input: ChooseInput): bool = {
     val fe = fees.get(f)
     val pl = plans.get(fe.plan)
+    // A competing plan may have journaled since these offers were made.
+    // Refuse the stale choice before taking the reviewed plan.
+    val pending = relayPending(store.act, pl.account, wallet.clock)
     val started = input.tokenParses and input.pricesPresent and input.ceilingOk
     val taken = { ...pl, stage: if (signsOnDevice(pl)) PRelay else PClosed,
                   gasRun: setRun(pl.gasRun, Running) }
@@ -787,9 +790,9 @@ module wallet_transfer_planning {
       offersOf(fe.stage).contains(offer),
       gaslessBasis(pl),
       pl.reviewRev == fe.basisRev,
-      plans' = plans.put(fe.plan, pl2),
-      fees' = fees.put(f, { ...fe, stage: if (started) FSubmitting({ sub: SBuild, chosen: offer }) else FSpent }),
-      ghost' = { ...ghost,
+      plans' = if (pending) plans else plans.put(fe.plan, pl2),
+      fees' = if (pending) fees else fees.put(f, { ...fe, stage: if (started) FSubmitting({ sub: SBuild, chosen: offer }) else FSpent }),
+      ghost' = if (pending) ghost else { ...ghost,
         chooseEvents: ghost.chooseEvents.union(Set(signEvent(fe.plan, wallet, pl))),
         choiceSpentAfterTake: ghost.choiceSpentAfterTake or not(started),
         // an unparsable chosen token answers NotFound, after the take
@@ -832,9 +835,12 @@ module wallet_transfer_planning {
     // failure: Spent, plan.close() (TransferPlan::close, run Ended)
     val failedPlan = { ...closed(pl), gasRun: setRun(pl.gasRun, Ended) }
     // device path: site check, sign_relay (Relay stage), session check at the device start
-    val deviceStarts = (not(fe.origin) or coreOk) and pl.stage == PRelay and sessionCurrent(wallet, pl)
+    // Two builds can already be in flight. Model the account check and
+    // journal insertion as one transition, using the host wall clock.
+    val available = not(relayPending(store.act, pl.account, nowMs))
+    val deviceStarts = available and (not(fe.origin) or coreOk) and pl.stage == PRelay and sessionCurrent(wallet, pl)
     // key path: core() then plan_sign_scoped, then after_signed's journal
-    val keySigns = coreOk and canSignScoped(wallet, pl)
+    val keySigns = available and coreOk and canSignScoped(wallet, pl)
     val keyPosts = keySigns and journalOk(journal)
     val onDevice = signsOnDevice(pl)
     val settles = matched and outcome == OSubmitted and coreAlive(wallet, pl)
@@ -909,7 +915,9 @@ module wallet_transfer_planning {
     val restarted = reply.kind == RRetryDevice and sc
     // relay_step: a Signed relay leaves the plan Closed; a Failed one closes it too
     val signedPlan = { ...pl, stage: PClosed, signatures: pl.signatures + 1 }
+    // A device exchange can span other plans' journal writes.
     val journals = signed and feeCoreOk(wallet, signedPlan, fe)
+      and not(relayPending(store.act, pl.account, wallet.clock))
     val posts = journals and journalOk(journal)
     val endedRun = setRun(pl.gasRun, Ended)
     val nextPlan =
@@ -1253,8 +1261,8 @@ module wallet_transfer_planning {
           // the journal writes succeed three times in four; any outcome otherwise
           nondet journalDraw = 0.to(3).oneOf()
           nondet journal = (if (journalDraw > 0) Set(JOURNAL_OK) else JOURNALS).oneOf()
-          nondet nowMs = Set(wallet.clock - 1, wallet.clock, wallet.clock + 1).oneOf()
-          GaslessFee_accept_submit_reply(f, outcome, journal, nowMs),
+          // As at offer and device time, the host supplies its current wall clock.
+          GaslessFee_accept_submit_reply(f, outcome, journal, wallet.clock),
         },
         GaslessFee_cancel(f),
         all {
@@ -1447,4 +1455,24 @@ module wallet_transfer_planning {
   /// A journaled relay row took its transaction hash.
   observation relay_row_settled: bool =
     store.act.exists(r => match r.src { | FromFee(_) => not(r.relay) | _ => false })
+
+  // Exercise the interleaving that short random traces can miss. Both
+  // offers and both builds exist before the first execute is journaled.
+  run overlappingBuildsTest = init
+    .then(TransferPlan_for_site({ member: 1, multisigScoped: false, proof: false, pool: false, allowances: false },
+      { strkShort: true, deployed: true }))
+    .then(TransferPlan_advance(1, { kind: RStart, id: 0, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 1, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_gasless_offers(1, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 1 }))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .then(TransferPlan_for_site({ member: 1, multisigScoped: false, proof: false, pool: false, allowances: false },
+      { strkShort: true, deployed: true }))
+    .then(TransferPlan_advance(2, { kind: RStart, id: 0, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(2, { kind: RRpcOk, id: 1, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_gasless_offers(2, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 1 }))
+    .then(GaslessFee_choose(2, 1, CHOOSE_OK))
+    .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
+    .then(GaslessFee_accept_submit_reply(2, OBuildChecked, JOURNAL_OK, 0))
+    .expect(at_most_one_live_relay_per_account and relayPending(store.act, 1, wallet.clock)
+      and isSubmitting(fees.get(1).stage) and fees.get(2).stage == FSpent)
 }
