@@ -871,6 +871,7 @@ module wallet_transfer_planning {
     all {
       fees.keys().contains(f),
       isSubmitting(fe.stage),
+      nowMs == wallet.clock,
       plans' = plans.put(p, nextPlan),
       fees' = fees.put(f, { ...fe, stage: nextStage, journaled: nextJournaled }),
       store' = nextStore,
@@ -1119,8 +1120,12 @@ module wallet_transfer_planning {
   val livePlansExist: bool = plans.keys().exists(p => plans.get(p).stage != PClosed)
   val livePlanCount: int = plans.keys().filter(p => plans.get(p).stage != PClosed).size()
   /// The handles the host still holds: the latest plan and fee objects, open or not.
-  val recentPlans: Set[int] = plans.keys().filter(p => p > plans.keys().size() - HELD_HANDLES)
-  val recentFees: Set[int] = fees.keys().filter(f => f > fees.keys().size() - HELD_HANDLES)
+  // Handles are allocated consecutively from one and never removed. Bound the
+  // draw directly instead of scanning the full history for every gasless step.
+  pure def recentHandles(nextId: int): Set[int] =
+    (if (nextId > HELD_HANDLES) nextId - HELD_HANDLES else 1).to(nextId - 1)
+  val recentPlans: Set[int] = recentHandles(nextPlanId)
+  val recentFees: Set[int] = recentHandles(nextFeeId)
 
   action step = any {
     // environment, host housekeeping, revocation and activity notices
@@ -1222,7 +1227,7 @@ module wallet_transfer_planning {
     // gasless: an offer round for a reviewed plan, or the host driving a fee object
     any {
     all {
-      plans.keys().exists(p => gaslessBasis(plans.get(p))),
+      recentPlans.exists(p => gaslessBasis(plans.get(p))),
       nondet p = recentPlans.oneOf()
       nondet draw = 0.to(7).oneOf()
       nondet nowMs = (if (draw > 0) Set(wallet.clock) else Set(wallet.clock - 1, wallet.clock, wallet.clock + 1)).oneOf()
