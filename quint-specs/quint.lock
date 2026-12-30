@@ -14909,11 +14909,11 @@ contractsResignedFrom = "[]"
 
 [[specs]]
 component = "wallet-javascript-regex"
-specSnapshot = "[[\"wallet-javascript-regex/wallet_javascript_regex.qnt\",\"2e923b59d6a8949381e5c31a385c1e3280ce545e\"]]"
+specSnapshot = "[[\"wallet-javascript-regex/wallet_javascript_regex.qnt\",\"f2db9521072698711f2477b8279bda66efe4ae37\"]]"
 codeBasis = "[[\"crates/wallet-core/src/js/regex.rs\",\"4278eb41985bfa381f9797b71586e52663d5139c\"],[\"crates/wallet-core/src/js/regex_parse.rs\",\"92a93659f699c0ba9f972a2cb295a714f55ee781\"]]"
 paths = "[\"wallet-javascript-regex/wallet_javascript_regex.qnt\"]"
 main = "wallet-javascript-regex/wallet_javascript_regex.qnt"
-observations = "[\"abandoned_assertion_capture\",\"activity_prefix_matched\",\"callback_unwound\",\"depth_exhausted\",\"empty_global_finished\",\"group_captured\",\"missing_count_accepted\",\"past_end_miss\",\"steps_exhausted\",\"suffix_after_exhaustion\"]"
+observations = "[\"abandoned_assertion_discarded\",\"activity_prefix_matched\",\"callback_unwound\",\"depth_exhausted\",\"empty_global_finished\",\"group_captured\",\"missing_count_rejected\",\"past_end_miss\",\"steps_exhausted\",\"suffix_after_exhaustion\"]"
 invariants = "[\"bounded_prefix_decides\",\"budget_errors_are_distinct\",\"compilation_preserves_arguments\",\"failed_branch_capture_absent\",\"first_scalar_match\",\"output_accounts_for_input\",\"unsupported_not_installed\",\"wrappers_agree\"]"
 modelBasis = "c2a1bb8f2c36f779cf1f90106b726f46e482537dc482ad1b99964c78b6098b2a"
 outstanding = "[]"
@@ -15238,7 +15238,7 @@ hash = "sha256:3d40022a22f894ce64cbfd73a6cfa4f2d593859f1390e37d0952159d92fc4200"
 
 [[artifacts]]
 path = "wallet-javascript-regex/wallet_javascript_regex.qnt"
-hash = "sha256:6812e9b70e745759d2cb9ae6bf48fb02fa438bd35b98fc734c5506deececb835"
+hash = "sha256:1ba57fb092b6960fa370720b6ad83a4fd9571c5c1222c853e177a99fae6046c8"
 
 [[artifacts]]
 path = "wallet-multisig-accounts/wallet_multisig_accounts.qnt"
