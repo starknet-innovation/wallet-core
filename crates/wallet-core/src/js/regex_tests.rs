@@ -82,3 +82,33 @@ fn the_depth_budget_fits_a_small_stack_and_a_full_summary() {
     assert_eq!(search(format!("{}.5", "1".repeat(198))), Ok(true));
     assert_eq!(search("1".repeat(200)), Ok(false));
 }
+
+#[test]
+#[should_panic(expected = "missing quantifier count")]
+fn empty_braces_are_not_a_zero_repeat() {
+    Regex::new("a{}", false);
+}
+
+#[test]
+#[should_panic(expected = "missing quantifier count")]
+fn an_open_range_needs_a_lower_bound() {
+    Regex::new("a{,2}", false);
+}
+
+#[test]
+fn explicit_zero_counts_still_compile() {
+    assert!(Regex::new("^a{0}$", false).is_match(""));
+    assert!(Regex::new("^a{0,}$", false).is_match("aaa"));
+    assert!(!Regex::new("^a{0,2}$", false).is_match("aaa"));
+}
+
+#[test]
+fn assertion_captures_belong_to_the_successful_branch() {
+    for (pattern, text) in [("(?=(a))b|a", "a"), ("(?<=(a))b|c", "ac")] {
+        let caps = Regex::new(pattern, false).captures(text).unwrap();
+        assert_eq!(caps.len(), 2);
+        assert_eq!(caps[1], None);
+    }
+    let caps = Regex::new("(?=(a))a|b", false).captures("a").unwrap();
+    assert_eq!(caps[1].as_deref(), Some("a"));
+}

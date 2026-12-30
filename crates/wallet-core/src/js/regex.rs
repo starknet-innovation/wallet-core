@@ -233,10 +233,16 @@ impl Matcher<'_> {
                 if found == *negate {
                     return false;
                 }
-                if !*negate {
-                    *caps = trial;
+                if *negate {
+                    return self.seq(rest, pos, caps, k);
                 }
-                self.seq(rest, pos, caps, k)
+                // A later failure can retry another arm at this same position.
+                // Commit the assertion's captures only if its continuation succeeds.
+                if !self.seq(rest, pos, &mut trial, k) {
+                    return false;
+                }
+                *caps = trial;
+                true
             }
             Node::Repeat(node, min, max) => self.repeat(node, *min, *max, 0, pos, rest, caps, k),
         }

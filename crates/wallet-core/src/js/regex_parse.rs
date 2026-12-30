@@ -75,11 +75,13 @@ impl Compiler<'_> {
     }
 
     fn number(&mut self) -> usize {
+        let start = self.pos;
         let mut value = 0;
         while let Some(d) = self.peek().and_then(|c| c.to_digit(10)) {
             value = value * 10 + d as usize;
             self.pos += 1;
         }
+        assert!(self.pos > start, "missing quantifier count");
         value
     }
 
