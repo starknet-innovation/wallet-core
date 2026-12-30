@@ -375,7 +375,18 @@ impl Strk20CallSetPreparation {
                     super::super::multisig_key::callset_key(&record, &self.route, &session.payload)
                         .ok_or_else(|| refused("multisig viewing key unavailable"))?;
                 let mut store = Store::load(wallet.data_dir())?;
-                let auth = &store.get(&id)?.authorization;
+                // A co-owner can reimport the same digest after discard, without the
+                // local continuation that owns the proof file. Check before writing it.
+                let row = store.get(&id)?;
+                let auth = &row.authorization;
+                if auth.state != State::Ready
+                    || !row.held.as_ref().is_some_and(|current| {
+                        current.proving_block == held.proving_block
+                            && current.pool_nonce == felt::canonical(&held.nonce)
+                    })
+                {
+                    return Err(refused("STRK20 CallSet preparation changed"));
+                }
                 let (_, fee) = auth.review(&record, &self.route, &self.authority, &key)?;
                 if fee != self.relay.as_ref().map(|relay| relay.fee) {
                     return Err(refused("STRK20 CallSet fee differs from the held quote"));
