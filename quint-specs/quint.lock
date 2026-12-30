@@ -14534,7 +14534,7 @@ contractsResignedFrom = "[]"
 
 [[specs]]
 component = "multisig-account-management"
-specSnapshot = "[[\"multisig-account-management/multisig_account_management.qnt\",\"3bd284061ba0736c8b75de56db6850e53b8fd1a0\"]]"
+specSnapshot = "[[\"multisig-account-management/multisig_account_management.qnt\",\"a10b5ea55a4a8f68c6a7630a58038d6b17ebc948\"]]"
 codeBasis = "[[\"crates/bramble-core/src/argent_multisig.rs\",\"9dcf4b4a37feb3317d98d547ad8da2fb9ad4d559\"],[\"crates/bramble-core/src/catalogs/multisig.rs\",\"870492434a1da149449f98677fccf7278bce138f\"],[\"crates/bramble-core/src/ffi_multisig_refresh.rs\",\"3009f9f3d8ff86fa910c41adc11a963c4898e12f\"],[\"crates/bramble-core/src/ffi_multisig_remove.rs\",\"3aeaed9053f7308017f2269d2ca0e36b7a5f3746\"],[\"crates/bramble-core/src/ffi_multisig_rename.rs\",\"e917b18389af75f421b9af2983380d092f7843c7\"],[\"crates/bramble-core/src/ffi_nostr_multisig.rs\",\"17f8283d587a6ddfc4b31fff2abb4d49227a7ea6\"],[\"crates/bramble-core/src/multisig_signer_read.rs\",\"29c293d8480fa58c74c833085e7f47031c3575b0\"],[\"crates/bramble-core/src/multisig_store.rs\",\"839dc880db27615038d16c2b4a88e54e41ddc9c2\"]]"
 paths = "[\"multisig-account-management/multisig_account_management.qnt\"]"
 main = "multisig-account-management/multisig_account_management.qnt"
@@ -15138,7 +15138,7 @@ hash = "sha256:62c75b3de20ed713413e47afc095517aa9b2b47c28f0022463ed9d461fc5c410"
 
 [[artifacts]]
 path = "multisig-account-management/multisig_account_management.qnt"
-hash = "sha256:78a2064a639b2981b29a1b499351aef1b36c25e64e53e0c70b5374a3bf97908b"
+hash = "sha256:91d389255a114f37a18dcaa024eadb8995b7e8aaf8910fd41729044d132af1b9"
 
 [[artifacts]]
 path = "multisig-private-callsets/multisig_private_callsets.qnt"

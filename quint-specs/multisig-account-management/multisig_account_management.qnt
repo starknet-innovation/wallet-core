@@ -169,7 +169,8 @@ module multisig_account_management {
   type Work = { ids: Set[int], phase: Phase, submit: bool, relay: bool }
   pure val quiet: Work = { ids: Set(), phase: Quiet, submit: false, relay: false }
 
-  /// Removal progress across stores (ffi_multisig_remove.rs:78-94).
+  /// The session and intent writer lock span IntentsGone and GrantsGone.
+  /// Completion or an error releases them before coordination cleanup.
   type Removal = Idle | Judged((Id, Set[int])) | IntentsGone(Id) | GrantsGone(Id) | AccountGone(Id)
 
   /// Ghost: the last registry write and the registry it started from.
@@ -243,9 +244,11 @@ module multisig_account_management {
     s' = commit(s, renameFile(s.f, id, name), Renamed((s.f, id, name))),
   }
 
+  /// The only caller is remove_multisig_and_keys, after intent and site cleanup.
   action multisig_store_remove(id: Id): bool = all {
+    s.rem == GrantsGone(id),
     readable(s.f),
-    s' = commit(s, removeFile(s.f, id), Other),
+    s' = commit(s, removeFile(s.f, id), Other).with("rem", AccountGone(id)),
   }
 
   // ---------------------------------------------------------------------------------------
@@ -460,6 +463,7 @@ module multisig_account_management {
 
   /// `remove_account_if_unchanged`: refused when an intent was stored since the judgement.
   action deleteChecked(id: Id): bool = all {
+    s.unlocked,
     judgedFor(s.rem, id),
     s.work.get(id).ids.subseteq(judgedSet(s.rem)),
     s' = s.with("work", s.work.set(id, s.work.get(id).with("ids", Set()).with("phase", Quiet))).with("rem", IntentsGone(id)),
@@ -471,11 +475,7 @@ module multisig_account_management {
     s' = s.with("grants", s.grants.exclude(Set(id))).with("rem", GrantsGone(id)),
   }
 
-  action deleteAccount(id: Id): bool = all {
-    s.rem == GrantsGone(id),
-    readable(s.f),
-    s' = commit(s, removeFile(s.f, id), Other).with("rem", AccountGone(id)),
-  }
+  action deleteAccount(id: Id): bool = multisig_store_remove(id)
 
   action cleanCoord(id: Id): bool = all {
     s.rem == AccountGone(id),
@@ -492,16 +492,34 @@ module multisig_account_management {
   // Environment
   // ---------------------------------------------------------------------------------------
 
-  /// Other components store intents, claims, relay work, site grants and coordination data
-  /// for a saved account at any time, including during removal.
+  pure def writerHeld(rem: Removal): bool = match rem {
+    | IntentsGone(_) => true
+    | GrantsGone(_) => true
+    | _ => false
+  }
+
+  /// A pending proposal, import or sync can finish after the account disappears.
+  /// Writers wait for the process-wide mutex, then read the registry at write time.
+  action writeIntents(id: Id, w: Work): bool = all {
+    not(writerHeld(s.rem)),
+    s' = if (readable(s.f) and containsId(s.f, id))
+           s.with("work", s.work.set(id, w))
+         else s,
+  }
+
+  /// Other components can still deliver work between judgement and cleanup.
+  /// During cleanup only non-intent changes can pass the writer lock.
   action environment(id: Id, w: Work): bool = all {
     containsId(s.f, id),
+    not(writerHeld(s.rem)) or (w.ids == s.work.get(id).ids and w.phase == s.work.get(id).phase),
     s' = s.with("work", s.work.set(id, w)).with("grants", s.grants.union(Set(id))).with("coord", s.coord.union(Set(id))),
   }
 
   /// The session unlocks or locks between calls (including between a write and its readback).
-  action session(unlocked: bool): bool =
-    s' = s.with("unlocked", unlocked).with("lockAfter", s.lockAfter or (not(unlocked) and s.unlocked and s.audit != Other))
+  action session(unlocked: bool): bool = all {
+    not(writerHeld(s.rem)),
+    s' = s.with("unlocked", unlocked).with("lockAfter", s.lockAfter or (not(unlocked) and s.unlocked and s.audit != Other)),
+  }
 
   // ---------------------------------------------------------------------------------------
   // Domains and step
@@ -593,7 +611,7 @@ module multisig_account_management {
     },
     nondet id = ids.oneOf()
     nondet w = works.oneOf()
-    environment(id, w),
+    any { environment(id, w), writeIntents(id, w) },
     nondet id = ids.oneOf()
     nondet ok = Set(true, false).oneOf()
     WalletCore_remove_multisig(id, ok),
@@ -733,11 +751,15 @@ module multisig_account_management {
     else s.f.os.indices().forall(h => s.f.os.nth(h).id != r.id or got == Keys(s.f.os.nth(h).c))
   })
 
-  /// If an intent is stored after the removal check, the account is deleted and the user is left
-  /// with signing intents for an account that no longer exists.
-  invariant removal_leaves_no_intents: bool = match s.rem {
-    | AccountGone(id) => s.work.get(id).ids == Set()
-    | _ => true
+  /// No intent may outlive its account, even after coordination cleanup.
+  /// A new registration of the same ID can have its own intents.
+  invariant removal_leaves_no_intents: bool = all {
+    ids.forall(id => containsId(s.f, id) or s.work.get(id).ids == Set()),
+    match s.rem {
+      | IntentsGone(id) => s.work.get(id).ids == Set()
+      | GrantsGone(id) => s.work.get(id).ids == Set()
+      | _ => true
+    },
   }
 
   // ---------------------------------------------------------------------------------------
