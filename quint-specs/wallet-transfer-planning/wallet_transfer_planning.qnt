@@ -102,7 +102,8 @@ module wallet_transfer_planning {
     runFinal: Set[int],
     revokePlanned: bool,
     choiceSpentAfterTake: bool,
-    notFoundAfterTake: bool,
+    notFoundChanged: bool,
+    failedDrops: Set[(int, int)],
   }
 
   // Inputs
@@ -123,7 +124,7 @@ module wallet_transfer_planning {
     offerCount: int,
   }
   type OfferOutcome = OfferMore | OfferDone(int)
-  type ChooseInput = { pricesPresent: bool, tokenParses: bool, ceilingOk: bool }
+  type ChooseInput = { pricesPresent: bool, tokenMatches: bool, ceilingOk: bool }
   type SubmitOutcome = OBuildChecked | OSubmitted | ORetry | OReject
   type JournalInput = { relayLogOk: bool, nonceOk: bool, rowOk: bool }
   type RevokeTarget = { resolves: bool, trusted: bool, logReadable: bool }
@@ -677,12 +678,18 @@ module wallet_transfer_planning {
     val pl = plans.get(p)
     val pl2 = planAfterAdvance(wallet, pl, reply)
     val outcome = advanceOutcome(wallet, pl, reply)
+    // on_refused_write clears the handed-out hash even if the host cannot
+    // remove its row. Only a matched pre-forward refusal proves it unsent.
+    val failedDrop = outcome == AdvProgress and pl.stage == PSubmit and pl.kind != KRefresh
+      and reply.kind == RRpcRefused and not(reply.storageOk)
     all {
       plans.keys().contains(p),
       pl.stage != PClosed,
       plans' = plans.put(p, pl2),
       store' = storeAfterAdvance(store, p, pl, pl2, reply, wallet),
       ghost' = { ...ghost,
+        failedDrops: if (failedDrop) ghost.failedDrops.union(Set((p, currentWriteHash(p, pl))))
+                     else ghost.failedDrops,
         outOfOrder: if (outcome == AdvOutOfOrder) ghost.outOfOrder.union(Set(p)) else ghost.outOfOrder,
         signEvents: if (pl2.signatures > pl.signatures)
                       ghost.signEvents.union(Set(signEvent(p, wallet, pl))) else ghost.signEvents,
@@ -771,32 +778,31 @@ module wallet_transfer_planning {
     }
   }
 
-  /// `GaslessFee::choose(offer, prices, now_ms)` (gasless.rs:291-365): the plan is taken and
-  /// the stage Spent before the token and SubmitRound::start checks.
+  /// GaslessFee::choose compares the caller's entire offer with a held offer.
+  /// Its token came from felt::canonical in PendingOffer::judge, so parsing
+  /// the matched token cannot independently fail after take_for_gasless.
   action GaslessFee_choose(f: int, offer: int, input: ChooseInput): bool = {
     val fe = fees.get(f)
     val pl = plans.get(fe.plan)
+    val found = offersOf(fe.stage).contains(offer) and input.tokenMatches
+      and gaslessBasis(pl) and pl.reviewRev == fe.basisRev
     // A competing plan may have journaled since these offers were made.
-    // Refuse the stale choice before taking the reviewed plan.
-    val pending = relayPending(store.act, pl.account, wallet.clock)
-    val started = input.tokenParses and input.pricesPresent and input.ceilingOk
+    val take = found and not(relayPending(store.act, pl.account, wallet.clock))
+    val started = input.pricesPresent and input.ceilingOk
     val taken = { ...pl, stage: if (signsOnDevice(pl)) PRelay else PClosed,
                   gasRun: setRun(pl.gasRun, Running) }
-    val pl2 = if (started) taken else { ...taken, gasRun: setRun(taken.gasRun, Ended) }
+    val pl2 = if (not(take)) pl else if (started) taken else { ...taken, gasRun: setRun(taken.gasRun, Ended) }
+    val fe2 = if (not(take)) fe else { ...fe, stage: if (started) FSubmitting({ sub: SBuild, chosen: offer }) else FSpent }
     all {
       fees.keys().contains(f),
       feeCoreOk(wallet, pl, fe),
-      isOffered(fe.stage),
-      offersOf(fe.stage).contains(offer),
-      gaslessBasis(pl),
-      pl.reviewRev == fe.basisRev,
-      plans' = if (pending) plans else plans.put(fe.plan, pl2),
-      fees' = if (pending) fees else fees.put(f, { ...fe, stage: if (started) FSubmitting({ sub: SBuild, chosen: offer }) else FSpent }),
-      ghost' = if (pending) ghost else { ...ghost,
+      plans' = plans.put(fe.plan, pl2),
+      fees' = fees.put(f, fe2),
+      ghost' = if (not(found)) { ...ghost,
+        notFoundChanged: ghost.notFoundChanged or pl2 != pl or fe2 != fe,
+      } else if (not(take)) ghost else { ...ghost,
         chooseEvents: ghost.chooseEvents.union(Set(signEvent(fe.plan, wallet, pl))),
         choiceSpentAfterTake: ghost.choiceSpentAfterTake or not(started),
-        // an unparsable chosen token answers NotFound, after the take
-        notFoundAfterTake: ghost.notFoundAfterTake or not(input.tokenParses),
         runFinal: ghost.runFinal.union(finalRuns(plans.put(fe.plan, pl2))),
       },
       wallet' = wallet, store' = store, revoke' = revoke,
@@ -1067,7 +1073,8 @@ module wallet_transfer_planning {
       runFinal: Set(),
       revokePlanned: false,
       choiceSpentAfterTake: false,
-      notFoundAfterTake: false,
+      notFoundChanged: false,
+      failedDrops: Set(),
     },
   }
 
@@ -1081,9 +1088,9 @@ module wallet_transfer_planning {
     tuples(BOOLS, BOOLS, BOOLS).map(t => { relayLogOk: t._1, nonceOk: t._2, rowOk: t._3 })
 
   pure val JOURNAL_OK: JournalInput = { relayLogOk: true, nonceOk: true, rowOk: true }
-  pure val CHOOSE_OK: ChooseInput = { pricesPresent: true, tokenParses: true, ceilingOk: true }
+  pure val CHOOSE_OK: ChooseInput = { pricesPresent: true, tokenMatches: true, ceilingOk: true }
   pure val CHOOSE_INPUTS: Set[ChooseInput] =
-    tuples(BOOLS, BOOLS, BOOLS).map(t => { pricesPresent: t._1, tokenParses: t._2, ceilingOk: t._3 })
+    tuples(BOOLS, BOOLS, BOOLS).map(t => { pricesPresent: t._1, tokenMatches: t._2, ceilingOk: t._3 })
   pure val SUBMIT_OUTCOMES: Set[SubmitOutcome] = Set(OBuildChecked, OSubmitted, ORetry, OReject)
 
   /// The relay outcomes the submission's current step expects.
@@ -1351,12 +1358,13 @@ module wallet_transfer_planning {
       }
     })
 
-  /// A pending row for a plan that reports "not sent" tells the user a write never left when
-  /// the activity log says it may have.
+  /// A pending write needs an interruption report unless that exact write
+  /// was definitively refused and best-effort removal failed (PlanHost::drop_pending).
   invariant pending_row_implies_interrupted_report: bool =
     plans.keys().forall(p => {
       val pl = plans.get(p)
-      (pl.stage == PClosed and store.act.exists(r => r.src == FromPlan(p) and r.status == RowPending))
+      (pl.stage == PClosed and store.act.exists(r => r.src == FromPlan(p)
+        and r.status == RowPending and not(ghost.failedDrops.contains((p, r.hash)))))
         implies interruptedFailure(p, pl) != IFNone
     })
 
@@ -1365,9 +1373,8 @@ module wallet_transfer_planning {
   invariant out_of_order_closes_plan: bool =
     ghost.outOfOrder.forall(p => plans.get(p).stage == PClosed)
 
-  /// A choice answered NotFound after it took the plan leaves the user with neither a gasless
-  /// send nor a confirmable STRK one, while being told nothing changed.
-  invariant not_found_choice_changes_nothing: bool = not(ghost.notFoundAfterTake)
+  /// NotFound must preserve both the reviewed plan and its fee handle.
+  invariant not_found_choice_changes_nothing: bool = not(ghost.notFoundChanged)
 
   /// A failure notice handed out twice alarms the user twice for one send.
   invariant notices_delivered_at_most_once: bool = not(ghost.noticeRepeated)
@@ -1480,4 +1487,30 @@ module wallet_transfer_planning {
     .then(GaslessFee_accept_submit_reply(2, OBuildChecked, JOURNAL_OK, 0))
     .expect(at_most_one_live_relay_per_account and relayPending(store.act, 1, wallet.clock)
       and isSubmitting(fees.get(1).stage) and fees.get(2).stage == FSpent)
+
+  run heldOffer = init
+    .then(TransferPlan_for_site({ member: 1, multisigScoped: false, proof: false, pool: false, allowances: false },
+      { strkShort: true, deployed: true }))
+    .then(TransferPlan_advance(1, { kind: RStart, id: 0, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_advance(1, { kind: RRpcOk, id: 1, answer: DevSigned, storageOk: true }))
+    .then(TransferPlan_gasless_offers(1, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 1 }))
+
+  run mismatchedOfferTest = heldOffer
+    .then(GaslessFee_choose(1, 1, { ...CHOOSE_OK, tokenMatches: false }))
+    .expect(not_found_choice_changes_nothing and gaslessBasis(plans.get(1)) and fees.get(1).stage == FOffered(Set(1)))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .expect(isSubmitting(fees.get(1).stage))
+
+  run dispatchedWrite = heldOffer
+    .then(TransferPlan_advance(1, { kind: RConfirm, id: 1, answer: DevSigned, storageOk: true }))
+
+  run refusedCleanupTest = dispatchedWrite
+    .then(TransferPlan_advance(1, { kind: RRpcRefused, id: 2, answer: DevSigned, storageOk: false }))
+    .expect(pending_row_implies_interrupted_report and interruptedFailure(1, plans.get(1)) == IFNone
+      and store.act.exists(r => r.src == FromPlan(1) and r.status == RowPending))
+
+  run ambiguousWriteTest = dispatchedWrite
+    .then(TransferPlan_advance(1, { kind: RTransport, id: 2, answer: DevSigned, storageOk: false }))
+    .expect(pending_row_implies_interrupted_report and ghost.failedDrops == Set()
+      and interruptedFailure(1, plans.get(1)) == IFSubmissionIndeterminate(invokeHash(1)))
 }
