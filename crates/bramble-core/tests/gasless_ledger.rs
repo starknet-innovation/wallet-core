@@ -21,6 +21,7 @@ use starknet_wallet_core::ledger::TransportFailure;
 use starknet_wallet_core::{felt, kms, sign_stark_hash, Felt, SecretFelt};
 
 mod cancel;
+mod overlap;
 
 const OK: [u8; 2] = [0x90, 0x00];
 const LEDGER_INDEX: u32 = 7;
@@ -115,9 +116,20 @@ fn ledger() -> Ledger {
         )
         .unwrap();
     assert!(record.ledger);
+    let plan = reviewed(&core, &record.id);
+    Ledger {
+        address: felt::parse(record.id.split_once(':').unwrap().1).unwrap(),
+        _dir: dir,
+        core,
+        id: record.id,
+        plan,
+    }
+}
+
+fn reviewed(core: &Arc<WalletCore>, id: &str) -> Arc<TransferPlan> {
     let request = TransferRequest {
         network: NetworkId::Mainnet,
-        account_id: record.id.clone(),
+        account_id: id.to_owned(),
         token_address: ETH.into(),
         recipient: ACCOUNT_1.into(),
         amount: "0.001".into(),
@@ -128,16 +140,10 @@ fn ledger() -> Ledger {
     let first = plan.advance(StepReply::Start).unwrap();
     let mut node = Node::new(NetworkId::Mainnet, true);
     assert_eq!(
-        run_until(&plan, &core, &mut node, first, never),
+        run_until(&plan, core, &mut node, first, never),
         SendStep::Review
     );
-    Ledger {
-        address: felt::parse(record.id.split_once(':').unwrap().1).unwrap(),
-        _dir: dir,
-        core,
-        id: record.id,
-        plan,
-    }
+    plan
 }
 
 /// Chooses USDC and hands the gateway's honest build back: the first device step.

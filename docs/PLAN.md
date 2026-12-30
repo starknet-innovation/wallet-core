@@ -536,8 +536,9 @@ From Bramble #990 (2026-11-20, the extension at `a01b240c`): the gaps that need 
   signatures (`SignFor::BraavosParams`). The OS gate (`LedgerOsGate`) runs at the start of connect.
   *Departures*: the app version is read on every signature; a Ledger deployer signs an Argent
   multisig's deployment on its device. Refused as the extension refuses them: a Ledger account's
-  private balances, and Nostr coordination for a wallet with no phrase. As in the extension,
-  nothing stops two gasless submissions started before either journals from both signing.
+  private balances, and Nostr coordination for a wallet with no phrase. Two overlapping gasless builds
+  can both reach signing. Mobile rechecks at choice and signing, then checks and files under
+  the activity log lock so only one live relay per account can reach execution in the process.
 - **P9 Call batches.** `Kind::Invoke` rides the transfer's steps unchanged, since the extension
   has one submission path; `calls::execute_calldata` is the one encoder. `Invoke::reviewed` is the
   only constructor: a non-empty batch, `refuseOnPoisonedRecipient`, the self-call refusal and

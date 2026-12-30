@@ -337,3 +337,82 @@ fn a_message_already_journaled_is_never_posted_again() {
         .is_err());
     assert_eq!(rows(), 0);
 }
+
+#[test]
+fn an_earlier_offer_waits_for_the_accounts_live_relay() {
+    let (_dir, core) = wallet();
+    let plan = transfer(&core, ACCOUNT_1, "0");
+    let (fee, offer) = offered(&plan);
+    let first = executing(&core);
+    assert!(matches!(
+        fee.choose(offer.clone(), Some(prices()), NOW),
+        Err(GaslessFeeError::Refused { .. })
+    ));
+    // A definite pre-forward refusal frees the account. The stale choice did not take its plan.
+    assert!(first
+        .accept_submit_reply(gateway(403, "address_not_allowed"), NOW)
+        .is_err());
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+}
+
+fn awaiting_build(core: &Arc<WalletCore>) -> Arc<GaslessFee> {
+    let (fee, offer) = offered(&transfer(core, ACCOUNT_1, "0"));
+    post(fee.choose(offer, Some(prices()), NOW).unwrap());
+    fee
+}
+
+fn other_nonce() -> HttpOutcome {
+    let mut typed = typed_data(AMOUNT, "0x3e8");
+    typed["message"]["Nonce"] = json!("0x6");
+    built(&typed)
+}
+
+#[test]
+fn a_different_nonce_cannot_bypass_a_pending_execute() {
+    let (_dir, core) = wallet();
+    let later = awaiting_build(&core);
+    let first = executing(&core);
+    assert!(matches!(
+        later.accept_submit_reply(other_nonce(), NOW),
+        Err(GaslessFeeError::Refused { .. })
+    ));
+    assert_eq!(core.relay_signatures(account_id(&core)).len(), 1);
+    let rows = core.activity(account_id(&core)).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].relay.as_ref().unwrap().nonce, "0x5");
+    // The competing refusal must not prevent settlement of the original request.
+    assert!(matches!(
+        first.accept_submit_reply(result(json!({"transaction_hash": "0x7a1ce5"})), NOW),
+        Ok(GaslessSubmitStep::Submitted { .. })
+    ));
+    assert!(core.activity(account_id(&core)).unwrap()[0].relay.is_none());
+}
+
+#[test]
+fn competing_build_replies_hand_out_one_execute() {
+    let (_dir, core) = wallet();
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let fees = [awaiting_build(&core), awaiting_build(&core)];
+    let threads = fees
+        .into_iter()
+        .zip([built(&typed_data(AMOUNT, "0x3e8")), other_nonce()])
+        .map(|(fee, build)| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                match fee.accept_submit_reply(build, NOW) {
+                    Ok(step) => {
+                        assert_eq!(method(&post(step)), "paymaster_executeTransaction");
+                        true
+                    }
+                    Err(GaslessFeeError::Refused { .. }) => false,
+                    other => panic!("unexpected build result: {other:?}"),
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let outcomes: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+    assert_ne!(outcomes[0], outcomes[1]);
+    assert_eq!(core.relay_signatures(account_id(&core)).len(), 1);
+    assert_eq!(core.activity(account_id(&core)).unwrap().len(), 1);
+}

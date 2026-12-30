@@ -284,7 +284,8 @@ impl GaslessFee {
     /// made, exactly, priced again by `prices` (the wallet's own fresh USD answer for STRK and the
     /// token). Takes the transfer from its plan, which closes (a Ledger account's stays open
     /// only to sign the checked execution on its device), and returns the build to post.
-    /// `NotFound` and nothing changed for an offer not made or a second choice; a refusal (no
+    /// `NotFound` and nothing changed for an offer not made or a second choice; a live relay
+    /// leaves the choice available for later. A refusal (no
     /// reference: "This token's network fee could not be checked.") ends the choice.
     pub fn choose(
         &self,
@@ -333,7 +334,7 @@ impl GaslessFee {
         prices: Option<PriceView>,
         now_ms: u64,
     ) -> Result<GaslessSubmitStep, GaslessFeeError> {
-        self.core()?;
+        let core = self.core()?;
         let mut stage = self.stage();
         let Stage::Offered(offers) = &*stage else {
             return Err(GaslessFeeError::NotFound);
@@ -348,6 +349,7 @@ impl GaslessFee {
         if self.plan.gasless_basis().as_ref() != Some(&self.basis) {
             return Err(GaslessFeeError::NotFound);
         }
+        self.check_pending(&core, now_ms)?;
         let taken = self.plan.take_for_gasless();
         *stage = Stage::Spent;
         let basis = taken
@@ -442,36 +444,11 @@ impl GaslessFee {
                         post: GaslessPost { request, delay_ms },
                     });
                 }
-                // A Ledger account signs on its device, inside its plan (`gasless_sign.rs`),
-                // never through the key path; a plan cancelled since `choose` refuses there.
-                SubmitStep::Sign { .. } if self.plan.signs_on_device() => {
-                    // A site's grant is checked before the device is asked (`core`).
-                    let site = match self.basis.origin {
-                        Some(_) => self.core().map(drop),
-                        None => Ok(()),
-                    };
-                    let started = site
-                        .and_then(|()| round.checked().ok_or(GaslessFeeError::NotFound))
-                        .and_then(|quote| self.relay(self.plan.sign_relay(quote)));
-                    let next = started.and_then(|started| match started {
-                        Ok(signature) => {
-                            self.after_signed(round, chosen, &signature, now_ms).map(Ok)
-                        }
-                        Err(device) => Ok(Err(device)),
-                    });
-                    match next {
-                        Ok(Ok(next)) => next,
-                        Ok(Err(device)) => return Ok(device),
-                        Err(error) => break Err(error),
-                    }
-                }
-                SubmitStep::Sign { hash } => {
-                    let signed = self.core().and_then(|core| self.sign(&core, &hash));
-                    match signed.and_then(|sig| self.after_signed(round, chosen, &sig, now_ms)) {
-                        Ok(next) => next,
-                        Err(error) => break Err(error),
-                    }
-                }
+                SubmitStep::Sign { hash } => match self.sign_step(round, chosen, &hash, now_ms) {
+                    Ok(Ok(next)) => next,
+                    Ok(Err(device)) => return Ok(device),
+                    Err(error) => break Err(error),
+                },
                 SubmitStep::Submitted(submission) => {
                     self.plan
                         .set_gasless_run(GaslessRun::Submitted(submission.transaction_hash));
