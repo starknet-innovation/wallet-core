@@ -28,7 +28,7 @@ use wallet_core::Felt;
 use super::gasless::{GaslessFee, GaslessFeeError, GaslessSubmitStep, Stage};
 use super::plan::TransferPlan;
 use super::types::{SendCancelOutcome, SendStep, StepReply};
-use crate::activity::relay_signatures::{self, RelayRecord};
+use crate::activity::relay_signatures::RelayRecord;
 use crate::activity::with_log;
 use crate::felt;
 use crate::wallet::WalletCore;
@@ -104,13 +104,51 @@ impl TransferPlan {
 }
 
 impl GaslessFee {
-    /// Signs the checked hash for the plan's record, still in its session, and serialises the
-    /// account's signature (`serializeAccountSignature`).
-    pub(super) fn sign(
+    pub(super) fn check_pending(
         &self,
         core: &WalletCore,
+        now_ms: u64,
+    ) -> Result<(), GaslessFeeError> {
+        if self.plan.relay_pending(core, now_ms) {
+            return Err(GaslessFeeError::Refused {
+                reason: "A gasless transaction is still pending for this account.".into(),
+                retryable: false,
+            });
+        }
+        Ok(())
+    }
+
+    /// Another plan could have journaled while the paymaster built this execution.
+    pub(super) fn sign_step(
+        &self,
+        round: &mut SubmitRound<'static>,
+        chosen: &GaslessFeeOffer,
         hash: &Felt,
-    ) -> Result<Vec<Felt>, GaslessFeeError> {
+        now_ms: u64,
+    ) -> Result<Result<SubmitStep, GaslessSubmitStep>, GaslessFeeError> {
+        let device = self.plan.signs_on_device();
+        // The device plan judges cancellation itself. A site's grant must still be checked first.
+        let core = if device && self.basis.origin.is_none() {
+            self.plan.core.upgrade().ok_or(GaslessFeeError::Locked)?
+        } else {
+            self.core()?
+        };
+        self.check_pending(&core, now_ms)?;
+        let signature = if device {
+            let quote = round.checked().ok_or(GaslessFeeError::NotFound)?;
+            match self.relay(self.plan.sign_relay(quote))? {
+                Ok(signature) => signature,
+                Err(device) => return Ok(Err(device)),
+            }
+        } else {
+            self.sign(&core, hash)?
+        };
+        self.after_signed(round, chosen, &signature, now_ms).map(Ok)
+    }
+
+    /// Signs the checked hash for the plan's record, still in its session, and serialises the
+    /// account's signature (`serializeAccountSignature`).
+    fn sign(&self, core: &WalletCore, hash: &Felt) -> Result<Vec<Felt>, GaslessFeeError> {
         // Under the same session hold as the signature: a site's grant still names the account.
         let signature = core
             .plan_sign_scoped(
@@ -159,9 +197,6 @@ impl GaslessFee {
                 token: offer.label.clone(),
             }),
         };
-        if !relay_signatures::record(&core.data_dir, relay_row, now_ms) {
-            return false;
-        }
         let basis = &self.basis;
         let Some(nonce) = quote.nonce() else {
             return false;
@@ -181,7 +216,7 @@ impl GaslessFee {
         let message_hash = quote.message_hash();
         let stored = self
             .plan
-            .record_row(core, record, Some(user_fee), Some(&relay))
+            .record_row(core, record, Some(user_fee), Some((&relay, relay_row)))
             == PendingRow::Created;
         if stored {
             *self
@@ -194,7 +229,7 @@ impl GaslessFee {
 
     /// The account's `signature` over the checked execution: the execute, once its row is
     /// journaled (`recordRequiredRelaySignature`); nothing is posted without it.
-    pub(super) fn after_signed(
+    fn after_signed(
         &self,
         round: &mut SubmitRound<'static>,
         chosen: &GaslessFeeOffer,

@@ -46,10 +46,7 @@ impl TransferPlan {
             .gasless_basis()
             .filter(|b| !pool_shaped(&b.calls, self.network))?;
         // A signed execution still able to run is pending: a second one could pay twice.
-        let pending = with_log(&core.data_dir, |log| {
-            log.relay_pending(&self.account_id, now_ms / 1000)
-        });
-        if pending {
+        if self.relay_pending(&core, now_ms) {
             return None;
         }
         let acting = core.plan_account_for(&self.account_id, Use::Sign).ok()?;
@@ -125,4 +122,12 @@ fn pool_shaped(calls: &[Call], network: crate::NetworkId) -> bool {
     calls
         .iter()
         .any(|call| call.entrypoint == "apply_actions" || Some(call.contract_address) == pool)
+}
+
+impl TransferPlan {
+    pub(super) fn relay_pending(&self, core: &crate::wallet::WalletCore, now_ms: u64) -> bool {
+        with_log(&core.data_dir, |log| {
+            log.relay_pending(&self.account_id, now_ms / 1000)
+        })
+    }
 }

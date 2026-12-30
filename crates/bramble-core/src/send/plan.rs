@@ -28,6 +28,7 @@ use wallet_core::activity::store::{kind_text, Entry};
 use wallet_core::history::activity::TransferDirection;
 use wallet_core::history::activity_rules::direction_text;
 
+use crate::activity::relay_signatures::{self, RelayRecord};
 use crate::activity::{file_row, with_log};
 use crate::felt;
 use crate::networks::NetworkId;
@@ -316,7 +317,7 @@ impl TransferPlan {
         core: &WalletCore,
         record: PendingRecord,
         user_fee: Option<&UserFee>,
-        relay: Option<&RelayExecution>,
+        relay: Option<(&RelayExecution, RelayRecord<'_>)>,
     ) -> PendingRow {
         let (kind, amount, counterparty, token, token_address, outgoing) = row(record.kind);
         let mut entry = Entry {
@@ -325,7 +326,7 @@ impl TransferPlan {
             counterparty,
             direction: outgoing.then(|| direction_text(TransferDirection::Out).into()),
             failure_notice: None,
-            relay: relay.map(relay_json),
+            relay: relay.as_ref().map(|(execution, _)| relay_json(execution)),
             fee_paid: None,
             fee_payer: None,
             finalized_on_l1: None,
@@ -346,7 +347,18 @@ impl TransferPlan {
             user_fee: user_fee.map(user_fee_json),
         };
         entry.submitted_price = self.price_at_submission(&entry).map(|p| price_json(&p));
-        with_log(&core.data_dir, |log| file_row(log, entry, &record.hash))
+        with_log(&core.data_dir, |log| {
+            // Builds can race or finish on a device after another plan signed. Keep the
+            // account check and insertion under one lock, even for different message hashes.
+            if let Some((_, signature)) = relay {
+                if log.relay_pending(&self.account_id, record.submitted_at / 1000)
+                    || !relay_signatures::record(&core.data_dir, signature, record.submitted_at)
+                {
+                    return PendingRow::Unsaved;
+                }
+            }
+            file_row(log, entry, &record.hash)
+        })
     }
 
     // The cached-only read the extension's `capturePrice` makes, at the record's own time.
