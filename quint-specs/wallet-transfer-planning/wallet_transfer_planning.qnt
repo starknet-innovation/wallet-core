@@ -88,7 +88,7 @@ module wallet_transfer_planning {
   type RevokeState = { core: int, account: int, generation: int, trusted: bool, read: Read }
   type Revoke = RvNone | RvBuilt(RevokeState)
   type Store = { act: Set[Row], relayLog: Set[int], allowanceLog: Set[int] }
-  type SignEvent = { plan: int, epoch: int, unlocked: bool, generation: int, grantOk: bool }
+  type SignEvent = { plan: int, core: int, grant: Grant, epoch: int, unlocked: bool, generation: int, grantOk: bool }
   type Ghost = {
     signEvents: Set[SignEvent],
     chooseEvents: Set[SignEvent],
@@ -97,7 +97,9 @@ module wallet_transfer_planning {
     cancelled: Set[int],
     signedFees: Set[int],
     submittedFees: Set[int],
-    noticeHandouts: Set[Src],
+    // A set alone hides a second success on the same fee handle.
+    submissionCount: int,
+    noticeHandouts: Set[(Src, int)],
     noticeRepeated: bool,
     runFinal: Set[int],
     revokePlanned: bool,
@@ -223,7 +225,7 @@ module wallet_transfer_planning {
     sessionCurrent(w, pl) and accountInfo(pl.signer).gateOk
 
   pure def signEvent(p: int, w: Wallet, pl: Plan): SignEvent =
-    { plan: p, epoch: w.epoch, unlocked: w.unlocked, generation: pl.generation,
+    { plan: p, core: w.core, grant: w.grant, epoch: w.epoch, unlocked: w.unlocked, generation: pl.generation,
       grantOk: not(pl.origin) or grantNames(w.grant, pl.account) }
 
   // ---------------------------------------------------------------- plan construction
@@ -884,6 +886,7 @@ module wallet_transfer_planning {
       ghost' = { ...ghost,
         signEvents: if (keyPath and keySigns) ghost.signEvents.union(Set(signEvent(p, wallet, pl))) else ghost.signEvents,
         signedFees: if (keyPath and keyPosts) ghost.signedFees.union(Set(f)) else ghost.signedFees,
+        submissionCount: ghost.submissionCount + (if (matched and outcome == OSubmitted) 1 else 0),
         submittedFees: if (matched and outcome == OSubmitted) ghost.submittedFees.union(Set(f)) else ghost.submittedFees,
         runFinal: ghost.runFinal.union(finalRuns(plans.put(p, nextPlan))),
       },
@@ -958,13 +961,18 @@ module wallet_transfer_planning {
 
   // ---------------------------------------------------------------- activity (wallet_ext.rs)
 
+  // A deployment and an invoke can share a plan. Relay settlement changes
+  // the displayed hash, but the original execution still owns the notice.
+  pure def noticeKey(r: Row): (Src, int) =
+    (r.src, match r.src { | FromPlan(_) => r.hash | FromFee(f) => msgHash(f) })
+
   /// `WalletCore::take_activity_notices(account_id, now_ms)` (wallet_ext.rs:375-392):
   /// retire_expired, then take_failure_notices marks them delivered as it returns them.
   action WalletCore_take_activity_notices(account: int, nowMs: int): bool = {
     val retired = store.act.map(r =>
       if (r.account == account and r.status == RowPending and r.notice == NoticeNone
           and nowMs - r.submittedAt >= EXPIRY) { ...r, notice: NoticeDue } else r)
-    val taken = retired.filter(r => r.account == account and r.notice == NoticeDue).map(r => r.src)
+    val taken = retired.filter(r => r.account == account and r.notice == NoticeDue).map(r => noticeKey(r))
     val delivered = retired.map(r =>
       if (r.account == account and r.notice == NoticeDue) { ...r, notice: NoticeDelivered } else r)
     all {
@@ -1068,6 +1076,7 @@ module wallet_transfer_planning {
       cancelled: Set(),
       signedFees: Set(),
       submittedFees: Set(),
+      submissionCount: 0,
       noticeHandouts: Set(),
       noticeRepeated: false,
       runFinal: Set(),
@@ -1350,7 +1359,15 @@ module wallet_transfer_planning {
   /// A signature made outside the plan's session, or for a site whose grant is gone, lets a
   /// locked or disconnected wallet move funds.
   invariant signatures_only_in_current_session: bool =
-    ghost.signEvents.forall(e => e.unlocked and e.epoch == e.generation and e.grantOk)
+    ghost.signEvents.forall(e => {
+      // Check the signing-time snapshot against the original plan. A later
+      // lock or grant change must not invalidate an earlier signature.
+      val pl = plans.get(e.plan)
+      e.unlocked and e.epoch == e.generation and e.grantOk
+        and e.core == pl.core and e.epoch == pl.generation
+        and (not(pl.origin) or e.grant == Names(pl.account))
+    }) and plans.keys().forall(p => signaturesMade(plans.get(p)) > 0 implies
+      ghost.signEvents.exists(e => e.plan == p))
 
   /// A gasless choice made in a stale session lets a lock since prepare_transfer still spend.
   invariant gasless_choice_only_in_current_session: bool =
@@ -1375,7 +1392,13 @@ module wallet_transfer_planning {
 
   /// Two relay submissions from one reviewed plan send the transfer twice.
   invariant one_gasless_submission_per_plan: bool =
-    plans.keys().forall(p => ghost.submittedFees.filter(f => fees.get(f).plan == p).size() <= 1)
+    ghost.submissionCount == ghost.submittedFees.size() and
+      plans.keys().forall(p => fees.keys().filter(f => {
+        val fe = fees.get(f)
+        // Count a live build or paused retry too, before a second relay can succeed.
+        fe.plan == p and (isSubmitting(fe.stage) or isPaused(fe.stage)
+          or ghost.signedFees.contains(f) or ghost.submittedFees.contains(f))
+      }).size() <= 1)
 
   /// A relay the wallet accepted but whose plan still reads Ended tells the site the send
   /// failed when it was paid and broadcast.
@@ -1384,13 +1407,29 @@ module wallet_transfer_planning {
 
   /// Two activity rows for one gasless execution show the user a duplicate send.
   invariant one_row_per_gasless_execution: bool =
-    fees.keys().forall(f => store.act.filter(r => r.src == FromFee(f)).size() <= 1)
+    fees.keys().forall(f => {
+      val fe = fees.get(f)
+      val rows = store.act.filter(r => r.src == FromFee(f))
+      // Partial journal writes have no row. A successful journal must keep
+      // exactly one row on the original account across settlement.
+      rows.size() == (if (ghost.signedFees.contains(f)) 1 else 0) and
+        rows.forall(r => r.account == plans.get(fe.plan).account and
+          (if (r.relay) r.hash == msgHash(f) and fe.journaled == Journaled(r.hash)
+           else r.hash == txHash(f) and fe.journaled == NotJournaled and ghost.submittedFees.contains(f)))
+    })
 
   /// Two live relay executions for one account let a second gasless signature spend while the
   /// first may still run.
   invariant at_most_one_live_relay_per_account: bool =
     ACCOUNTS.forall(a =>
-      activity(a).filter(r => r.relay and wallet.clock < r.deadline).size() <= 1)
+      activity(a).filter(r => r.relay and wallet.clock < r.deadline).size() <= 1) and
+    // An early expiry or a missing relay marker must not hide a live execution.
+    fees.keys().forall(f => {
+      val fe = fees.get(f)
+      fe.journaled != NotJournaled implies
+        activity(plans.get(fe.plan).account).exists(r => r.src == FromFee(f) and r.relay
+          and r.deadline == r.submittedAt + RELAY_WINDOW and r.submittedAt <= wallet.clock)
+    })
 
   /// Gasless offered to an ineligible plan (proof, pool lane, multisig, gated or undeployed
   /// account, disabled route) signs something the relay must not carry.
@@ -1430,7 +1469,9 @@ module wallet_transfer_planning {
   invariant not_found_choice_changes_nothing: bool = not(ghost.notFoundChanged)
 
   /// A failure notice handed out twice alarms the user twice for one send.
-  invariant notices_delivered_at_most_once: bool = not(ghost.noticeRepeated)
+  invariant notices_delivered_at_most_once: bool =
+    not(ghost.noticeRepeated) and store.act.forall(r =>
+      (r.notice == NoticeDelivered) == ghost.noticeHandouts.contains(noticeKey(r)))
 
   /// A gasless run that leaves Submitted or Ended reports a send's fate twice, or falls back
   /// to STRK after a refusal.
@@ -1443,11 +1484,24 @@ module wallet_transfer_planning {
 
   /// A cancelled Ledger submission that still submits spends after the user cancelled.
   invariant cancelled_gasless_never_submits: bool =
-    ghost.cancelled.forall(f => fees.get(f).stage == FSpent and not(ghost.submittedFees.contains(f)))
+    ghost.cancelled.forall(f => {
+      val fe = fees.get(f)
+      val pl = plans.get(fe.plan)
+      fe.stage == FSpent and not(ghost.submittedFees.contains(f))
+        and pl.stage == PClosed and pl.gasRun == Ended and fe.journaled == NotJournaled
+        and not(store.act.exists(r => r.src == FromFee(f)))
+    })
 
   /// Cancelling after the signature was accepted would drop a relay answer the wallet must settle.
   invariant accepted_signature_not_cancelled: bool =
-    ghost.cancelled.forall(f => not(ghost.signedFees.contains(f)))
+    ghost.cancelled.forall(f => {
+      val pl = plans.get(fees.get(f).plan)
+      pl.device and signaturesMade(pl) == 0 and not(store.relayLog.contains(f))
+        and not(ghost.signedFees.contains(f))
+    }) and ghost.signedFees.forall(f =>
+      // Check that cancellation is disabled immediately after acceptance,
+      // even in a trace where the host never asks to cancel.
+      not(relaying(plans.get(fees.get(f).plan))))
 
   // ---------------------------------------------------------------- observations
 
@@ -1598,5 +1652,27 @@ module wallet_transfer_planning {
     .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
     .expect(ledger_relay_awaiting_device)
     .then(GaslessFee_cancel(1))
-    .expect(ledger_gasless_cancelled and cancelled_gasless_never_submits)
+    .expect(ledger_gasless_cancelled and cancelled_gasless_never_submits and accepted_signature_not_cancelled)
+
+  run liveRelay = chosenOffer.then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
+
+  run retrySettlesOnceTest = liveRelay
+    .expect(signatures_only_in_current_session and at_most_one_live_relay_per_account)
+    .then(GaslessFee_accept_submit_reply(1, ORetry, JOURNAL_OK, 0))
+    .then(GaslessFee_resume(1))
+    .then(GaslessFee_accept_submit_reply(1, OSubmitted, JOURNAL_OK, 0))
+    .expect(ghost.submissionCount == 1 and one_gasless_submission_per_plan
+      and relay_row_settled and one_row_per_gasless_execution)
+
+  run repeatNoticeTest = dispatchedWrite.then(envTick)
+    .then(WalletCore_take_activity_notices(1, 1))
+    .then(WalletCore_take_activity_notices(1, 1))
+    .expect(failure_notice_delivered and notices_delivered_at_most_once)
+
+  run deviceAcceptedTest = deviceReview
+    .then(TransferPlan_gasless_offers(1, { nowMs: 0, pricesFresh: true, balancesFromHost: true, roundDone: true, offerCount: 1 }))
+    .then(GaslessFee_choose(1, 1, CHOOSE_OK))
+    .then(GaslessFee_accept_submit_reply(1, OBuildChecked, JOURNAL_OK, 0))
+    .then(GaslessFee_advance_device(1, { kind: RDevice, id: 0, answer: DevSigned, storageOk: true }, 0, JOURNAL_OK))
+    .expect(ghost.signedFees.contains(1) and accepted_signature_not_cancelled)
 }
