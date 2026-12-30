@@ -208,11 +208,20 @@ fn an_intent_stored_after_the_check_is_not_deleted_unseen() {
     // Judged with none stored; this one arrives before the write.
     let later = ready.marked_stale(StaleReason::Nonce);
     store(&core, &later);
-    assert!(!multisig_intents::remove_account_if_unchanged(core.data_dir(), &id, &[]).unwrap());
-    assert_eq!(multisig_intents::load(core.data_dir()).unwrap().len(), 1);
     assert!(
-        multisig_intents::remove_account_if_unchanged(core.data_dir(), &id, &[later.id]).unwrap()
+        !multisig_intents::remove_account_if_unchanged(core.data_dir(), &id, &[], || panic!(
+            "removal must be refused"
+        ))
+        .unwrap()
     );
+    assert_eq!(multisig_intents::load(core.data_dir()).unwrap().len(), 1);
+    assert!(multisig_intents::remove_account_if_unchanged(
+        core.data_dir(),
+        &id,
+        &[later.id],
+        || Ok(())
+    )
+    .unwrap());
     assert!(multisig_intents::load(core.data_dir()).unwrap().is_empty());
 }
 
@@ -307,4 +316,13 @@ fn another_multisigs_viewing_key_asks_nothing() {
     core.remove_multisig(ready.account_id, false).unwrap();
     assert!(!present(&core));
     assert_eq!(keys_held(&core).len(), 2);
+}
+
+#[test]
+fn a_late_intent_write_needs_a_saved_account() {
+    let (_dir, core, ready) = wallet(true);
+    core.remove_multisig(ready.account_id.clone(), true)
+        .unwrap();
+    assert!(multisig_intents::upsert(core.data_dir(), &ready).is_err());
+    assert!(multisig_intents::load(core.data_dir()).unwrap().is_empty());
 }

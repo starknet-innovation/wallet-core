@@ -203,3 +203,37 @@ fn an_import_needs_a_package_and_a_finished_read() {
         .unwrap();
     assert_eq!(reason(refused), "invalid Argent multisig intent package");
 }
+
+/// The proposal captured its authority before removal, but the account is gone by
+/// the time the final RPC reply arrives. The unlock session is still current.
+#[test]
+fn a_proposal_cannot_store_an_intent_after_account_removal() {
+    use bramble_core::{MultisigTxFailure, MultisigTxStep, StepReply};
+
+    let wallet = sepolia();
+    let id = wallet.multisig_id();
+    let proposal = wallet
+        .core
+        .clone()
+        .propose_multisig_transaction(
+            wallet.current_authority(),
+            wallet.transfer(),
+            wallet.tokens(),
+            false,
+        )
+        .unwrap();
+    let first = proposal.advance(StepReply::Start).unwrap();
+    wallet.core.remove_multisig(id.clone(), true).unwrap();
+    let result = drive(first, &phase(&wallet.net["proposal"]["prepare"]), |reply| {
+        proposal.advance(reply).unwrap()
+    });
+    assert!(wallet.core.multisigs(wallet.network).unwrap().is_empty());
+    assert!(wallet.core.multisig_intents(id).unwrap().is_empty());
+    assert!(proposal.intent().is_none());
+    assert!(matches!(
+        result,
+        MultisigTxStep::Failed {
+            failure: MultisigTxFailure::NotStored
+        }
+    ));
+}

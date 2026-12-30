@@ -190,23 +190,25 @@ impl WalletCore {
 
     /// The keys first: a failure after them leaves the record, which removal can retry, never
     /// keys a later add of the same multisig would find again. The caller holds the maturity
-    /// lock (`maturity::lock_file`).
-    pub(crate) fn remove_multisig_and_keys(&self, id: &str) -> Result<(), CoreError> {
-        self.with_session(false, |session| {
-            self.commit(session, |vault| {
-                vault
-                    .kept
-                    .multisig_strk20_viewing_keys
-                    .retain(|row| row.multisig_id != id);
-                vault
-                    .kept
-                    .multisig_strk20_key_conflicts
-                    .retain(|row| row.multisig_id != id);
-                Ok(())
-            })?;
-            super::callsets::remove_account(self.data_dir(), id)?;
-            crate::multisig_store::remove(self.data_dir(), id)
-        })
+    /// lock, the session and the intent writer lock.
+    pub(crate) fn remove_multisig_and_keys(
+        &self,
+        session: &mut crate::wallet::Session,
+        id: &str,
+    ) -> Result<(), CoreError> {
+        self.commit(session, |vault| {
+            vault
+                .kept
+                .multisig_strk20_viewing_keys
+                .retain(|row| row.multisig_id != id);
+            vault
+                .kept
+                .multisig_strk20_key_conflicts
+                .retain(|row| row.multisig_id != id);
+            Ok(())
+        })?;
+        super::callsets::remove_account(self.data_dir(), id)?;
+        crate::multisig_store::remove(self.data_dir(), id)
     }
 }
 

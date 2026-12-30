@@ -72,6 +72,7 @@ fn a_broadcast_files_its_approvals_and_then_its_activity_row() {
 fn a_submitted_intent_settles_from_its_activity_row() {
     let dir = tempfile::tempdir().unwrap();
     let (intent, record) = ready();
+    crate::multisig_store::upsert_joined(dir.path(), record.clone(), None).unwrap();
     multisig_intents::upsert(dir.path(), &intent).unwrap();
     let sent = submitted(&intent);
     multisig_intents::upsert(dir.path(), &sent).unwrap();
