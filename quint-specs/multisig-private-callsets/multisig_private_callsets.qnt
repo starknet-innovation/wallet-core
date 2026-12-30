@@ -29,7 +29,7 @@ module multisig_private_callsets {
   type Reply = Begin | Rpc((int, int)) | Http((int, bool)) | Lost
   type Result = NoResult | Expired | Unknown | Sent | Failed
   type PrepPhase = PStart | PRegistration | PNonce | PPreparing | PRecovered
-  type PrepRun = { generation: int, resume: bool, phase: PrepPhase, fee: int, kind: Kind }
+  type PrepRun = { generation: int, resume: bool, signers: Set[int], phase: PrepPhase, fee: int, kind: Kind }
   type Prep = PrepClosed | PrepRunning(PrepRun)
   // chain and registration reads are folded into one gate step (PRegistration)
   type PrepReply = PBegin | PChainWrong | PRegOk | PRegBad | PNonceSame | PNonceDiff | PHeld | PProved | PFail
@@ -42,7 +42,7 @@ module multisig_private_callsets {
   type PrivRun = { previous: Journal, ready: bool }
   type Priv = PrivClosed | PrivOpen(PrivRun)
   type Invite = { acct: int, hash: int, text: int, config: int, sigs: Set[int], before: int, valid: bool }
-  type Ghost = { rolledBack: bool, discardedLive: bool, forgotLiveIntent: bool, otherInvitesDropped: bool,
+  type Ghost = { wroteWithoutHold: bool, rolledBack: bool, discardedLive: bool, forgotLiveIntent: bool, otherInvitesDropped: bool,
     evictedLive: bool, holdDropped: bool, conflictIgnored: bool, inviteEvicted: bool, unlockedLive: bool,
     orphan: bool, journaledUnchecked: bool, clobberedPending: bool }
   type Device = { row: Row, file: bool, stage: Stage, journal: Journal, generation: int,
@@ -51,7 +51,7 @@ module multisig_private_callsets {
     invites: List[Invite], invitesReadable: bool, g: Ghost }
   var device: Device
 
-  pure val NO_GHOST: Ghost = { rolledBack: false, discardedLive: false, forgotLiveIntent: false,
+  pure val NO_GHOST: Ghost = { wroteWithoutHold: false, rolledBack: false, discardedLive: false, forgotLiveIntent: false,
     otherInvitesDropped: false, evictedLive: false, holdDropped: false, conflictIgnored: false,
     inviteEvicted: false, unlockedLive: false, orphan: false, journaledUnchecked: false, clobberedPending: false }
   pure val NO_AUTH: Auth = { kind: Register, config: -1, fee: 0, body: 0, ok: false, sigs: Set() }
@@ -152,7 +152,7 @@ module multisig_private_callsets {
     isRelayed(kind) == (fee != 0),
     not(isAccountAction(kind)) or is_key_shared(device, ACCOUNT),
     not(live(device)),
-    device' = { ...device, prep: PrepRunning({ generation: device.generation, resume: false, phase: PStart, fee: fee, kind: kind }) } }
+    device' = { ...device, prep: PrepRunning({ generation: device.generation, resume: false, signers: Set(), phase: PStart, fee: fee, kind: kind }) } }
 
   pure def canResumeDrop(s: Device, id: int): bool = match s.row {
     | Present(r) => all { id == 1, r.auth.sigs.size() == T, r.auth.config != s.authority, not(s.file),
@@ -164,7 +164,7 @@ module multisig_private_callsets {
     | Absent => false }
   pure def resumed(s: Device): Device = {
     val h = holdOf(s)
-    val opened = { ...s, prep: PrepRunning({ generation: s.generation, resume: true,
+    val opened = { ...s, prep: PrepRunning({ generation: s.generation, resume: true, signers: sigsOf(s.row),
       phase: if (s.file) PRecovered else PStart, fee: holdFee(h), kind: authOf(s).kind }) }
     match h { Holding(f) => if (s.file) setHold(opened, Proved(f)) else opened | _ => opened }
   }
@@ -180,7 +180,12 @@ module multisig_private_callsets {
     val res = upsertRow(s.row, auth, Holding(p.fee))
     if (res._2) { ...s, row: res._1 } else s
   }
-  pure def persistProved(s: Device, io: bool): Device = match s.row {
+  // A reimport can restore even a fully signed authorization without its local hold.
+  // The model has a single proving block and nonce per digest.
+  pure def persistProved(s: Device, p: PrepRun, io: bool): Device =
+    if (not(hasHold(holdOf(s))) or sigsOf(s.row).size() != T or
+        holdFee(holdOf(s)) != p.fee or authOf(s).kind != p.kind) s
+    else match s.row {
     | Present(r) => (match r.hold {
         | Holding(f) => { ...s, file: true, row: if (io) Present({ ...r, hold: Proved(f) }) else s.row }
         | Proved(_) => { ...s, file: true }
@@ -195,12 +200,14 @@ module multisig_private_callsets {
       | PNonce => if (reply == PNonceSame) withPhase(s, p, PPreparing)
           else if (reply == PNonceDiff) dropStale(closed) else closed
       | PPreparing => if (reply == PHeld and not(p.resume)) persistHeld(closed, p)
-          else if (reply == PProved and p.resume) persistProved(closed, io) else closed
+          else if (reply == PProved and p.resume) persistProved(closed, p, io) else closed
     }
   }
   action Strk20CallSetPreparation_advance(reply: PrepReply, io: bool): bool = all {
     device.prep != PrepClosed,
-    device' = match device.prep { PrepRunning(p) => prepStep(device, p, reply, io) | PrepClosed => device } }
+    val afterStep = match device.prep { PrepRunning(p) => prepStep(device, p, reply, io) | PrepClosed => device }
+    device' = { ...afterStep, g: { ...afterStep.g, wroteWithoutHold: afterStep.g.wroteWithoutHold or
+      (not(device.file) and afterStep.file and not(hasHold(holdOf(device)))) } } }
   action Strk20CallSetPreparation_cancel: bool = all { device.prep != PrepClosed, device' = { ...device, prep: PrepClosed } }
 
   // ---------------- account-action proposal ----------------
@@ -436,7 +443,8 @@ module multisig_private_callsets {
   action changeSession = all { device' = { ...device, generation: device.generation + 1 } }
 
   pure def auth(kind: Kind, fee: int, sigs: Set[int], ok: bool): Auth = { kind: kind, config: 0, fee: fee, body: 0, ok: ok, sigs: sigs }
-  pure val INIT_ROWS: Set[Row] = Set(
+  pure val READY_REGISTRATION = Present({ auth: auth(Register, 0, Set(1, 2), true), hold: Holding(0), link: 0 })
+  pure val INIT_ROWS: Set[Row] = Set(READY_REGISTRATION,
     Absent,
     Present({ auth: auth(Transfer, SIGNED_FEE, Set(1, 2), true), hold: Proved(SIGNED_FEE), link: 0 }),
     Present({ auth: auth(Withdraw, SIGNED_FEE, Set(1, 2), true), hold: Proved(41), link: 0 }),
@@ -571,7 +579,9 @@ module multisig_private_callsets {
   invariant one_claim_per_scope: bool = claimCount(device) <= 1
   /// Resuming a round below its threshold would prove a request co-owners never approved.
   invariant resumed_round_reached_threshold: bool = match device.prep {
-    PrepRunning(p) => p.resume implies (device.row == Absent or authOf(device).sigs.size() == T) | PrepClosed => true }
+    PrepRunning(p) => p.resume implies p.signers.size() == T | PrepClosed => true }
+  /// A late reply cannot create a proof file for a discarded or imported-only round.
+  invariant proof_write_requires_local_hold: bool = not(device.g.wroteWithoutHold)
   /// A proved card whose proof file is gone offers a Send or proposal that can never be completed.
   invariant proved_hold_has_proof: bool = provedFlag(holdOf(device)) implies device.file
   /// A later copy of a sound round must never drop signatures already stored.
@@ -636,4 +646,15 @@ module multisig_private_callsets {
   observation invite_evicted: bool = device.g.inviteEvicted
   /// A relay invitation reached its signing threshold.
   observation invite_fully_signed: bool = device.invites.select(i => i.acct == ACCOUNT and i.sigs.size() == T).length() > 0
+
+  run lateProofAfterReimportTest = restore(READY_REGISTRATION, Empty, List(OTHER), true)
+    .then(WalletCore_resume_multisig_strk20_callset(1))
+    .then(Strk20CallSetPreparation_advance(PBegin, true))
+    .then(Strk20CallSetPreparation_advance(PRegOk, true))
+    .then(Strk20CallSetPreparation_advance(PNonceSame, true))
+    .then(WalletCore_discard_multisig_strk20_callset(ACCOUNT, 1, true))
+    .then(WalletCore_import_strk20_callset(0, true, 0, auth(Register, 0, Set(2), true)))
+    .expect(resumed_round_reached_threshold and holdOf(device) == NoHold)
+    .then(Strk20CallSetPreparation_advance(PProved, true))
+    .expect(proof_write_requires_local_hold and not(device.file) and device.prep == PrepClosed)
 }

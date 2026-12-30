@@ -14549,12 +14549,12 @@ contractsResignedFrom = "[]"
 
 [[specs]]
 component = "multisig-private-callsets"
-specSnapshot = "[[\"multisig-private-callsets/multisig_private_callsets.qnt\",\"6d780b9c0cf3c5b8b14f2324e02ac6313a4b30c8\"]]"
+specSnapshot = "[[\"multisig-private-callsets/multisig_private_callsets.qnt\",\"139fa54bc9e9e6a137617c176da9a351f3fb207e\"]]"
 codeBasis = "[[\"crates/bramble-core/src/privacy/callsets.rs\",\"abcba1fb8df3ff7670809be86600787d95d2efcc\"],[\"crates/bramble-core/src/privacy/callsets/account_intent.rs\",\"70e7b101478fd1460a54f1cd4638bfa14059c571\"],[\"crates/bramble-core/src/privacy/callsets/account_intent/propose.rs\",\"a16690a44db2132d181477909dff4617f8449de3\"],[\"crates/bramble-core/src/privacy/callsets/account_intent/submit.rs\",\"447d93026a7548a75044314d49d9352b0905a588\"],[\"crates/bramble-core/src/privacy/callsets/prepare.rs\",\"b910304a293ab2bca386f9c276eedc109a37afb7\"],[\"crates/bramble-core/src/privacy/callsets/prepare/open.rs\",\"9690eb740ed29b2c762bff285303ebf2963cfe1b\"],[\"crates/bramble-core/src/privacy/callsets/prior.rs\",\"5d4ffe278880934c79b446095094d7c1a035f014\"],[\"crates/bramble-core/src/privacy/callsets/proof_record.rs\",\"cb068246a1d29df928682e56cf6264dee1bd2399\"],[\"crates/bramble-core/src/privacy/callsets/refresh.rs\",\"709cab082e68480b052c3c724e99331c173fa8ed\"],[\"crates/bramble-core/src/privacy/callsets/relay_invite.rs\",\"873fe33597ee21981dee85010b1dc142ac7b776a\"],[\"crates/bramble-core/src/privacy/callsets/relay_round.rs\",\"0ce03f81af7363a15d3eeab5487e5afe532759cd\"],[\"crates/bramble-core/src/privacy/callsets/relay_submit.rs\",\"e5750873a8a6b41430687f0fee6d8a5d64b4d941\"],[\"crates/bramble-core/src/privacy/callsets/store.rs\",\"5c1653b950a7a8f65d8b7d2333f71c1d3205ccaf\"],[\"crates/bramble-core/src/privacy/callsets/typed_relay_parity_tests.rs\",\"4670ec2ce14920162ba1a87d79fa1bc7c842db7f\"],[\"crates/bramble-core/src/privacy/callsets/typed_review.rs\",\"f42332746a2452a436df286153f7e58515ac2d29\"],[\"crates/bramble-core/src/privacy/callsets/window.rs\",\"38a7d6cf3bc87cc5dfb5e771d7baedd6060938cf\"],[\"crates/bramble-core/src/privacy/callsets/wire.rs\",\"a617d27afd11dfd1c2429c59a13db5681b8eb18a\"],[\"crates/bramble-core/src/privacy/callsets/wire_parity_tests.rs\",\"77fc344f9111cee42a3449fc97c7beb9f9245769\"]]"
 paths = "[\"multisig-private-callsets/multisig_private_callsets.qnt\"]"
 main = "multisig-private-callsets/multisig_private_callsets.qnt"
 observations = "[\"claim_open\",\"coowner_write_observed\",\"expired_proof\",\"fresh_hold_persisted\",\"handed_off\",\"held_round_ready\",\"intent_linked\",\"invite_evicted\",\"invite_fully_signed\",\"orphan_after_discard\",\"pending_card_after_acceptance\",\"private_write_journaled\",\"proof_recovered\",\"round_conflict_ignored\",\"uncertain_payment\"]"
-invariants = "[\"at_most_one_live_intent\",\"callset_signatures_valid\",\"discard_spares_live_rounds\",\"dispatch_is_journaled\",\"dispatch_uses_signed_fee\",\"eviction_only_spent_invites\",\"invite_capacity\",\"invite_ids_unique\",\"invite_signatures_bounded\",\"observation_preserves_pending\",\"one_claim_per_scope\",\"other_accounts_invites_survive\",\"private_write_prechecked\",\"proved_hold_has_proof\",\"resumed_round_reached_threshold\",\"signatures_never_roll_back\",\"stale_before_forget\",\"submitted_is_journaled\",\"unlock_preserves_live_journal\"]"
+invariants = "[\"at_most_one_live_intent\",\"callset_signatures_valid\",\"discard_spares_live_rounds\",\"dispatch_is_journaled\",\"dispatch_uses_signed_fee\",\"eviction_only_spent_invites\",\"invite_capacity\",\"invite_ids_unique\",\"invite_signatures_bounded\",\"observation_preserves_pending\",\"one_claim_per_scope\",\"other_accounts_invites_survive\",\"private_write_prechecked\",\"proof_write_requires_local_hold\",\"proved_hold_has_proof\",\"resumed_round_reached_threshold\",\"signatures_never_roll_back\",\"stale_before_forget\",\"submitted_is_journaled\",\"unlock_preserves_live_journal\"]"
 modelBasis = "1ad0b01272c27b40c6063179198ede9180a18e6e0106e7637758a936f2e00863"
 outstanding = "[]"
 kept = "[]"
@@ -15142,7 +15142,7 @@ hash = "sha256:91d389255a114f37a18dcaa024eadb8995b7e8aaf8910fd41729044d132af1b9"
 
 [[artifacts]]
 path = "multisig-private-callsets/multisig_private_callsets.qnt"
-hash = "sha256:082c4266b00b1226535a9e3fb90e1a3b5e1cdc8a26cb601efb0befe18f664564"
+hash = "sha256:aa5c0eca12aa38ae58d4e1910e9d99b80db43f8f0061cc6d8e56ae76682be4bb"
 
 [[artifacts]]
 path = "multisig-relay-coordination/multisig_relay_coordination.qnt"
